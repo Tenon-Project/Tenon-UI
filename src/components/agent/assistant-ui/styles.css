@@ -1,0 +1,194 @@
+@layer aui-theme, aui-utilities;
+@import 'tailwindcss/theme.css' layer(aui-theme) prefix(aui);
+@import 'tailwindcss/utilities.css' layer(aui-utilities) source(none) prefix(aui) important;
+@source './*.vue';
+@source '../../../views/agent/assistant/*.vue';
+@custom-variant dark (&:where(.aui-dark, .aui-dark *));
+@theme inline {
+  --color-background: var(--aui-background);
+  --color-foreground: var(--aui-foreground);
+  --color-primary: var(--aui-primary);
+  --color-primary-foreground: var(--aui-primary-foreground);
+  --color-secondary: var(--aui-secondary);
+  --color-secondary-foreground: var(--aui-secondary-foreground);
+  --color-muted: var(--aui-muted);
+  --color-muted-foreground: var(--aui-muted-foreground);
+  --color-border: var(--aui-border);
+  --color-popover: var(--aui-popover);
+  --color-popover-foreground: var(--aui-foreground);
+  --color-card: var(--aui-background);
+  --color-card-foreground: var(--aui-foreground);
+  --color-accent: var(--aui-accent);
+  --color-accent-foreground: var(--aui-accent-foreground);
+  --color-destructive: var(--aui-destructive);
+  --color-input: var(--aui-border);
+  --color-ring: var(--aui-ring);
+}
+
+.aui-root, .aui-portal {
+  --aui-background: #ffffff;
+  --aui-foreground: #1f2937;
+  --aui-primary: #1867c0;
+  --aui-primary-foreground: #ffffff;
+  --aui-secondary: #eef2f7;
+  --aui-secondary-foreground: #1f2937;
+  --aui-muted: #f3f5f8;
+  --aui-muted-foreground: #475467;
+  --aui-accent: #eef2f7;
+  --aui-accent-foreground: #1f2937;
+  --aui-border: #d0d5dd;
+  --aui-popover: #ffffff;
+  --aui-composer-background: #ffffff;
+  --aui-destructive: #dc2626;
+  --aui-ring: #1867c0;
+  --aui-success: #16a34a;
+  --aui-warning: #d97706;
+  --radius: var(--sm-radius, 8px);
+  --background: var(--aui-background);
+  --foreground: var(--aui-foreground);
+  --primary: var(--aui-primary);
+  --primary-foreground: var(--aui-primary-foreground);
+  --secondary: var(--aui-secondary);
+  --secondary-foreground: var(--aui-secondary-foreground);
+  --muted: var(--aui-muted);
+  --muted-foreground: var(--aui-muted-foreground);
+  --accent: var(--aui-accent);
+  --accent-foreground: var(--aui-accent-foreground);
+  --destructive: var(--aui-destructive);
+  --border: var(--aui-border);
+  --input: var(--aui-border);
+  --ring: var(--aui-ring);
+  --card: var(--aui-background);
+  --card-foreground: var(--aui-foreground);
+  --popover: var(--aui-popover);
+  --popover-foreground: var(--aui-foreground);
+  --chart-1: #1867c0;
+  --chart-2: #0ea5e9;
+  --chart-3: #16a34a;
+  --chart-4: #f59e0b;
+  --chart-5: #8b5cf6;
+  --agent-bg: var(--aui-background);
+  --agent-bg-raised: var(--aui-popover);
+  --agent-panel: var(--aui-muted);
+  --agent-border: var(--aui-border);
+  --agent-text: var(--aui-foreground);
+  --agent-text-muted: var(--aui-muted-foreground);
+  --agent-muted: var(--aui-muted-foreground);
+  --agent-accent: var(--aui-primary);
+  --agent-accent-soft: color-mix(in srgb, var(--aui-primary) 12%, transparent);
+  --agent-accent-border: color-mix(in srgb, var(--aui-primary) 28%, var(--aui-border));
+  --agent-pre-bg: color-mix(in srgb, var(--aui-muted) 88%, var(--aui-background));
+  --agent-success: var(--aui-success);
+  --agent-warning: var(--aui-warning);
+  --agent-error: var(--aui-destructive);
+  --agent-danger: var(--aui-destructive);
+  --agent-running: #0284c7;
+  color: var(--aui-foreground);
+  background: var(--aui-background);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: start;
+}
+
+.aui-dark,
+.aui-dark .aui-root,
+.aui-dark .aui-portal,
+.v-theme--dark .aui-root,
+.v-theme--dark .aui-portal {
+  --aui-background: #252629;
+  --aui-foreground: #e6e8ec;
+  --aui-primary: #3b82f6;
+  --aui-primary-foreground: #ffffff;
+  --aui-secondary: #323438;
+  --aui-secondary-foreground: #e6e8ec;
+  --aui-muted: #2d2f34;
+  --aui-muted-foreground: #9aa0a6;
+  --aui-accent: #323438;
+  --aui-accent-foreground: #e6e8ec;
+  --aui-border: #3a3d42;
+  --aui-popover: #2a2b30;
+  --aui-composer-background: #2d2f34;
+  --aui-destructive: #f87171;
+  --aui-ring: #60a5fa;
+  --aui-success: #4ade80;
+  --aui-warning: #fbbf24;
+  --chart-1: #60a5fa;
+  --chart-2: #38bdf8;
+  --chart-3: #4ade80;
+  --chart-4: #fbbf24;
+  --chart-5: #a78bfa;
+  --agent-running: #38bdf8;
+}
+
+@layer aui-theme {
+.aui-root *, .aui-root *::before, .aui-root *::after,
+.aui-portal *, .aui-portal *::before, .aui-portal *::after {
+  box-sizing: border-box;
+  border-color: var(--aui-border);
+  border-style: solid;
+  border-width: 0;
+}
+}
+:where(.aui-root, .aui-portal) :where(button, input, textarea, select) {
+  font: inherit;
+  color: inherit;
+  letter-spacing: normal;
+  text-transform: none;
+}
+:where(.aui-root, .aui-portal) :where(*, *::before, *::after) { border-color:var(--aui-border); }
+:where(.aui-root, .aui-portal) :where(button) {
+  cursor: pointer;
+}
+:where(.aui-root, .aui-portal) :where(button:disabled) {
+  cursor: default;
+}
+.aui-root button:focus-visible, .aui-root input:focus-visible,
+.aui-root textarea:focus-visible, .aui-portal button:focus-visible {
+  outline: 2px solid var(--aui-ring);
+  outline-offset: 2px;
+}
+.aui-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: inherit;
+  line-height: 1;
+}
+.aui-icon::before { font-size: 1em; }
+.aui-directive-chip { display:inline-block; padding:0 5px; border:1px solid var(--aui-border); border-radius:5px; background:var(--aui-muted); color:var(--aui-foreground); font-size:.9em; }
+.aui-icon-button { display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; width:30px; height:30px; padding:0; border-radius:7px; background:transparent; color:var(--aui-muted-foreground) !important; font-size:17px !important; }
+.aui-icon-button:hover, .aui-text-button:hover { background:var(--aui-muted); color:var(--aui-foreground) !important; }
+.aui-icon-button:disabled { opacity:.35; }
+.aui-text-button { display:inline-flex; align-items:center; justify-content:center; padding:4px 7px; border-radius:6px; background:transparent; color:var(--aui-muted-foreground) !important; font-size:12px !important; }
+.aui-primary-button, .aui-secondary-button, .aui-danger-button { padding:8px 14px; border-radius:8px; font-weight:500 !important; font-size:13px !important; }
+.aui-primary-button { background:var(--aui-primary); color:var(--aui-primary-foreground) !important; }
+.aui-secondary-button { background:var(--aui-muted); color:var(--aui-foreground); }
+.aui-danger-button { background:var(--aui-destructive); color:white !important; }
+.aui-dialog-overlay { position:fixed; z-index:3900; inset:0; background:#0006; }
+.aui-dialog { position:fixed; z-index:3901; top:50%; left:50%; width:min(400px,calc(100vw - 32px)); padding:24px; border:1px solid var(--aui-border); border-radius:var(--sm-radius-lg, 12px); background:var(--aui-popover); color:var(--aui-foreground); transform:translate(-50%,-50%); box-shadow:0 16px 48px #0003; }
+.aui-dialog__title { font-size:16px; font-weight:600; }
+.aui-dialog__description { margin-block:12px 20px; color:var(--aui-muted-foreground); }
+.aui-dialog__actions { display:flex; justify-content:flex-end; gap:8px; }
+:where(.aui-root) :where(ol, ul) { list-style: none; margin: 0; }
+:where(.aui-root) :where(h1, h2, h3, p) { margin: 0; }
+:where(.aui-root) :where(textarea:not([data-aui="input"]):not(.aui-settings textarea)) { box-shadow: none; border: 0; field-sizing:content; }
+.aui-root .aui-tool-surface .agent-call-card { border:0; border-radius:0; background:transparent; padding-top:6px; }
+.aui-root .aui-tool-surface .agent-call-card__header { display:none; }
+.aui-root .aui-tool-surface .agent-generic-card { background:transparent; }
+.aui-root .aui-tool-surface .v-card { border:0; box-shadow:none; background:transparent; color:var(--aui-foreground); }
+.aui-root .aui-tool .v-btn { border-radius:var(--sm-radius, 8px); font-size:12px; font-weight:500; letter-spacing:normal; text-transform:none; }
+.aui-root [data-slot='aui_thread-list-item'] { min-height: 36px; }
+.aui-root [data-slot='aui_thread-list-new'] { align-items: center; min-height: 36px; }
+.aui-root [data-slot='aui_thread-list-items'] { min-height: 0; overflow-y: auto; }
+.aui-root [data-slot='aui_thread-list-root'] { height: 100%; min-height: 0; }
+.aui-portal[data-slot='aui_thread-list-item-more-content'],
+.aui-root [data-slot='aui_thread-list-item-more-content'] { z-index: 3700; box-shadow: 0 8px 30px #0003; }
+@media (prefers-reduced-motion: reduce) {
+  .aui-root *, .aui-root *::before, .aui-root *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.001ms !important;
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

@@ -1,0 +1,53 @@
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="tenon-left" x1="56" y1="90" x2="230" y2="440" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#19B5FE"/>
+      <stop offset="55%" stop-color="#2580F5"/>
+      <stop offset="100%" stop-color="#3B62F6"/>
+    </linearGradient>
+    <linearGradient id="tenon-right" x1="456" y1="420" x2="282" y2="72" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4F46E5"/>
+      <stop offset="55%" stop-color="#4355EE"/>
+      <stop offset="100%" stop-color="#3867F6"/>
+    </linearGradient>
+    <linearGradient id="tenon-hook-l" x1="178" y1="256" x2="256" y2="338" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3B5BF6"/>
+      <stop offset="100%" stop-color="#4F46E5"/>
+    </linearGradient>
+    <linearGradient id="tenon-hook-r" x1="334" y1="256" x2="256" y2="174" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0EA5E9"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="tenon-aqua-hi" x1="348" y1="68" x2="178" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5EEAD4"/>
+      <stop offset="50%" stop-color="#2DD4BF"/>
+      <stop offset="100%" stop-color="#22D3EE"/>
+    </linearGradient>
+    <linearGradient id="tenon-aqua-lo" x1="348" y1="68" x2="178" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2DD4BF"/>
+      <stop offset="50%" stop-color="#06B6D4"/>
+      <stop offset="100%" stop-color="#0EA5E9"/>
+    </linearGradient>
+    <linearGradient id="tenon-aqua-hi-b" x1="164" y1="444" x2="334" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#22D3EE"/>
+      <stop offset="50%" stop-color="#2DD4BF"/>
+      <stop offset="100%" stop-color="#5EEAD4"/>
+    </linearGradient>
+    <linearGradient id="tenon-aqua-lo-b" x1="164" y1="444" x2="334" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0EA5E9"/>
+      <stop offset="50%" stop-color="#06B6D4"/>
+      <stop offset="100%" stop-color="#2DD4BF"/>
+    </linearGradient>
+  </defs>
+  <!-- Left & Right outer interlocking hexagonal frames -->
+  <polygon points="164.0,68.0 230.0,68.0 258.0,116.7 225.0,174.2 195.0,122.0 118.0,256.0 195.0,390.0 164.0,444.0 56.0,256.0" fill="url(#tenon-left)"/>
+  <polygon points="348.0,444.0 282.0,444.0 254.0,395.3 287.0,337.8 317.0,390.0 394.0,256.0 317.0,122.0 348.0,68.0 456.0,256.0" fill="url(#tenon-right)"/>
+  <!-- Center mortise-and-tenon interlocking return hooks -->
+  <polygon points="178.0,256.0 240.0,256.0 256.0,283.9 225.0,337.8" fill="url(#tenon-hook-l)"/>
+  <polygon points="334.0,256.0 272.0,256.0 256.0,228.1 287.0,174.2" fill="url(#tenon-hook-r)"/>
+  <!-- Top & bottom luminous aqua diagonal lock bars (faceted) -->
+  <polygon points="286.0,68.0 317.0,68.0 209.0,256.0 178.0,256.0" fill="url(#tenon-aqua-lo)"/>
+  <polygon points="317.0,68.0 348.0,68.0 240.0,256.0 209.0,256.0" fill="url(#tenon-aqua-hi)"/>
+  <polygon points="195.0,444.0 164.0,444.0 272.0,256.0 303.0,256.0" fill="url(#tenon-aqua-hi-b)"/>
+  <polygon points="226.0,444.0 195.0,444.0 303.0,256.0 334.0,256.0" fill="url(#tenon-aqua-lo-b)"/>
+</svg>

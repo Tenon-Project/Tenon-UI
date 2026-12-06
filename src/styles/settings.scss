@@ -1,0 +1,13 @@
+/**
+ * src/styles/settings.scss
+ *
+ * Vuetify SASS 变量覆盖入口（由 vite-plugin-vuetify configFile 注入各组件样式编译期）。
+ * 严禁在此编写普通全局 CSS 选择器（如 header strong / a / .v-divider），
+ * 否则会被重复编译到多个 Vuetify 样式块中并全局污染页面组件。
+ * 全局通用样式请统一放在 src/styles/theme.scss。
+ */
+
+// https://vuetifyjs.com/features/sass-variables/
+// @use 'vuetify/settings' with (
+//   $color-pack: false
+// );

@@ -1,0 +1,36 @@
+.DS_Store
+node_modules
+/dist
+
+# local env files
+.env.local
+.env.*.local
+
+# Log files
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Editor directories and files
+.idea
+.vscode
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+/.mimosa/
+/logs/
+/*.tmp.cjs
+/*-preview.html
+/db.sqlite3
+
+# Playwright 运行时产物（失败截图、trace、状态文件）
+/test-results/
+/playwright-report/
+/src/test-artifacts/
+
+# i18n 编译缓存（由工具生成，源码只引用 .ts 词条文件）
+/src/i18n/locales/*.compiled.cjs

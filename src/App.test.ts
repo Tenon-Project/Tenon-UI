@@ -1,0 +1,212 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { nextTick, reactive } from 'vue'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const mocks = vi.hoisted(() => {
+  const route = {
+    name: '' as string | undefined,
+    path: '/',
+    meta: {} as Record<string, unknown>,
+    matched: [] as unknown[],
+  }
+  let resolveReady: (() => void) | null = null
+  const readyPromise = () => new Promise<void>((resolve) => {
+    resolveReady = resolve
+  })
+
+  return {
+    route,
+    resolveReady: () => resolveReady?.(),
+    router: {
+      isReady: vi.fn(readyPromise),
+      beforeEach: vi.fn(() => vi.fn()),
+      afterEach: vi.fn(() => vi.fn()),
+      onError: vi.fn(() => vi.fn()),
+    },
+  }
+})
+
+vi.mock('vue-router', () => ({
+  useRoute: () => reactive(mocks.route),
+  useRouter: () => mocks.router,
+}))
+
+vi.mock('@/layouts/default/Header.vue', () => ({
+  default: { template: '<header data-test="layout-header" />' },
+}))
+
+vi.mock('@/layouts/AuthLayout.vue', () => ({
+  default: { template: '<div data-test="auth-layout-shell"><router-view /></div>' },
+}))
+
+vi.mock('@/components/plugin/PluginGlobalWidgets.vue', () => ({
+  default: { template: '<div data-test="plugin-global-widgets" />' },
+}))
+
+import App from './App.vue'
+
+describe('App loading surface', () => {
+  beforeEach(() => {
+    mocks.route.meta = {}
+    mocks.route.matched = []
+    delete (mocks.route as Record<string, unknown>).name
+    mocks.router.isReady.mockClear()
+    mocks.router.beforeEach.mockClear()
+    mocks.router.afterEach.mockClear()
+    mocks.router.onError.mockClear()
+  })
+
+  it('shows the system loading page until the router is ready', async () => {
+    const wrapper = mount(App, {
+      global: {
+        stubs: {
+          'v-app': { template: '<div><slot /></div>' },
+          'v-main': { template: '<main><slot /></main>' },
+          'router-view': { template: '<div data-test="route-view" />' },
+          SystemLoadingPage: { template: '<div data-test="system-loading-page" />' },
+        },
+      },
+    })
+
+    expect(wrapper.find('[data-test="system-loading-page"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="route-view"]').exists()).toBe(false)
+
+    mocks.resolveReady()
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="system-loading-page"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="route-view"]').exists()).toBe(true)
+  })
+
+  it('shows the system loading page during a route view change', async () => {
+    const wrapper = mount(App, {
+      global: {
+        stubs: {
+          'v-app': { template: '<div><slot /></div>' },
+          'v-main': { template: '<main><slot /></main>' },
+          'router-view': { template: '<div data-test="route-view" />' },
+          SystemLoadingPage: { template: '<div data-test="system-loading-page" />' },
+        },
+      },
+    })
+    mocks.resolveReady()
+    await flushPromises()
+
+    const beforeEach = (mocks.router.beforeEach.mock.calls as unknown as Function[][])[0]?.[0]
+    const afterEach = (mocks.router.afterEach.mock.calls as unknown as Function[][])[0]?.[0]
+
+    if (!beforeEach || !afterEach) {
+      throw new Error('router loading hooks were not registered')
+    }
+
+    beforeEach.apply(null, [
+      { name: 'nodeList', path: '/node_manager/nodeList' },
+      { name: 'dashboard', path: '/dashboard' },
+    ])
+    await nextTick()
+
+    expect(wrapper.find('[data-test="system-loading-page"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="route-view"]').exists()).toBe(false)
+
+    afterEach.apply(null, [])
+    await nextTick()
+
+    expect(wrapper.find('[data-test="system-loading-page"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="route-view"]').exists()).toBe(true)
+  })
+
+  it('keeps the mounted page during a query-only navigation', async () => {
+    const wrapper = mount(App, {
+      global: {
+        stubs: {
+          'v-app': { template: '<div><slot /></div>' },
+          'v-main': { template: '<main><slot /></main>' },
+          'router-view': { template: '<div data-test="route-view" />' },
+          SystemLoadingPage: { template: '<div data-test="system-loading-page" />' },
+        },
+      },
+    })
+    mocks.resolveReady()
+    await flushPromises()
+
+    const beforeEach = (mocks.router.beforeEach.mock.calls as unknown as Function[][])[0]?.[0]
+    if (!beforeEach) throw new Error('router loading hook was not registered')
+
+    beforeEach.apply(null, [
+      { name: 'nodeControl', path: '/node_manager/node' },
+      { name: 'nodeControl', path: '/node_manager/node' },
+    ])
+    await nextTick()
+
+    expect(wrapper.find('[data-test="system-loading-page"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="route-view"]').exists()).toBe(true)
+  })
+
+  it('wraps auth_surface routes in AuthLayout without affecting non-auth routes and skips SystemLoadingPage between login and forgotPassword', async () => {
+    Object.assign(mocks.route, {
+      name: 'login',
+      path: '/login',
+      meta: { auth_surface: true, hide_sidebar: true, hide_app_bar: true },
+    })
+
+    const wrapper = mount(App, {
+      global: {
+        stubs: {
+          'v-app': { template: '<div><slot /></div>' },
+          'v-main': { template: '<main><slot /></main>' },
+          'router-view': { template: '<div data-test="route-view" />' },
+          SystemLoadingPage: { template: '<div data-test="system-loading-page" />' },
+        },
+      },
+    })
+    mocks.resolveReady()
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="auth-layout-shell"]').exists()).toBe(true)
+
+    const beforeEach = (mocks.router.beforeEach.mock.calls as unknown as Function[][])[0]?.[0]
+    const afterEach = (mocks.router.afterEach.mock.calls as unknown as Function[][])[0]?.[0]
+    if (!beforeEach || !afterEach) throw new Error('router loading hooks were not registered')
+
+    beforeEach.apply(null, [
+      { name: 'forgotPassword', path: '/forgot-password', meta: { auth_surface: true } },
+      { name: 'login', path: '/login', meta: { auth_surface: true } },
+    ])
+    await nextTick()
+    expect(wrapper.find('[data-test="system-loading-page"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="auth-layout-shell"]').exists()).toBe(true)
+
+    beforeEach.apply(null, [
+      { name: 'login', path: '/login', meta: { auth_surface: true } },
+      { name: 'forgotPassword', path: '/forgot-password', meta: { auth_surface: true } },
+    ])
+    await nextTick()
+    expect(wrapper.find('[data-test="system-loading-page"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="auth-layout-shell"]').exists()).toBe(true)
+
+    beforeEach.apply(null, [
+      { name: 'dashboard', path: '/', meta: {} },
+      { name: 'login', path: '/login', meta: { auth_surface: true } },
+    ])
+    await nextTick()
+    expect(wrapper.find('[data-test="system-loading-page"]').exists()).toBe(true)
+
+    mocks.route.name = 'install'
+    mocks.route.path = '/install'
+    mocks.route.meta = { hide_sidebar: true, hide_app_bar: true }
+    const installWrapper = mount(App, {
+      global: {
+        stubs: {
+          'v-app': { template: '<div><slot /></div>' },
+          'v-main': { template: '<main><slot /></main>' },
+          'router-view': { template: '<div data-test="route-view" />' },
+          SystemLoadingPage: { template: '<div data-test="system-loading-page" />' },
+        },
+      },
+    })
+    mocks.resolveReady()
+    await flushPromises()
+    expect(installWrapper.find('[data-test="auth-layout-shell"]').exists()).toBe(false)
+    expect(installWrapper.find('[data-test="route-view"]').exists()).toBe(true)
+  })
+})

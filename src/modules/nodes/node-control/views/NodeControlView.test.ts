@@ -1,0 +1,455 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { ref } from 'vue'
+
+const mocks = vi.hoisted(() => ({
+  replace: vi.fn(),
+  route: { query: {} as Record<string, unknown> },
+  useNodeControl: vi.fn(),
+  getNodeInfoApi: vi.fn(),
+  panelLoads: {} as Record<string, number>,
+  client: {
+    subscribe: vi.fn(() => vi.fn()),
+    subscribeAll: vi.fn(() => vi.fn()),
+    send: vi.fn(() => true),
+  },
+}))
+
+/** 用例默认的节点基础信息：代表「已经拿到过内容」的状态。 */
+const DEFAULT_BASE_INFO: Record<string, unknown> = {
+  node_uuid: 'node-123',
+  node_name: 'worker-01',
+  node_online: true,
+  node_description: '',
+  node_group_id: 12,
+  node_group: 'default',
+  node_tags: [],
+  node_system_info: {
+    hostname: 'worker-01',
+    system_type: 'Linux',
+    system_version: '6.6',
+    system_build_version: '',
+    system_boot_time: '',
+    cpu_architecture: 'x86_64',
+    memory_total: 1024,
+    swap_total: 0,
+    core_count: 4,
+    processor_count: 4,
+  },
+}
+
+const state = {
+  // 显式可空：用例需要模拟「尚未收到 init」的初始态。
+  baseInfo: ref<Record<string, unknown> | null>(DEFAULT_BASE_INFO),
+  online: ref(true),
+  connected: ref(true),
+  connectionStatus: ref('connected'),
+  connectionError: ref<string | null>(null),
+  reconnectAttempt: ref(0),
+}
+
+vi.mock('vue-router', () => ({
+  useRoute: () => mocks.route,
+  useRouter: () => ({ replace: mocks.replace }),
+}))
+
+vi.mock('vue-i18n', async (importOriginal) => ({
+  ...await importOriginal<typeof import('vue-i18n')>(),
+  useI18n: () => ({ t: (key: string) => key }),
+}))
+
+vi.mock('@/shared/api/node_manager', () => ({
+  default: {
+    getNodeInfoApi: mocks.getNodeInfoApi,
+  },
+}))
+
+vi.mock('../composables/useNodeControl', () => ({
+  useNodeControl: mocks.useNodeControl,
+}))
+
+vi.mock('../operations/registry', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../operations/registry')>()
+  /**
+   * 用真实注册表的 id / componentName / requiredPermissions，只替换面板加载，
+   * 这样可见性判定走真实的 ``isNodeOperationVisible``，而不是恒真桩。
+   */
+  const panel = (id: string, componentName: string) => {
+    if (id === 'access-control') {
+      return {
+        name: componentName,
+        emits: ['permissions-changed'],
+        template: `<div data-testid="panel-${id}">${id}<button data-testid="grant-changed" @click="$emit('permissions-changed')">changed</button></div>`,
+      }
+    }
+    return { name: componentName, template: `<div data-testid="panel-${id}">${id}</div>` }
+  }
+  const specs = Object.freeze(actual.NODE_OPERATION_SPECS.map((spec) => Object.freeze({
+    ...spec,
+    load: async () => {
+      mocks.panelLoads[spec.id] = (mocks.panelLoads[spec.id] || 0) + 1
+      return { default: panel(spec.id, spec.componentName) }
+    },
+  })))
+  return {
+    ...actual,
+    NODE_OPERATION_SPECS: specs,
+    NODE_WORKSPACE_KEPT_PANEL_NAMES: Object.freeze(specs.map((spec) => spec.componentName)),
+    findNodeOperation: (operationId: string) => (
+      specs.find((spec) => spec.id === operationId) || specs[0]
+    ),
+  }
+})
+
+import NodeControlView from './NodeControlView.vue'
+
+const stubs = {
+  VIcon: { props: ['icon'], template: '<i />' },
+  VChip: { template: '<span><slot /></span>' },
+  VBtn: { template: '<button><slot /></button>' },
+  VTooltip: { template: '<span><slot name="activator" :props="{}" /><slot /></span>' },
+  VAlert: { template: '<div role="alert"><slot /></div>' },
+  VProgressCircular: { template: '<span />' },
+  HostSlot: { template: '<div data-testid="host-slot" />' },
+  RouterLink: {
+    props: ['to'],
+    template: '<a :data-to="JSON.stringify(to)"><slot /></a>',
+  },
+  NodeOfflineOverlay: {
+    props: ['flag'],
+    template: '<div v-if="flag" data-testid="node-offline-state" />',
+  },
+}
+
+describe('NodeControlView workspace', () => {
+  beforeEach(() => {
+    mocks.replace.mockReset()
+    mocks.useNodeControl.mockReset()
+    mocks.panelLoads = {}
+    mocks.route.query = {}
+    state.online.value = true
+    state.connected.value = true
+    state.baseInfo.value = DEFAULT_BASE_INFO
+    state.connectionStatus.value = 'connected'
+    state.connectionError.value = null
+    state.reconnectAttempt.value = 0
+    localStorage.clear()
+    mocks.getNodeInfoApi.mockReset()
+    mocks.getNodeInfoApi.mockResolvedValue({
+      data: { effectivePermissions: ['*'] },
+    })
+    mocks.useNodeControl.mockReturnValue({
+      client: mocks.client,
+      baseInfo: state.baseInfo,
+      online: state.online,
+      connected: state.connected,
+      connectionStatus: state.connectionStatus,
+      connectionError: state.connectionError,
+      reconnectAttempt: state.reconnectAttempt,
+      usageData: ref({ cpu: 12 }),
+      systemOperationEvent: ref(null),
+      systemManagementEvent: ref(null),
+    })
+  })
+
+  it('restores the query panel and switches panels without creating another control session', async () => {
+    mocks.route.query = { panel: 'files', request_id: 'request-1' }
+    const wrapper = mount(NodeControlView, {
+      props: { nodeUuid: 'node-123' },
+      global: { mocks: { $t: (key: string) => key }, stubs },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="panel-files"]').exists()).toBe(true)
+    expect(mocks.useNodeControl).toHaveBeenCalledTimes(1)
+
+    await wrapper.find('[data-operation-id="terminal"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="panel-terminal"]').exists()).toBe(true)
+    expect(mocks.useNodeControl).toHaveBeenCalledTimes(1)
+    expect(mocks.replace).toHaveBeenLastCalledWith({
+      query: { panel: 'terminal', request_id: 'request-1', uuid: 'node-123' },
+    })
+    expect(localStorage.getItem('tenon:node-control:last-panel')).toBe('terminal')
+  })
+
+  it('keeps the saved panel preference when authorization no longer covers it', async () => {
+    const wrapper = mount(NodeControlView, {
+      props: { nodeUuid: 'node-123' },
+      global: { mocks: { $t: (key: string) => key }, stubs },
+    })
+    await flushPromises()
+
+    await wrapper.find('[data-operation-id="terminal"]').trigger('click')
+    await flushPromises()
+    expect(localStorage.getItem('tenon:node-control:last-panel')).toBe('terminal')
+
+    // 换到权限更小的节点：终端被隐藏并回退，但用户的面板偏好不被回退结果覆盖。
+    mocks.getNodeInfoApi.mockResolvedValue({ data: { effectivePermissions: ['node.view'] } })
+    await wrapper.setProps({ nodeUuid: 'node-999' })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="panel-terminal"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="panel-overview"]').exists()).toBe(true)
+    expect(localStorage.getItem('tenon:node-control:last-panel')).toBe('terminal')
+  })
+
+  it('links the node target band to its scoped cluster workspace', async () => {
+    const wrapper = mount(NodeControlView, {
+      props: { nodeUuid: 'node-123' },
+      global: { mocks: { $t: (key: string) => key }, stubs },
+    })
+    await flushPromises()
+
+    const groupLink = wrapper.find('a')
+    expect(groupLink.text()).toBe('default')
+    expect(JSON.parse(groupLink.attributes('data-to')!)).toEqual({
+      name: 'clusterWorkspaceOverview',
+      query: { group_id: '12' },
+    })
+  })
+
+  it('reuses a loaded panel module when revisiting an operation', async () => {
+    const wrapper = mount(NodeControlView, {
+      props: { nodeUuid: 'node-123' },
+      global: { mocks: { $t: (key: string) => key }, stubs },
+    })
+    await flushPromises()
+    expect(mocks.panelLoads.overview).toBe(1)
+
+    await wrapper.find('[data-operation-id="terminal"]').trigger('click')
+    await flushPromises()
+    expect(mocks.panelLoads.terminal).toBe(1)
+
+    await wrapper.find('[data-operation-id="overview"]').trigger('click')
+    await flushPromises()
+    expect(mocks.panelLoads.overview).toBe(1)
+  })
+
+  it('keeps an unavailable operation mounted and shows a banner instead of an overlay', async () => {
+    // overview 的 availability 是 always，永不进入不可用态；用 online 类面板验证。
+    mocks.route.query = { panel: 'files' }
+    const wrapper = mount(NodeControlView, {
+      props: { nodeUuid: 'node-123' },
+      global: { mocks: { $t: (key: string) => key }, stubs },
+    })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="panel-files"]').exists()).toBe(true)
+    expect(mocks.panelLoads.files).toBe(1)
+
+    // 掉线：操作变为不可用，但已渲染的面板不能被卸载（否则筛选与滚动状态全丢）。
+    // 连接状态由页头徽标承担，面板自带离线态，工作区不额外叠加提示条。
+    state.online.value = false
+    state.connectionStatus.value = 'reconnecting'
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="panel-files"]').exists()).toBe(true)
+    expect(wrapper.find('.node-workspace__overlay').exists()).toBe(false)
+    expect(wrapper.find('.node-workspace__connection-error').exists()).toBe(false)
+
+    // 恢复在线后不需要重新加载面板模块。
+    state.online.value = true
+    state.connectionStatus.value = 'connected'
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="panel-files"]').exists()).toBe(true)
+    expect(mocks.panelLoads.files).toBe(1)
+  })
+
+  it('uses a blocking overlay only before any node content has arrived', async () => {
+    mocks.route.query = { panel: 'files' }
+    state.connected.value = false
+    state.connectionStatus.value = 'connecting'
+    state.online.value = false
+    // 从未收到 init：没有可展示内容，此时覆盖层才合适。
+    state.baseInfo.value = null
+
+    const wrapper = mount(NodeControlView, {
+      props: { nodeUuid: 'node-123' },
+      global: { mocks: { $t: (key: string) => key }, stubs },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('.node-workspace__overlay').exists()).toBe(true)
+    expect(wrapper.find('.node-workspace__connection-error').exists()).toBe(false)
+
+    state.baseInfo.value = DEFAULT_BASE_INFO
+  })
+
+  it('never covers an already rendered panel with the transport-error overlay', async () => {
+    mocks.route.query = { panel: 'files' }
+    state.connectionStatus.value = 'error'
+    state.connectionError.value = 'transport failed'
+    state.connected.value = false
+
+    const wrapper = mount(NodeControlView, {
+      props: { nodeUuid: 'node-123' },
+      global: { mocks: { $t: (key: string) => key }, stubs },
+    })
+    await flushPromises()
+
+    // 已收到过节点信息：连接故障不得遮挡已渲染的面板，也不叠加提示条
+    // （页头徽标已表达状态，面板自带离线态）。
+    expect(wrapper.find('.node-workspace__overlay').exists()).toBe(false)
+    expect(wrapper.find('.node-workspace__connection-error').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="panel-files"]').exists()).toBe(true)
+  })
+
+  it('leaves the offline notice to the overview panel, which renders its own', async () => {
+    // 概览自带离线覆盖层，外层不再叠加提示。
+    mocks.route.query = { panel: 'overview' }
+    state.online.value = false
+
+    const wrapper = mount(NodeControlView, {
+      props: { nodeUuid: 'node-123' },
+      global: { mocks: { $t: (key: string) => key }, stubs },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('.node-workspace__connection-error').exists()).toBe(false)
+    expect(wrapper.find('.node-workspace__overlay').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="panel-overview"]').exists()).toBe(true)
+  })
+
+  it('shows a connecting overlay while the transport is still opening', async () => {
+    mocks.route.query = { panel: 'overview' }
+    state.connected.value = false
+    state.connectionStatus.value = 'connecting'
+
+    const wrapper = mount(NodeControlView, {
+      props: { nodeUuid: 'node-123' },
+      global: { mocks: { $t: (key: string) => key }, stubs },
+    })
+    await flushPromises()
+
+    // always 类面板在连接建立前就可用，因此不应出现连接提示覆盖层。
+    expect(wrapper.find('[data-testid="panel-overview"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="connection-state"]').exists()).toBe(false)
+  })
+
+  it('migrates the existing last-tab preference into the new panel state', async () => {
+    localStorage.setItem('tenon:node-control:last-tab', 'Files')
+
+    const wrapper = mount(NodeControlView, {
+      props: { nodeUuid: 'node-123' },
+      global: { mocks: { $t: (key: string) => key }, stubs },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="panel-files"]').exists()).toBe(true)
+    expect(localStorage.getItem('tenon:node-control:last-panel')).toBe('files')
+  })
+
+  it('mounts only the overview until node permissions resolve, so restricted panels never load early', async () => {
+    mocks.route.query = { panel: 'terminal' }
+    let resolveInfo!: (value: unknown) => void
+    mocks.getNodeInfoApi.mockImplementationOnce(() => new Promise((resolve) => { resolveInfo = resolve }))
+
+    const wrapper = mount(NodeControlView, {
+      props: { nodeUuid: 'node-123' },
+      global: { mocks: { $t: (key: string) => key }, stubs },
+    })
+    await flushPromises()
+
+    // 权限未知：受限面板不得挂载，连模块都不该加载。
+    expect(wrapper.attributes('data-permissions-status')).toBe('loading')
+    expect(wrapper.find('[data-testid="panel-terminal"]').exists()).toBe(false)
+    expect(mocks.panelLoads.terminal).toBeUndefined()
+
+    resolveInfo({ data: { effectivePermissions: ['node.view'] } })
+    await flushPromises()
+
+    // 权限显示没有终端能力：请求的终端面板保持不挂载，退回概览。
+    expect(wrapper.attributes('data-permissions-status')).toBe('ready')
+    expect(mocks.panelLoads.terminal).toBeUndefined()
+    expect(wrapper.find('[data-testid="panel-terminal"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="panel-overview"]').exists()).toBe(true)
+  })
+
+  it('mounts the requested panel once permissions grant it', async () => {
+    mocks.route.query = { panel: 'terminal' }
+    let resolveInfo!: (value: unknown) => void
+    mocks.getNodeInfoApi.mockImplementationOnce(() => new Promise((resolve) => { resolveInfo = resolve }))
+
+    const wrapper = mount(NodeControlView, {
+      props: { nodeUuid: 'node-123' },
+      global: { mocks: { $t: (key: string) => key }, stubs },
+    })
+    await flushPromises()
+    expect(mocks.panelLoads.terminal).toBeUndefined()
+
+    resolveInfo({ data: { effectivePermissions: ['node.view', 'node.terminal.connect'] } })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="panel-terminal"]').exists()).toBe(true)
+    expect(mocks.panelLoads.terminal).toBe(1)
+  })
+
+  it('keeps the newest node permissions when an older response arrives late', async () => {
+    mocks.route.query = { panel: 'terminal' }
+    const pending: Array<(value: unknown) => void> = []
+    mocks.getNodeInfoApi.mockImplementation(() => new Promise((resolve) => { pending.push(resolve) }))
+
+    const wrapper = mount(NodeControlView, {
+      props: { nodeUuid: 'node-123' },
+      global: { mocks: { $t: (key: string) => key }, stubs },
+    })
+    await flushPromises()
+    expect(pending).toHaveLength(1)
+
+    await wrapper.setProps({ nodeUuid: 'node-456' })
+    await flushPromises()
+    expect(pending).toHaveLength(2)
+
+    // 新节点先返回：只有 node.view，没有终端。
+    pending[1]({ data: { effectivePermissions: ['node.view'] } })
+    await flushPromises()
+    expect(wrapper.attributes('data-permissions-status')).toBe('ready')
+
+    // 旧节点的响应迟到：不得把权限回滚成它那一份。
+    pending[0]({ data: { effectivePermissions: ['*'] } })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="panel-terminal"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="panel-overview"]').exists()).toBe(true)
+  })
+
+  it('reloads effective permissions when the access-control panel reports a grant change', async () => {
+    mocks.route.query = { panel: 'access-control' }
+    mocks.getNodeInfoApi.mockResolvedValue({
+      data: { effectivePermissions: ['node.view', 'node.access.manage'] },
+    })
+
+    const wrapper = mount(NodeControlView, {
+      props: { nodeUuid: 'node-123' },
+      global: { mocks: { $t: (key: string) => key }, stubs },
+    })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="panel-access-control"]').exists()).toBe(true)
+    expect(mocks.getNodeInfoApi).toHaveBeenCalledTimes(1)
+
+    // 撤销掉自己的访问管理权限：授权变更后必须回服务端重算，而不是就地猜测。
+    mocks.getNodeInfoApi.mockResolvedValue({ data: { effectivePermissions: ['node.view'] } })
+    await wrapper.find('[data-testid="grant-changed"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.getNodeInfoApi).toHaveBeenCalledTimes(2)
+    expect(mocks.getNodeInfoApi).toHaveBeenLastCalledWith('node-123')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="panel-access-control"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="panel-overview"]').exists()).toBe(true)
+  })
+
+  it('renders a bounded empty-target state instead of opening a control session UI', async () => {
+    const wrapper = mount(NodeControlView, {
+      props: { nodeUuid: '' },
+      global: { mocks: { $t: (key: string) => key }, stubs },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="missing-node-target"]').text()).toContain('node.control.messages.missingTarget')
+    expect(wrapper.find('[data-testid="mobile-operation-select"]').exists()).toBe(false)
+  })
+})

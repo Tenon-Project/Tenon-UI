@@ -1,0 +1,158 @@
+<template>
+  <div v-if="loading" class="node-list-loading">
+    <v-progress-circular indeterminate color="primary" size="32"/>
+  </div>
+  <simple-view
+    :node-list="nodeList"
+    v-else-if="displayMode !== 'AdvancedView' && nodeList.length > 0"
+    @action:reset_token="args => $emit('action:reset_token', args)"
+    @action:del_node="args => $emit('action:del_node', args)"
+    @action:click_tag="args => $emit('action:click_tag', args)"
+    @action:click_status="args => $emit('action:click_status', args)"
+    @action:edit="args => $emit('action:edit', args)"
+    @action:quick_detail="args => $emit('action:quick_detail', args)"
+  />
+  <advanced-view
+    :node-list="nodeList"
+    v-else-if="displayMode === 'AdvancedView' && nodeList.length > 0"
+    @action:reset_token="args => $emit('action:reset_token', args)"
+    @action:del_node="args => $emit('action:del_node', args)"
+    @action:click_tag="args => $emit('action:click_tag', args)"
+    @action:click_status="args => $emit('action:click_status', args)"
+    @action:edit="args => $emit('action:edit', args)"
+    @action:quick_detail="args => $emit('action:quick_detail', args)"
+  />
+  <div v-else class="node-list-empty">
+    <div class="node-list-empty__icon">
+      <v-icon :icon="hasActiveFilters ? 'mdi-filter-remove-outline' : 'mdi-server-plus-outline'" size="34" />
+    </div>
+    <h2>
+      {{ $t(hasActiveFilters ? 'node.list.empty.filteredTitle' : 'node.list.empty.noNodesTitle') }}
+    </h2>
+    <p>
+      {{ $t(hasActiveFilters ? 'node.list.empty.filteredText' : 'node.list.empty.noNodesText') }}
+    </p>
+    <div class="node-list-empty__actions">
+      <v-btn
+        v-if="hasActiveFilters"
+        color="primary"
+        prepend-icon="mdi-filter-remove-outline"
+        variant="tonal"
+        @click="$emit('action:clear_filters')"
+      >
+        {{ $t('node.list.empty.clearFilters') }}
+      </v-btn>
+      <v-btn
+        v-else
+        v-permission="'node.edit'"
+        color="primary"
+        prepend-icon="mdi-plus"
+        variant="flat"
+        @click="$emit('action:add_node')"
+      >
+        {{ $t('node.list.add') }}
+      </v-btn>
+    </div>
+  </div>
+</template>
+
+<script lang="ts">
+import { defineComponent } from 'vue'
+
+import SimpleView from "@/components/nodeList/viewMode/simpleView.vue";
+import AdvancedView from "@/components/nodeList/viewMode/advancedView.vue";
+
+export default defineComponent({
+  name: 'NodeList',
+  components: {AdvancedView, SimpleView},
+  props: {
+    nodeList: {
+      type: Array,
+      required: true
+    },
+    displayMode: {
+      type: String,
+      required: true
+    },
+    loading: {
+      type: Boolean,
+      default: false
+    },
+    hasActiveFilters: {
+      type: Boolean,
+      default: false
+    }
+  },
+  emits: ['action:del_node', 'action:reset_token', 'action:edit', 'action:click_tag', 'action:click_status', 'action:quick_detail', 'action:add_node', 'action:clear_filters']
+})
+</script>
+
+<style scoped>
+.node-list-loading {
+  min-height: 240px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.node-list-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 320px;
+  padding: 28px;
+  border: 1px dashed rgba(var(--v-border-color), var(--sm-card-border-opacity, 0.12));
+  border-radius: 8px;
+  background: rgba(var(--v-theme-surface-variant), 0.16);
+  color: rgba(var(--v-theme-on-surface), 0.68);
+  text-align: center;
+}
+
+.node-list-empty__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 58px;
+  height: 58px;
+  border: 1px solid rgba(var(--v-theme-primary), 0.2);
+  border-radius: 8px;
+  background: rgba(var(--v-theme-primary), 0.09);
+  color: rgb(var(--v-theme-primary));
+}
+
+.node-list-empty h2 {
+  margin: 0;
+  color: rgb(var(--v-theme-on-surface));
+  font-size: 20px;
+  font-weight: 750;
+  letter-spacing: 0;
+  line-height: 1.3;
+}
+
+.node-list-empty p {
+  max-width: 430px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.node-list-empty__actions {
+  display: flex;
+  justify-content: center;
+  margin-top: 2px;
+}
+
+.node-list-empty__actions .v-btn {
+  border-radius: 8px;
+  letter-spacing: 0;
+}
+
+@media screen and (max-width: 520px) {
+  .node-list-empty {
+    min-height: 260px;
+    padding: 22px 16px;
+  }
+}
+</style>

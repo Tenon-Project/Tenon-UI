@@ -1,0 +1,17 @@
+FROM cr.loongnix.cn/library/node:latest
+LABEL authors="fsj"
+
+WORKDIR /app
+
+# 复制 package.json 和 package-lock.json
+COPY package.json ./
+
+# 安装龙芯特产
+RUN npm install esbuild@0.23.0 --registry https://registry.loongnix.cn:4873
+
+# 安装前端依赖
+RUN npm install --registry https://mirrors.cloud.tencent.com/npm/
+
+# 复制前端源代码并构建
+COPY . .
+RUN npm run build

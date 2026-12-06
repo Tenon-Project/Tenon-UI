@@ -1,0 +1,14 @@
+{
+  "modules": {
+    "src/shared/api": { "status": "complete", "fail_under": 80 },
+    "src/shared/auth": { "status": "complete", "fail_under": 80 },
+    "src/shared/realtime": { "status": "complete", "fail_under": 80 },
+    "src/shared/upload": { "status": "complete", "fail_under": 70 },
+    "src/shared/plugin-sdk": { "status": "complete", "fail_under": 70 },
+    "src/shared/polling": { "status": "complete", "fail_under": 70 },
+    "src/app/router": { "status": "complete", "fail_under": 80 },
+    "src/app/modules": { "status": "complete", "fail_under": 80 },
+    "src/modules/nodes/node-control": { "status": "complete", "fail_under": 70 },
+    "src/modules/nodes": { "status": "complete", "fail_under": 70 }
+  }
+}

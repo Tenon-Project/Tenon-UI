@@ -1,0 +1,197 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { nextTick } from 'vue'
+
+const mocks = vi.hoisted(() => ({
+  getNodeListApi: vi.fn(),
+  resetToken: vi.fn(),
+  delNode: vi.fn(),
+  getGroups: vi.fn(),
+  confirmDialog: vi.fn(),
+  showVerifyTwoFactorDialog: vi.fn(),
+  routeQuery: {} as Record<string, string>,
+  enable2FA: false,
+}))
+
+vi.mock('vue-router', () => ({
+  useRoute: () => ({ query: mocks.routeQuery }),
+  useRouter: () => ({ push: vi.fn() }),
+}))
+
+vi.mock('vue-i18n', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('vue-i18n')>()
+  return {
+    ...actual,
+    useI18n: () => ({ t: (key: string) => key }),
+  }
+})
+
+vi.mock('@/shared/api/node_manager', () => ({
+  default: {
+    getNodeListApi: (...args: any[]) => mocks.getNodeListApi(...args),
+    reset_token: (...args: any[]) => mocks.resetToken(...args),
+    del_node: (...args: any[]) => mocks.delNode(...args),
+  },
+}))
+
+vi.mock('@/shared/api/node_group', () => ({
+  default: { getNodeGroupListApi: (...args: any[]) => mocks.getGroups(...args) },
+}))
+
+vi.mock('@/store/webSiteSetting', () => ({
+  useWebsiteSettingStore: () => ({
+    viewMode: { nodeList: 'SimpleView' },
+    serverConfig: {},
+  }),
+}))
+
+vi.mock('@/store/userInfo', () => ({
+  useUserStore: () => ({ enable2FA: mocks.enable2FA }),
+}))
+
+vi.mock('@/scripts/utils/dialogs', () => ({ default: { showVerifyTwoFactorDialog: (...args: any[]) => mocks.showVerifyTwoFactorDialog(...args) } }))
+vi.mock('@/scripts/utils/confirmDialog', () => ({ default: (...args: any[]) => mocks.confirmDialog(...args) }))
+vi.mock('@/components/nodeList/nodeList.vue', () => ({
+  default: {
+    props: ['nodeList', 'displayMode', 'loading', 'hasActiveFilters'],
+    template: '<div data-testid="node-list"><button data-testid="delete-node" @click="$emit(\'action:del_node\', \'node-1\')">delete</button></div>',
+  },
+}))
+vi.mock('@/components/dialogs/node/addNode.vue', () => ({ default: { template: '<div />' } }))
+vi.mock('@/components/dialogs/node/editNode.vue', () => ({ default: { template: '<div />' } }))
+vi.mock('@/components/dialogs/node/ResetTokenResult.vue', () => ({ default: { template: '<div />' } }))
+vi.mock('@/components/nodeList/SwitchViewsButton.vue', () => ({ default: { template: '<button />' } }))
+vi.mock('@/components/nodeList/NodeOperationalSummary.vue', () => ({ default: { template: '<div />' } }))
+vi.mock('@/components/nodeList/NodeQuickDetailDrawer.vue', () => ({ default: { template: '<div />' } }))
+
+import NodeListLayout from './node_list_layout.vue'
+
+const stubs = {
+  ToolsSelectBar: {
+    props: ['modelValue'],
+    emits: ['update:modelValue', 'search:input', 'option:click', 'addButtonClick'],
+    template: '<div data-testid="toolbar"><slot name="append" /></div>',
+  },
+  nodeList: {
+    props: ['nodeList', 'displayMode', 'loading', 'hasActiveFilters'],
+    template: '<div data-testid="node-list">{{ nodeList.length }}<button data-testid="delete-node" @click="$emit(\'action:del_node\', \'node-1\')">delete</button></div>',
+  },
+  addNode: { template: '<div />' },
+  EditNode: { template: '<div />' },
+  ResetTokenResult: { template: '<div />' },
+  SwitchViewsButton: { template: '<button />' },
+  'v-pagination': { template: '<nav />' },
+  'v-icon': { template: '<i />' },
+}
+
+describe('node_list_layout', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    mocks.getNodeListApi.mockReset()
+    mocks.resetToken.mockReset()
+    mocks.delNode.mockReset()
+    mocks.getGroups.mockReset()
+    mocks.getGroups.mockResolvedValue({ data: { list: [] } })
+    mocks.confirmDialog.mockReset()
+    mocks.showVerifyTwoFactorDialog.mockReset()
+    mocks.routeQuery = {}
+    mocks.enable2FA = false
+  })
+
+  it('restores saved filters and page when returning to the node list', async () => {
+    localStorage.setItem('tenon:node-list-state', JSON.stringify({
+      params: { search: 'tag:prod', status: ['online'] },
+      page: 3,
+      savedAt: Date.now(),
+    }))
+    mocks.getNodeListApi.mockResolvedValue({
+      data: {
+        maxPage: 5,
+        currentPage: 3,
+        list: [],
+      },
+    })
+
+    mount(NodeListLayout, {
+      global: {
+        mocks: { $t: (key: string) => key },
+        stubs,
+      },
+    })
+
+    await nextTick()
+    await Promise.resolve()
+
+    expect(mocks.getNodeListApi).toHaveBeenCalledWith(expect.objectContaining({
+      search: 'tag:prod',
+      status: ['online'],
+      page: 3,
+    }))
+  })
+
+  it('ignores stale saved filters so old local state does not hide nodes', async () => {
+    localStorage.setItem('tenon:node-list-state', JSON.stringify({
+      params: { search: 'tag:prod', status: ['online'] },
+      page: 3,
+      savedAt: Date.now() - 31 * 60 * 1000,
+    }))
+    mocks.getNodeListApi.mockResolvedValue({
+      data: {
+        maxPage: 1,
+        currentPage: 1,
+        list: [{ uuid: 'node-1' }],
+      },
+    })
+
+    mount(NodeListLayout, {
+      global: {
+        mocks: { $t: (key: string) => key },
+        stubs,
+      },
+    })
+
+    await nextTick()
+    await Promise.resolve()
+
+    expect(mocks.getNodeListApi).toHaveBeenCalledWith(expect.objectContaining({
+      search: '',
+      page: 1,
+    }))
+    expect(mocks.getNodeListApi.mock.calls[0][0]).not.toHaveProperty('status')
+    expect(localStorage.getItem('tenon:node-list-state')).toBeTruthy()
+  })
+
+  it('confirms node deletion and asks for 2FA before calling the delete API', async () => {
+    mocks.enable2FA = true
+    mocks.confirmDialog.mockImplementation((_title: string, _text: string, cb: () => void) => cb())
+    mocks.showVerifyTwoFactorDialog.mockResolvedValue('123456')
+    mocks.getNodeListApi.mockResolvedValue({
+      data: {
+        maxPage: 1,
+        currentPage: 1,
+        list: [{ uuid: 'node-1' }],
+      },
+    })
+
+    const wrapper = mount(NodeListLayout, {
+      global: {
+        mocks: { $t: (key: string) => key },
+        stubs,
+      },
+    })
+
+    await nextTick()
+    await wrapper.find('[data-testid="delete-node"]').trigger('click')
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(mocks.confirmDialog).toHaveBeenCalledWith(
+      'node.list.messages.deleteConfirmTitle',
+      'node.list.messages.deleteConfirmText',
+      expect.any(Function),
+      'warning',
+    )
+    expect(mocks.showVerifyTwoFactorDialog).toHaveBeenCalled()
+    expect(mocks.delNode).toHaveBeenCalledWith(null, 'node-1', expect.any(Function), '123456')
+  })
+})

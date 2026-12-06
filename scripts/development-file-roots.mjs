@@ -1,0 +1,14 @@
+import { realpathSync } from 'node:fs'
+import { resolve } from 'node:path'
+
+/**
+ * 返回开发服务器的源码与图标字体目录。
+ * @param {string} frontendRoot 前端源码根目录。
+ * @param {string} pluginsRoot 外置插件源码根目录。
+ * @param {...string} extraRoots 其余需要允许读取的源码根（如内置插件根）。
+ * @returns {string[]} 允许读取的绝对路径。
+ */
+export function developmentFileRoots(frontendRoot, pluginsRoot, ...extraRoots) {
+  const iconFonts = realpathSync(resolve(frontendRoot, 'node_modules/@mdi/font/fonts'))
+  return [frontendRoot, pluginsRoot, ...extraRoots, iconFonts]
+}

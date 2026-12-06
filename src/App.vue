@@ -1,0 +1,141 @@
+<template>
+  <v-app>
+    <LayoutsHeader
+      :show-agent-launcher="showAgentAppBarLauncher"
+      @open-agent="openAgentDock"
+    />
+    <v-main class="app-main">
+      <SystemLoadingPage
+        v-if="isSystemLoading"
+        :target-route-name="targetRouteName"
+        :target-route-path="targetRoutePath"
+      />
+      <template v-else>
+        <AuthLayout v-if="isAuthSurfaceRoute" />
+        <router-view v-else-if="isFlushRoute" />
+        <div
+          v-else
+          class="app-main-content"
+        >
+          <router-view />
+        </div>
+      </template>
+    </v-main>
+    <PluginGlobalWidgets />
+    <!-- Agent 运行时是宿主能力：全局入口由宿主声明，无顶栏路由时回退右下角悬浮入口。 -->
+    <AgentChatDock
+      v-if="canUseAgent && agentDockVisible"
+      v-model:opened="agentDockOpened"
+      :show-launcher="!showAppBar"
+    />
+  </v-app>
+</template>
+
+<script setup lang="ts">
+import {computed, onBeforeUnmount, ref, watch} from "vue";
+import {useRoute, useRouter} from "vue-router";
+import LayoutsHeader from "@/layouts/default/Header.vue";
+import AuthLayout from "@/layouts/AuthLayout.vue";
+import PluginGlobalWidgets from "@/components/plugin/PluginGlobalWidgets.vue";
+import SystemLoadingPage from "@/components/common/SystemLoadingPage.vue";
+import AgentChatDock from "@/views/agent/AgentChatDock.vue";
+import {hasPermission} from "@/shared/session/user";
+import {useAgentPreferences} from "@/views/agent/composables/useAgentPreferences";
+
+const route = useRoute()
+const router = useRouter()
+
+const appReady = ref(false)
+const routePending = ref(false)
+const targetRouteName = ref<string | null>(null)
+const targetRoutePath = ref<string | null>(null)
+
+const isFlushRoute = computed(() => route?.meta?.hide_sidebar)
+const showAppBar = computed(() => (route?.matched?.length ?? 0) > 0 && !route?.meta?.hide_app_bar)
+const isSystemLoading = computed(() => !appReady.value || routePending.value)
+const agentDockOpened = ref(false)
+// 浮动助手只对能用 Agent 的人显示；无权限时连启动按钮都不该出现。
+const canUseAgent = computed(() => hasPermission('agent.use'))
+// 悬浮按钮显隐来自每用户个性化偏好：确认偏好前不渲染（避免闪烁），
+// 加载失败回退显示——入口不是安全边界，不应因网络问题永久消失。
+const {dockVisible: agentDockVisible, load: loadAgentPreferences} = useAgentPreferences()
+const showAgentAppBarLauncher = computed(() => (
+  canUseAgent.value
+  && agentDockVisible.value
+  && showAppBar.value
+  && !agentDockOpened.value
+  && route?.name !== 'agent'
+))
+function openAgentDock() {
+  agentDockOpened.value = true
+}
+watch(canUseAgent, (allowed) => {
+  if (allowed && !agentDockVisible.value) void loadAgentPreferences().catch(() => {})
+}, {immediate: true})
+
+const AUTH_SURFACE_NAMES = new Set(['login', 'forgotPassword'])
+const isAuthSurfaceRoute = computed(() => (
+  Boolean(route?.meta?.auth_surface) || AUTH_SURFACE_NAMES.has(String(route?.name || ''))
+))
+
+function isAuthSurfaceTransition(
+  to: { name?: unknown; meta?: Record<string, unknown> },
+  from: { name?: unknown; meta?: Record<string, unknown> },
+): boolean {
+  const toAuth = Boolean(to?.meta?.auth_surface) || AUTH_SURFACE_NAMES.has(String(to?.name || ''))
+  const fromAuth = Boolean(from?.meta?.auth_surface) || AUTH_SURFACE_NAMES.has(String(from?.name || ''))
+  return toAuth && fromAuth
+}
+
+const unregisterBeforeEach = router.beforeEach((to, from) => {
+  targetRouteName.value = (to?.name as string) || null
+  targetRoutePath.value = to?.path || null
+  // 同一路由记录内的 query/hash 变化，以及登录/找回密码同属认证工作台内的切换，
+  // 不应卸载整个页面并闪出全屏 SystemLoadingPage。
+  routePending.value = to.path !== from.path && !isAuthSurfaceTransition(to, from)
+})
+const unregisterAfterEach = router.afterEach(() => {
+  routePending.value = false
+})
+const unregisterOnError = router.onError(() => {
+  routePending.value = false
+})
+
+router.isReady().finally(() => {
+  appReady.value = true
+  routePending.value = false
+})
+
+onBeforeUnmount(() => {
+  unregisterBeforeEach()
+  unregisterAfterEach()
+  unregisterOnError()
+})
+</script>
+
+<style scoped>
+@media screen and (max-width: 1279px) {
+  .app-main {
+    transition: none;
+  }
+}
+
+.app-main-content {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 100%;
+  padding: 24px;
+}
+
+@media screen and (max-width: 960px) {
+  .app-main-content {
+    padding: 18px 18px calc(18px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media screen and (max-width: 600px) {
+  .app-main-content {
+    padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+}
+</style>

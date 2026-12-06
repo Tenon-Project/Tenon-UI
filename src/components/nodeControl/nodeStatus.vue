@@ -1,0 +1,236 @@
+<script setup lang="ts">
+// @ts-nocheck
+import { computed } from 'vue'
+import format from "@/scripts/utils/format"
+import NodeOfflineOverlay from "@/components/nodeControl/nodeOfflineOverlay.vue"
+
+const props = defineProps<{
+  status_data: any
+  base_info: any
+}>()
+
+const main_disk_status = computed(() => get_main_disk_status())
+
+function usage_color(usage: number): string {
+  if (usage < 30) return 'green'
+  else if (usage > 30 && usage < 70) return "secondary"
+  else if (usage > 70) return 'red'
+  return 'grey'
+}
+
+function get_main_disk_status() {
+  const disk_space = props.status_data?.disk_space || []
+  for (const i in disk_space) {
+    if (disk_space[i].mount_point === "/" || disk_space[i].mount_point === "C:\\") {
+      return disk_space[i]
+    }
+  }
+  return disk_space[0]
+}
+
+const accelerators = computed<any[]>(() => {
+  const list = props.status_data?.accelerators
+  return Array.isArray(list) ? list : []
+})
+
+/** 设备的稳定键，用于列表渲染与图表分线，避免同型号设备互相覆盖。 */
+function accelerator_key(item: any, index: number): string {
+  if (item?.uuid) return String(item.uuid)
+  if (item?.index !== undefined && item?.index !== null) return `${item.vendor || ''}-${item.index}`
+  return String(item?.name || index)
+}
+
+/**
+ * 整体加速器使用率。
+ *
+ * 有多台设备时取已上报读数的平均，避免主圆环只反映第一台、掩盖其余设备的
+ * 负载；单台时行为与原先一致。
+ */
+const accelerator_usage = computed<number>(() => {
+  const reported = accelerators.value
+    .map((item: any) => item?.usage)
+    .filter((value: any) => typeof value === 'number' && Number.isFinite(value))
+  if (!reported.length) return 0
+  return Math.round((reported.reduce((sum: number, value: number) => sum + value, 0) / reported.length) * 100) / 100
+})
+
+const has_multiple_accelerators = computed(() => accelerators.value.length > 1)
+
+/**
+ * 负载百分比。
+ *
+ * loadavg 是「就绪队列平均长度」，满载时约等于核数，但**可以超过核数**
+ * （排队任务变多时继续增长）。原实现直接除核数再乘 100 会算出 300% 之类
+ * 的数值，既画出越界圆环又误判成告警红色。这里封顶 100%，把真实负载值
+ * 留在 tooltip 里展示。
+ */
+const load_percent = computed<number>(() => {
+  const oneMinute = props.status_data?.loadavg?.one_minute
+  const cores = props.base_info?.node_system_info?.processor_count
+  if (typeof oneMinute !== 'number' || !Number.isFinite(oneMinute)) return 0
+  if (typeof cores !== 'number' || cores <= 0) return 0
+  const percent = (oneMinute / cores) * 100
+  return Math.max(0, Math.min(100, Math.round(percent * 10) / 10))
+})
+</script>
+
+<template>
+  <div class="node-status">
+    <node-offline-overlay :flag="base_info.node_name && !base_info.node_online"/>
+    <div class="status-container" v-if="base_info.node_online">
+      <div class="cpu" v-if="status_data?.cpu_core">
+        <v-tooltip location="top" max-width="250px">
+          <v-chip class="ma-1" v-for="(value, cpu_index) in status_data.cpu_core" :key="cpu_index" :color="usage_color(value)">
+            {{ cpu_index }} : {{ value }}%
+          </v-chip>
+          <template v-slot:activator="{ props }">
+            <v-progress-circular
+              v-bind="props"
+              :model-value="status_data.cpu_usage"
+              :rotate="360"
+              :size="68"
+              :width="9"
+              :color="usage_color(status_data.cpu_usage)">
+              <template v-slot:default>
+                {{ status_data.cpu_usage }} %
+              </template>
+            </v-progress-circular>
+          </template>
+        </v-tooltip>
+        <div class="chart-subtitle">{{ $t('node.control.status.cpuUsage') }}</div>
+      </div>
+      <div class="memory" v-if="status_data?.memory">
+        <v-tooltip location="top">
+          <p>{{ $t('node.control.status.total') }}：{{ format.formatBytes(base_info.node_system_info.memory_total) }}</p>
+          <p>{{ $t('node.control.status.used') }}：{{ format.formatBytes(status_data.memory) }}</p>
+          <p>{{ $t('node.control.status.available') }}：{{ format.formatBytes(base_info.node_system_info.memory_total - status_data.memory) }}</p>
+          <v-divider/>
+          <p>{{ $t('node.control.status.swapUsed') }}：{{ format.formatBytes(status_data.swap) }}</p>
+          <template v-slot:activator="{ props }">
+            <v-progress-circular
+              v-bind="props"
+              :model-value="status_data.memory_used"
+              :rotate="360"
+              :size="68"
+              :width="9"
+              :color="usage_color(status_data.memory_used)">
+              <template v-slot:default>
+                {{ status_data.memory_used }} %
+              </template>
+            </v-progress-circular>
+          </template>
+        </v-tooltip>
+        <div class="chart-subtitle">{{ $t('node.control.status.memoryUsage') }}</div>
+      </div>
+      <div class="loadavg" v-if="status_data?.loadavg">
+        <v-tooltip location="top">
+          <p>{{ $t('node.control.status.load1') }}：{{ status_data.loadavg.one_minute }}</p>
+          <p>{{ $t('node.control.status.load5') }}：{{ status_data.loadavg.five_minute }}</p>
+          <p>{{ $t('node.control.status.load15') }}：{{ status_data.loadavg.fifteen_minute }}</p>
+          <template v-slot:activator="{ props }">
+            <v-progress-circular
+              v-bind="props"
+              :model-value="load_percent"
+              :rotate="360"
+              :size="68"
+              :width="9"
+              :color="usage_color(load_percent)">
+              <template v-slot:default>
+                {{ format.formatPercentage(load_percent) }} %
+              </template>
+            </v-progress-circular>
+          </template>
+        </v-tooltip>
+        <div class="chart-subtitle">{{ $t('node.control.status.load') }}</div>
+      </div>
+      <div class="main_disk" v-if="main_disk_status">
+        <v-tooltip location="top">
+          <p>{{ $t('node.control.status.total') }}：{{ format.formatBytes(main_disk_status.total) }}</p>
+          <p>{{ $t('node.control.status.used') }}：{{ format.formatBytes(main_disk_status.used) }}</p>
+          <p>{{ $t('node.control.status.available') }}：{{ format.formatBytes(main_disk_status.total - main_disk_status.used) }}</p>
+          <p>{{ $t('node.control.status.fileSystem') }}：{{ status_data.disk_space[0].fs_type }}</p>
+          <template v-slot:activator="{ props }">
+            <v-progress-circular
+              v-bind="props"
+              :model-value="format.formatPercentage((main_disk_status.used / main_disk_status.total) * 100)"
+              :rotate="360"
+              :size="68"
+              :width="9"
+              :color="usage_color(format.formatPercentage((main_disk_status.used / main_disk_status.total) * 100))">
+              <template v-slot:default>
+                {{ format.formatPercentage((main_disk_status.used / main_disk_status.total) * 100) }} %
+              </template>
+            </v-progress-circular>
+          </template>
+        </v-tooltip>
+        <div class="chart-subtitle">{{ $t('node.control.status.rootUsage') }}</div>
+      </div>
+      <div class="accelerator" v-if="accelerators.length > 0">
+        <v-tooltip location="top">
+          <template v-for="(item, index) in accelerators" :key="accelerator_key(item, index)">
+            <p>{{ item.name }}：{{ item.usage ?? 0 }}%</p>
+            <p v-if="item.memory">{{ $t('node.control.status.acceleratorMemory') }}：{{ item.memory.usage ?? 0 }}%</p>
+          </template>
+          <template v-slot:activator="{ props }">
+            <v-progress-circular
+              v-bind="props"
+              :model-value="accelerator_usage"
+              :rotate="360"
+              :size="68"
+              :width="9"
+              :color="usage_color(accelerator_usage)">
+              <template v-slot:default>
+                {{ accelerator_usage }} %
+              </template>
+            </v-progress-circular>
+          </template>
+        </v-tooltip>
+        <div class="chart-subtitle">{{ has_multiple_accelerators ? $t('node.control.status.acceleratorAverage') : $t('node.control.status.accelerator') }}</div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.node-status {
+  position: relative;
+  min-height: 100px;
+}
+
+.status-container {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-around;
+  gap: 10px 8px;
+
+  > div {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-width: 0;
+    padding: 0;
+  }
+
+  .chart-subtitle {
+    display: flex;
+    justify-content: center;
+    margin-top: 6px;
+    color: rgba(var(--v-theme-on-surface), 0.72);
+    font-size: 12px;
+    font-weight: 650;
+    line-height: 1.25;
+    text-align: center;
+  }
+
+}
+
+.status-container :deep(.v-progress-circular) {
+  filter: drop-shadow(0 6px 12px rgba(16, 24, 40, 0.08));
+}
+
+@media screen and (max-width: 640px) {
+  .status-container {
+    gap: 16px 8px;
+  }
+}
+</style>

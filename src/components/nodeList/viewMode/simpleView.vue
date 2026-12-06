@@ -1,0 +1,424 @@
+<script lang="ts">
+// @ts-nocheck
+import { defineComponent } from 'vue'
+import NodeBaseInfo from "@/components/nodeList/viewMode/simpleView/nodeBaseInfo.vue";
+import { hasPermission } from "@/shared/session/user";
+
+export default defineComponent({
+  name: "simpleView",
+  components: {NodeBaseInfo},
+  props: {
+    nodeList: {
+      type: Array,
+      required: true
+    }
+  },
+  emits: ['action:del_node', 'action:reset_token', 'action:click_tag', 'action:edit', 'action:click_status', 'action:quick_detail'],
+  methods: {
+    hasPermission,
+    isUninitialized(item) {
+      return !item.baseData.online && item.baseData.platform === '\u672a\u77e5'
+    },
+    statusMeta(item) {
+      if (item.baseData.online) {
+        return {
+          key: 'online',
+          label: this.$t('node.list.baseInfo.online'),
+          icon: 'mdi:mdi-lan-connect',
+        }
+      }
+      if (this.isUninitialized(item)) {
+        return {
+          key: 'uninitialized',
+          label: this.$t('node.list.baseInfo.uninitialized'),
+          icon: 'mdi:mdi-lan-pending',
+        }
+      }
+      return {
+        key: 'offline',
+        label: this.$t('node.list.baseInfo.offline'),
+        icon: 'mdi:mdi-lan-disconnect',
+      }
+    }
+  }
+})
+</script>
+
+<template>
+  <div class="machine-list">
+    <v-card
+      class="machine-item"
+      v-for="item in nodeList"
+      :key="item.uuid"
+    >
+      <div class="machine-item__header">
+        <div class="machine-title">
+          <button
+            class="machine-status-dot"
+            :class="`machine-status-dot--${statusMeta(item).key}`"
+            type="button"
+            :title="statusMeta(item).label"
+            @click="$emit('action:click_status', statusMeta(item).key)"
+          >
+            <v-icon :icon="statusMeta(item).icon" size="16"/>
+          </button>
+          <div class="machine-title__text">
+            <div class="machine-name-row">
+              <button
+                class="machine-name"
+                type="button"
+                :title="item.name"
+                @click='this.$router.push({name:"nodeControl", hash: `#${item.uuid}`})'
+              >
+                {{ item.name }}
+              </button>
+              <button
+                class="machine-status-pill"
+                :class="`machine-status-pill--${statusMeta(item).key}`"
+                type="button"
+                @click="$emit('action:click_status', statusMeta(item).key)"
+              >
+                <span class="machine-status-pill__dot" />
+                {{ statusMeta(item).label }}
+              </button>
+              <v-icon
+                v-if="item.enable_auth_restrictions"
+                color="warning"
+                size="15"
+                :title="$t('node.list.tooltips.authRestrictionEnabled')"
+              >
+                mdi:mdi-lock-outline
+              </v-icon>
+            </div>
+            <span class="machine-subtitle">
+              {{ item.baseData.hostname || $t('common.fields.unknown') }}
+            </span>
+          </div>
+        </div>
+        <div class="machine-action">
+          <v-btn
+            icon="mdi:mdi-information-outline"
+            variant="text"
+            size="x-small"
+            class="machine-action__btn"
+            :title="$t('node.list.quickDetail.open')"
+            @click="$emit('action:quick_detail', item.uuid)"
+          />
+          <v-btn
+            icon="mdi:mdi-pencil-outline"
+            variant="text"
+            size="x-small"
+            class="machine-action__btn machine-action__btn--primary"
+            :title="$t('node.list.actions.editNode')"
+            @click="$emit('action:edit', item.uuid)"
+            :disabled="!hasPermission('node.edit')"
+          />
+          <v-btn
+            icon="mdi:mdi-key-variant"
+            variant="text"
+            size="x-small"
+            class="machine-action__btn machine-action__btn--warning"
+            :title="$t('node.list.actions.resetToken')"
+            @click="$emit('action:reset_token', item.uuid)"
+            :disabled="!hasPermission('node.edit')"
+          />
+          <v-btn
+            icon="mdi:mdi-trash-can-outline"
+            variant="text"
+            size="x-small"
+            class="machine-action__btn machine-action__btn--error"
+            :title="$t('node.list.actions.deleteNode')"
+            @click="$emit('action:del_node', item.uuid)"
+            :disabled="!hasPermission('node.edit')"
+          />
+        </div>
+      </div>
+
+      <v-card-text class="machine-content">
+        <node-base-info
+          :uuid="item.uuid"
+          :data="item"
+          @click:status="args => $emit('action:click_status', args)"
+        />
+        <p class="description" v-if="item.description" :title="item.description">
+          {{ item.description }}
+        </p>
+        <div class="tags" v-if="item.tags?.length > 0">
+          <v-chip
+            color="primary"
+            variant="tonal"
+            size="x-small"
+            v-for="tag in item.tags"
+            :key="tag"
+            @click="$emit('action:click_tag', tag)"
+          >
+            {{ tag }}
+          </v-chip>
+        </div>
+      </v-card-text>
+      <v-card-actions class="machine-footer">
+        <v-btn
+          color="primary"
+          variant="tonal"
+          size="small"
+          block
+          append-icon="mdi:mdi-arrow-right"
+          @click='this.$router.push({name:"nodeControl", hash: `#${item.uuid}`})'
+        >
+          {{ $t('node.list.actions.enterControl') }}
+        </v-btn>
+      </v-card-actions>
+    </v-card>
+  </div>
+</template>
+
+<style scoped>
+.machine-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 14px;
+}
+
+.machine-item {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid rgba(var(--v-border-color), var(--sm-card-border-opacity));
+  border-radius: var(--sm-radius, 10px);
+  background: rgb(var(--v-theme-surface));
+  box-shadow: var(--sm-shadow);
+  transition: border-color 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.machine-item:hover {
+  border-color: rgba(var(--v-theme-primary), 0.36);
+  transform: translateY(-1px);
+}
+
+.machine-item__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 13px 14px 11px;
+  border-bottom: 1px solid rgba(var(--v-border-color), 0.1);
+  background: rgb(var(--v-theme-surface));
+}
+
+.machine-title {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+}
+
+.machine-status-dot {
+  display: inline-flex;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.machine-status-dot--online {
+  border-color: rgba(var(--v-theme-success), 0.25);
+  background: rgba(var(--v-theme-success), 0.12);
+  color: rgb(var(--v-theme-success));
+}
+
+.machine-status-dot--offline {
+  border-color: rgba(var(--v-theme-error), 0.22);
+  background: rgba(var(--v-theme-error), 0.1);
+  color: rgb(var(--v-theme-error));
+}
+
+.machine-status-dot--uninitialized {
+  border-color: rgba(var(--v-theme-warning), 0.24);
+  background: rgba(var(--v-theme-warning), 0.12);
+  color: rgb(var(--v-theme-warning));
+}
+
+.machine-title__text {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.machine-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.machine-name {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: rgb(var(--v-theme-on-surface));
+  cursor: pointer;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.machine-name:hover {
+  color: rgb(var(--v-theme-primary));
+}
+
+.machine-status-pill {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 7px;
+  border: 0;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.machine-status-pill__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.machine-status-pill--online {
+  background: rgba(var(--v-theme-success), 0.12);
+  color: rgb(var(--v-theme-success));
+}
+
+.machine-status-pill--offline {
+  background: rgba(var(--v-theme-error), 0.12);
+  color: rgb(var(--v-theme-error));
+}
+
+.machine-status-pill--uninitialized {
+  background: rgba(var(--v-theme-warning), 0.14);
+  color: rgb(var(--v-theme-warning));
+}
+
+.machine-subtitle {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--sm-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.machine-action {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 1px;
+  margin-top: -2px;
+}
+
+.machine-action__btn {
+  color: rgba(var(--v-theme-on-surface), 0.54) !important;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.machine-action__btn:hover {
+  color: rgb(var(--v-theme-on-surface)) !important;
+}
+
+.machine-action__btn--primary:hover {
+  color: rgb(var(--v-theme-primary)) !important;
+}
+
+.machine-action__btn--warning:hover {
+  color: rgb(var(--v-theme-warning)) !important;
+}
+
+.machine-action__btn--error:hover {
+  color: rgb(var(--v-theme-error)) !important;
+}
+
+.machine-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 14px 12px !important;
+}
+
+.description {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0;
+  color: var(--sm-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.tags .v-chip {
+  max-width: 100%;
+}
+
+.machine-footer {
+  padding: 0 14px 13px;
+}
+
+.machine-footer .v-btn {
+  border-radius: 8px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+@media screen and (max-width: 760px) {
+  .machine-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media screen and (max-width: 460px) {
+  .machine-item__header {
+    flex-direction: column;
+    padding: 12px;
+  }
+
+  .machine-action {
+    align-self: flex-end;
+  }
+
+  .machine-content {
+    padding: 12px !important;
+  }
+
+  .machine-footer {
+    padding: 0 12px 12px;
+  }
+}
+</style>

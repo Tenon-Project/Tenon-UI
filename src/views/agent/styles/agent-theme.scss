@@ -1,0 +1,101 @@
+/* Agent 设计令牌镜像 —— 仅供 web_develop 的 vite 预览页（agent-*-preview.ts）使用。
+ *
+ * 真实页面的 token 由 workspace/AgentWorkspace.vue 的 :global 块定义：
+ * 浮窗 AgentChatDock 的 frame 也带 .agent-workspace 类，位于该模板之外，
+ * scoped 令牌覆盖不到它，因此必须在工作区组件里用 :global 声明。
+ * 修改任一侧都必须同步另一侧，由 tests/unit/agent/agentThemeTokens.spec.ts 校验键集一致。 */
+
+.agent-workspace {
+  --agent-bg: #ffffff;
+  --agent-bg-raised: #ffffff;
+  --agent-bg-subtle: rgba(24, 24, 27, 0.04);
+  --agent-surface-variant: rgba(24, 24, 27, 0.06);
+  --agent-sidebar-bg: #f6f7f9;
+  --agent-panel: #f4f5f7;
+  --agent-border: rgba(24, 24, 27, 0.1);
+  --agent-border-strong: rgba(24, 24, 27, 0.2);
+  --agent-text: #18181b;
+  --agent-muted: #71717a;
+  --agent-text-muted: #52525b;
+  --agent-pre-bg: #f4f5f7;
+  --agent-accent: rgb(var(--v-theme-primary, 24 103 192));
+  --agent-success: #17803d;
+  --agent-warning: #ed6c02;
+  --agent-error: #c62828;
+  --agent-danger: #c62828;
+  --agent-running: #52525b;
+  /* 消息区版式令牌，与 AgentWorkspace.vue 保持一致。 */
+  --agent-timeline-max-width: 760px;
+  --agent-message-font-size: 14px;
+  --agent-message-line-height: 1.68;
+  --agent-bubble-radius: 16px;
+  --agent-user-bubble-bg: #f4f5f7;
+  --agent-row-gap: 6px;
+  --agent-radius: 8px;
+  --agent-radius-lg: 12px;
+  --agent-z-base: 2500;
+  --agent-titlebar-height: 52px;
+  --agent-motion-fast: 120ms;
+  --agent-motion-base: 200ms;
+  --agent-motion-ease: cubic-bezier(0.2, 0, 0.2, 1);
+  color: var(--agent-text);
+  background: var(--agent-bg);
+}
+
+.v-theme--dark .agent-workspace,
+.agent-workspace.agent-workspace--dark {
+  --agent-bg: #252629;
+  --agent-bg-raised: #2a2b30;
+  --agent-bg-subtle: rgba(255, 255, 255, 0.05);
+  --agent-surface-variant: rgba(255, 255, 255, 0.08);
+  --agent-sidebar-bg: #1e2024;
+  --agent-panel: rgba(255, 255, 255, 0.04);
+  --agent-border: #3a3d42;
+  --agent-border-strong: rgba(255, 255, 255, 0.2);
+  --agent-text: #e6e6e8;
+  --agent-muted: #9aa0a6;
+  --agent-text-muted: #b4b8bd;
+  --agent-pre-bg: rgba(255, 255, 255, 0.045);
+  --agent-accent: rgb(var(--v-theme-primary, 155 183 212));
+  --agent-success: #81c784;
+  --agent-warning: #ffb74d;
+  --agent-error: #ef5350;
+  --agent-danger: #ef5350;
+  --agent-running: #64b5f6;
+  --agent-user-bubble-bg: rgba(255, 255, 255, 0.07);
+}
+
+.agent-icon-btn {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+}
+
+.agent-muted {
+  color: var(--agent-muted);
+}
+
+.agent-code-block {
+  overflow: auto;
+  max-height: 300px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--agent-border);
+  border-radius: var(--agent-radius);
+  background: var(--agent-pre-bg);
+  color: var(--agent-text);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-workspace *,
+  .agent-workspace *::before,
+  .agent-workspace *::after {
+    transition-duration: 0.001ms !important;
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
