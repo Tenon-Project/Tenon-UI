@@ -15,6 +15,7 @@
     @on-delete="onDelete"
     @on-edit="onShowEditDialog"
     @on-show-diff="onShowDiffDialog"
+    @open-guard="onOpenGuard"
     :list="list"/>
   <v-pagination
     v-model="params.page"
@@ -77,11 +78,26 @@ import ToolsSelectBar from "@/components/public/toolsSelectBar/ToolsSelectBar.vu
 import type { FilterOption } from "@/components/public/toolsSelectBar/ToolsSelectBar.vue";
 import type { SaveClusterTaskPayload } from "@/types/cluster";
 import {useI18n} from "vue-i18n";
+import {useRouter} from "vue-router";
 import {
   useClusterWorkspaceContext,
 } from '@/modules/groups/workspace/context'
 
 const {t} = useI18n()
+const router = useRouter()
+
+interface ClusterTaskGuardRef {
+  guard_id: string
+  subsystem: 'confirm' | 'approval' | string
+  status: string
+}
+
+const onOpenGuard = (guard: ClusterTaskGuardRef) => {
+  const query = guard.subsystem === 'confirm'
+    ? {confirmation: guard.guard_id}
+    : {request: guard.guard_id}
+  router.push({name: 'guardCenter', query})
+}
 
 const workspace = useClusterWorkspaceContext()
 

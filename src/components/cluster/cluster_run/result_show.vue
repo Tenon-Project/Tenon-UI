@@ -120,6 +120,15 @@
       </div>
     </v-card-text>
   </v-card>
+
+  <GuardConfirmDialog
+    v-if="guardPreflight"
+    v-model="guardDialogOpen"
+    :preflight="guardPreflight"
+    :summary="t('cluster.execution.messages.retryGuardSummary')"
+    @confirmed="handleGuardConfirmed"
+    @cancelled="handleGuardCancelled"
+  />
 </template>
 
 <script setup lang="ts">
@@ -141,6 +150,8 @@ import message from "@/scripts/utils/message";
 import {createClusterExecutionStreamClient, ClusterExecutionStreamClient} from "@/shared/realtime/clusterExecutionStream";
 import type {ClusterExecutionStreamEvent} from "@/shared/realtime/clusterExecutionStream";
 import { PollingClient } from '@/shared/polling/PollingClient'
+import GuardConfirmDialog from '@/views/guard/components/GuardConfirmDialog.vue'
+import type { GuardPreflightResult, GuardReceipt } from '@/shared/api/guard'
 
 /**
  * 路由实例
@@ -199,6 +210,8 @@ const refreshClient = ref<PollingClient | null>(null)
 const streamClient = ref<ClusterExecutionStreamClient | null>(null)
 const terminalRef = ref<InstanceType<typeof CommandTerminal> | null>(null)
 const retryLoading = ref<boolean>(false)
+const guardDialogOpen = ref(false)
+const guardPreflight = ref<GuardPreflightResult | null>(null)
 const abortLoading = ref<boolean>(false)
 const streamFailed = ref<boolean>(false)
 /**
@@ -281,21 +294,53 @@ const retryFailed = () => {
   confirmDialog(
     t('cluster.execution.actions.retryFailed'),
     t('cluster.execution.messages.retryFailedConfirm'),
-    async () => {
-      retryLoading.value = true
-      try {
-        await retryFailedApi(currUUID.value)
-        message.showSuccess(null, t('cluster.execution.messages.retryFailedSuccess'))
-        progress.value = {}
-        startStream()
-      } catch (err: any) {
-        message.showApiErrorMsg(null, err)
-      } finally {
-        retryLoading.value = false
-      }
-    },
+    () => submitRetry(),
     'warning'
   )
+}
+
+const submitRetry = async (guardReceipt = '', asyncGuard = false) => {
+  if (!currUUID.value) return
+  retryLoading.value = true
+  try {
+    await retryFailedApi(currUUID.value, guardReceipt, asyncGuard)
+    message.showSuccess(null, t('cluster.execution.messages.retryFailedSuccess'))
+    progress.value = {}
+    startStream()
+  } catch (err: any) {
+    const preflight = guardPreflightFromError(err)
+    if (preflight?.outcome === 'approval') {
+      retryLoading.value = false
+      await submitRetry('', true)
+      return
+    }
+    if (preflight?.outcome === 'confirm') {
+      guardPreflight.value = preflight
+      guardDialogOpen.value = true
+      return
+    }
+    message.showApiErrorMsg(null, err)
+  } finally {
+    retryLoading.value = false
+  }
+}
+
+const guardPreflightFromError = (error: unknown): GuardPreflightResult | null => {
+  const response = (error as {
+    response?: { status?: number; data?: { code?: string; data?: GuardPreflightResult } }
+  })?.response
+  if (response?.status !== 428 || response.data?.code !== 'GUARD_REQUIRED') return null
+  return response.data.data ?? null
+}
+
+const handleGuardConfirmed = (receipt: GuardReceipt) => {
+  guardDialogOpen.value = false
+  void submitRetry(receipt.token)
+}
+
+const handleGuardCancelled = () => {
+  guardDialogOpen.value = false
+  guardPreflight.value = null
 }
 
 const abortExecution = () => {

@@ -23,6 +23,7 @@ vi.mock('vue-router', () => ({
 }))
 
 vi.mock('vue-i18n', () => ({
+  createI18n: () => ({ global: { locale: { value: 'zh-CN' }, t: (key: string) => key } }),
   useI18n: () => ({ t: (key: string, params?: Record<string, unknown>) => params ? `${key}:${JSON.stringify(params)}` : key }),
 }))
 
@@ -173,7 +174,10 @@ describe('ClusterActions', () => {
 
     expect(mocks.executeAction).toHaveBeenCalledWith('node.shell', expect.objectContaining({
       idempotency_key: expect.any(String),
-    }))
+    }), {
+      asyncGuard: false,
+      receipt: '',
+    })
     expect(wrapper.text()).toContain('execution-2')
     expect((wrapper.vm as any).executionPhase).toBe('queued')
   })

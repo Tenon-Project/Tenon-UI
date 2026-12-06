@@ -36,12 +36,31 @@ describe('cluster run api contracts', () => {
     expect(response.data).toEqual({ task_uuid: 'task-1', uuid: 'task-1' })
   })
 
-  it('posts retry-failed to the backend route without trailing slash', async () => {
+  it('posts retry-failed with Guard receipt and async headers', async () => {
     const { retryFailedApi } = await import('./cluster_run')
 
     retryFailedApi('task-1')
+    retryFailedApi('task-1', 'receipt-token')
+    retryFailedApi('task-1', '', true)
 
-    expect(http.post).toHaveBeenCalledWith('/api/execute/task-1/retry-failed')
+    expect(http.post).toHaveBeenNthCalledWith(
+      1,
+      '/api/execute/task-1/retry-failed',
+      undefined,
+      { headers: {} },
+    )
+    expect(http.post).toHaveBeenNthCalledWith(
+      2,
+      '/api/execute/task-1/retry-failed',
+      undefined,
+      { headers: { 'X-Guard-Receipt': 'receipt-token' } },
+    )
+    expect(http.post).toHaveBeenNthCalledWith(
+      3,
+      '/api/execute/task-1/retry-failed',
+      undefined,
+      { headers: { 'X-Guard-Async': '1' } },
+    )
   })
 
   it('posts abort to the backend route without trailing slash', async () => {

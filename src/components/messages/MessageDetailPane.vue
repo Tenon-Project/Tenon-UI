@@ -44,6 +44,15 @@
             >
               {{ detail.source }}
             </v-chip>
+            <v-chip
+              v-if="detail.resolutionState === 'resolved'"
+              size="small"
+              variant="tonal"
+              color="success"
+              label
+            >
+              {{ t('messages.resolution.resolvedBy', { id: detail.resolvedBy ?? '-' }) }}
+            </v-chip>
           </div>
 
           <div class="detail-article__actions">

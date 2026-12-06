@@ -59,6 +59,10 @@ export interface MessageItem {
   senderName: string
   linkUrl: string
   linkLabel: string
+  correlationKey: string
+  resolutionState: 'open' | 'resolved'
+  resolvedAt: string | null
+  resolvedBy: number | null
   createTime: string
   read: boolean
   readAt: string | null

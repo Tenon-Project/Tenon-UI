@@ -16,8 +16,25 @@ export interface ClusterActionExecuteResult {
   idempotency_key: string
 }
 
+export interface ClusterActionGuardOptions {
+  receipt?: string
+  asyncGuard?: boolean
+}
+
 export const clusterActionsApi = {
   list: () => axios.get(basePath),
-  execute: (actionId: string, data: ClusterActionExecutePayload) =>
-    axios.post<ClusterActionExecuteResult>(`${basePath}/${actionId}/execute`, data),
+  execute: (
+    actionId: string,
+    data: ClusterActionExecutePayload,
+    guard: ClusterActionGuardOptions = {},
+  ) => axios.post<ClusterActionExecuteResult>(
+    `${basePath}/${actionId}/execute`,
+    data,
+    {
+      headers: {
+        ...(guard.receipt ? { 'X-Guard-Receipt': guard.receipt } : {}),
+        ...(guard.asyncGuard ? { 'X-Guard-Async': '1' } : {}),
+      },
+    },
+  ),
 }

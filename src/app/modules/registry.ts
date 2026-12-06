@@ -8,7 +8,7 @@ import { messageModule } from '../../modules/message/manifest'
 import { usersModule } from '../../modules/users/manifest'
 import { permissionsModule } from '../../modules/permissions/manifest'
 import { auditModule } from '../../modules/audit/manifest'
-import { approvalModule } from '../../modules/approval/manifest'
+import { guardModule } from '../../modules/guard/manifest'
 import { pluginsModule } from '../../modules/plugins/manifest'
 import { settingsModule } from '../../modules/settings/manifest'
 import { workersModule } from '../../modules/workers/manifest'
@@ -33,7 +33,7 @@ registerModule(messageModule)
 registerModule(usersModule)
 registerModule(permissionsModule)
 registerModule(auditModule)
-registerModule(approvalModule)
+registerModule(guardModule)
 registerModule(pluginsModule)
 registerModule(helpModule)
 registerModule(workersModule)

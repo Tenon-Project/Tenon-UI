@@ -38,6 +38,19 @@
             />
             <small class="install-field__help">{{ $t('install.security.siteUrlHint') }}</small>
           </label>
+          <label class="install-field">
+            <span>{{ $t('install.security.guardPreset') }}</span>
+            <v-select
+              v-model="site.guard_preset"
+              :items="guardPresetItems"
+              :aria-label="$t('install.security.guardPreset')"
+              variant="outlined"
+              density="comfortable"
+              hide-details="auto"
+              data-test="install-guard-preset"
+            />
+            <small class="install-field__help">{{ $t('install.security.guardPresetHint') }}</small>
+          </label>
         </div>
       </section>
 
@@ -130,6 +143,7 @@ import { defineComponent } from 'vue'
 interface SiteConfig {
   website_name: string
   website_url: string
+  guard_preset: string
 }
 
 interface SecurityConfig {
@@ -149,7 +163,7 @@ export default defineComponent({
   },
   data() {
     return {
-      site: { website_name: 'Tenon', website_url: '' } as SiteConfig,
+      site: { website_name: 'Tenon', website_url: '', guard_preset: 'personal' } as SiteConfig,
       security: {
         password_level: 2,
         force_two_factor_bind: false,
@@ -160,6 +174,14 @@ export default defineComponent({
     }
   },
   computed: {
+    guardPresetItems() {
+      return [
+        { title: this.$t('install.security.guardPresets.personal'), value: 'personal' },
+        { title: this.$t('install.security.guardPresets.small_team'), value: 'small_team' },
+        { title: this.$t('install.security.guardPresets.standard'), value: 'standard' },
+        { title: this.$t('install.security.guardPresets.strict'), value: 'strict' },
+      ]
+    },
     passwordLevelTicks() {
       return [
         this.$t('install.security.passwordLevelTicks.none'),

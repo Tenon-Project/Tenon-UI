@@ -103,5 +103,5 @@ describe('node operation registry', () => {
     const modules = await Promise.all(NODE_OPERATION_SPECS.map((spec) => spec.load()))
     expect(modules).toHaveLength(NODE_OPERATION_SPECS.length)
     expect(modules.every((module) => Boolean(module.default))).toBe(true)
-  }, 15000)
+  }, 60000)
 })

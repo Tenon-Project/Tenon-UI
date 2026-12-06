@@ -5,6 +5,7 @@
       'msg-card--active': active,
       'msg-card--unread': !item.read,
       'msg-card--selected': selected,
+      'msg-card--resolved': item.resolutionState === 'resolved',
     }"
     role="button"
     tabindex="0"
@@ -55,6 +56,16 @@
         <span v-if="item.senderName" class="msg-card__sender">
           {{ item.senderName }}
         </span>
+
+        <v-chip
+          v-if="item.resolutionState === 'resolved'"
+          size="x-small"
+          variant="tonal"
+          color="success"
+          label
+        >
+          {{ t('messages.resolution.resolvedBy', { id: item.resolvedBy ?? '-' }) }}
+        </v-chip>
 
         <div class="msg-card__quick-actions" @click.stop>
           <v-btn
@@ -152,6 +163,14 @@ const handleClick = () => {
 
 .msg-card--active {
   background: rgba(var(--v-theme-primary), 0.11);
+}
+
+.msg-card--resolved {
+  opacity: 0.62;
+}
+
+.msg-card--resolved .msg-card__title {
+  text-decoration: line-through;
 }
 
 .msg-card--selected {

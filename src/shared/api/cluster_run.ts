@@ -37,8 +37,21 @@ export const downloadResultApi = (uuid: string) => {
   })
 }
 
-export const retryFailedApi = (uuid: string) => {
-  return axios.post(apiExecutePath(`/${encodeURIComponent(uuid)}/retry-failed`))
+export const retryFailedApi = (
+  uuid: string,
+  guardReceipt = '',
+  asyncGuard = false,
+) => {
+  return axios.post(
+    apiExecutePath(`/${encodeURIComponent(uuid)}/retry-failed`),
+    undefined,
+    {
+      headers: {
+        ...(guardReceipt ? { 'X-Guard-Receipt': guardReceipt } : {}),
+        ...(asyncGuard ? { 'X-Guard-Async': '1' } : {}),
+      },
+    },
+  )
 }
 
 export const abortExecutionApi = (uuid: string, reason = '') => {

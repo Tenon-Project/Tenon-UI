@@ -19,6 +19,10 @@ vi.mock('vue-i18n', async (importOriginal) => {
   }
 })
 
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: vi.fn() }),
+}))
+
 vi.mock('@/shared/api/clusterTask', () => ({
   deleteByUuidApi: vi.fn(),
   enableDisableApi: vi.fn(),

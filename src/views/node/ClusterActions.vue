@@ -244,7 +244,7 @@
               prepend-icon="mdi-play"
               :loading="executing"
               :disabled="!selectedAction"
-              @click="executeAction"
+              @click="executeAction()"
             >
               {{ $t('cluster.action.executeAction') }}
             </v-btn>
@@ -253,6 +253,16 @@
         </div>
       </div>
     </section>
+
+    <GuardConfirmDialog
+      v-if="guardPreflight"
+      v-model="guardDialogOpen"
+      :preflight="guardPreflight"
+      :kind-label="selectedAction?.label"
+      :summary="guardSummary"
+      @confirmed="handleGuardConfirmed"
+      @cancelled="handleGuardCancelled"
+    />
   </section>
 </template>
 
@@ -268,6 +278,8 @@ import {
   clusterActionsApi,
   type ClusterActionExecuteResult,
 } from '@/shared/api/cluster_actions'
+import type { GuardPreflightResult, GuardReceipt } from '@/shared/api/guard'
+import GuardConfirmDialog from '@/views/guard/components/GuardConfirmDialog.vue'
 import { getProgressApi } from '@/shared/api/cluster_run'
 import ClusterCommand from '@/components/cluster/form/ClusterCommand.vue'
 import ExecutionStrategyPanel, {
@@ -318,6 +330,15 @@ const cloneExecutionStrategy = (): ExecutionStrategy => ({
 const executionStrategy = ref<ExecutionStrategy>(cloneExecutionStrategy())
 const lastResult = ref<ClusterActionExecuteResult | null>(null)
 const executionPhase = ref('')
+const guardDialogOpen = ref(false)
+const guardPreflight = ref<GuardPreflightResult | null>(null)
+const guardSummary = computed(() => {
+  if (!selectedAction.value) return ''
+  return t('cluster.action.guardSummary', {
+    action: selectedAction.value.label,
+    count: selectedNodeUuids.value.length,
+  })
+})
 const runnerErrors = reactive({
   action: [] as string[],
   group: [] as string[],
@@ -537,7 +558,7 @@ function buildStrategyParam(): string {
   return isStrategyDefault() ? '' : JSON.stringify(executionStrategy.value)
 }
 
-async function executeAction() {
+async function executeAction(guardReceipt = '', asyncGuard = false) {
   clearRunnerErrors()
   if (!selectedAction.value) {
     runnerErrors.action = [t('cluster.action.selectActionRequired')]
@@ -559,20 +580,59 @@ async function executeAction() {
     if ((selectedAction.value.params || []).some(isStrategyParam)) {
       params.strategy = buildStrategyParam()
     }
-    const res: any = await clusterActionsApi.execute(selectedAction.value.action_id, {
-      group_id: selectedGroup.value,
-      node_uuids: selectedNodeUuids.value,
-      params,
-      idempotency_key: createIdempotencyKey(),
-    })
-    message.showApiSuccess(null, res, 'common.feedback.success')
+    const res: any = await clusterActionsApi.execute(
+      selectedAction.value.action_id,
+      {
+        group_id: selectedGroup.value,
+        node_uuids: selectedNodeUuids.value,
+        params,
+        idempotency_key: createIdempotencyKey(),
+      },
+      { receipt: guardReceipt, asyncGuard },
+    )
     lastResult.value = res.data
+    if (res.data?.status === 'awaiting_guard') {
+      executionPhase.value = ''
+      message.showSuccess(null, t('cluster.action.awaitingGuard'))
+      return
+    }
+    message.showApiSuccess(null, res, 'common.feedback.success')
     executionPhase.value = res.data.status
   } catch (error) {
+    const preflight = guardPreflightFromError(error)
+    if (preflight?.outcome === 'approval') {
+      // 审批必须异步落单：自动带异步标记重提，任务以 paused 等待审批。
+      executing.value = false
+      await executeAction('', true)
+      return
+    }
+    if (preflight?.outcome === 'confirm') {
+      guardPreflight.value = preflight
+      guardDialogOpen.value = true
+      return
+    }
     showRequestError(message, null, error, t('cluster.action.executeFailed'))
   } finally {
     executing.value = false
   }
+}
+
+function guardPreflightFromError(error: unknown): GuardPreflightResult | null {
+  const response = (error as {
+    response?: { status?: number; data?: { code?: string; data?: GuardPreflightResult } }
+  })?.response
+  if (response?.status !== 428 || response.data?.code !== 'GUARD_REQUIRED') return null
+  return response.data.data ?? null
+}
+
+function handleGuardConfirmed(receipt: GuardReceipt) {
+  guardDialogOpen.value = false
+  void executeAction(receipt.token)
+}
+
+function handleGuardCancelled() {
+  guardDialogOpen.value = false
+  guardPreflight.value = null
 }
 
 watch(selectedActionId, resetActionParams)

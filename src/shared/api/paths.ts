@@ -20,6 +20,9 @@ export const apiPermissionsPath = (path = ''): string => apiPath(`/permissions${
 
 export const apiAuditPath = (path = ''): string => apiPath(`/audit${path.startsWith('/') ? path : path ? `/${path}` : ''}`)
 
+/** Guard 审批与操作确认端点前缀 `api/guard/`。 */
+export const apiGuardPath = (path = ''): string => apiPath(`/guard${path.startsWith('/') ? path : path ? `/${path}` : ''}`)
+
 export const apiGroupTasksPath = (path = ''): string => apiPath(`/group-tasks${path.startsWith('/') ? path : path ? `/${path}` : ''}`)
 
 export const apiExecutePath = (path = ''): string => apiPath(`/execute${path.startsWith('/') ? path : path ? `/${path}` : ''}`)

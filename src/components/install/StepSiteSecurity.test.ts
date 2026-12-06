@@ -23,6 +23,11 @@ const stubs = {
     emits: ['update:modelValue'],
     template: '<input :value="modelValue || ``" @input="$emit(`update:modelValue`, $event.target.value)" />',
   },
+  VSelect: {
+    props: ['modelValue', 'items'],
+    emits: ['update:modelValue'],
+    template: '<select :value="modelValue" @change="$emit(`update:modelValue`, $event.target.value)"><option v-for="item in items" :key="item.value" :value="item.value">{{ item.title }}</option></select>',
+  },
 }
 
 function mountStep() {
@@ -69,6 +74,7 @@ describe('StepSiteSecurity', () => {
     expect(wrapper.text()).toContain('安全设置')
     expect(wrapper.findAll('hr')).toHaveLength(1)
     expect(wrapper.vm.site.website_name).toBe('Tenon')
+    expect(wrapper.vm.site.guard_preset).toBe('personal')
     expect(wrapper.vm.security.password_level).toBe(2)
   })
 
@@ -78,6 +84,7 @@ describe('StepSiteSecurity', () => {
     Object.assign(wrapper.vm.site, {
       website_name: 'Tenon',
       website_url: 'https://server.example.com',
+      guard_preset: 'standard',
     })
     Object.assign(wrapper.vm.security, {
       password_level: 4,
@@ -94,6 +101,7 @@ describe('StepSiteSecurity', () => {
         site: {
           website_name: 'Tenon',
           website_url: 'https://server.example.com',
+          guard_preset: 'standard',
         },
         security: {
           password_level: 4,
