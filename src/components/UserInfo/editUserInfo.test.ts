@@ -50,7 +50,7 @@ vi.mock('@/scripts/utils/message', () => ({
 
 vi.mock('@/scripts/utils/fileUtils', () => ({
   default: {
-    calculateBlobMD5: vi.fn(),
+    calculateBlobSha256: vi.fn(),
   },
 }))
 

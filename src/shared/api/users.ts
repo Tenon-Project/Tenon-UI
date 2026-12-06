@@ -59,7 +59,11 @@ export const confirmAvatarUploadApi = (data: Record<string, unknown>) => {
 }
 
 export const updatePasswordApi = (data: UpdatePasswordPayload) => {
-  return axios.post(apiUsersPath('/me/password'), data)
+  const payload =
+    'data' in data && data.data && typeof data.data === 'object'
+      ? data
+      : { data }
+  return axios.post(apiUsersPath('/me/password'), payload)
 }
 
 export const getLoginDevicesApi = () => {

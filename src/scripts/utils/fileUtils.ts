@@ -1,22 +1,20 @@
-import SparkMD5 from "spark-md5";
 import CryptoJS from 'crypto-js';
 
-async function calculateMD5(dataUrl: string): Promise<string> {
-  const base64Content = dataUrl.split(',')[1];
-
-  const spark = new SparkMD5.ArrayBuffer();
-  const buffer = Uint8Array.from(atob(base64Content), c => c.charCodeAt(0)).buffer;
-  spark.append(buffer);
-  return spark.end()
+function sha256HexFromBuffer(buffer: ArrayBuffer): string {
+  return CryptoJS.SHA256(CryptoJS.lib.WordArray.create(buffer)).toString(CryptoJS.enc.Hex)
 }
 
-async function calculateBlobMD5(blob: Blob): Promise<string> {
+async function calculateSha256(dataUrl: string): Promise<string> {
+  const base64Content = dataUrl.split(',')[1];
+  const bytes = Uint8Array.from(atob(base64Content), c => c.charCodeAt(0));
+  return sha256HexFromBuffer(bytes.buffer)
+}
+
+async function calculateBlobSha256(blob: Blob): Promise<string> {
   return await new Promise((resolve, reject) => {
     const fileReader = new FileReader()
     fileReader.onload = () => {
-      const spark = new SparkMD5.ArrayBuffer()
-      spark.append(fileReader.result as ArrayBuffer)
-      resolve(spark.end())
+      resolve(sha256HexFromBuffer(fileReader.result as ArrayBuffer))
     }
     fileReader.onerror = () => reject(fileReader.error)
     fileReader.readAsArrayBuffer(blob)
@@ -106,4 +104,4 @@ const calculateFileHashes = async (task: FileHashTask) => {
   }
 }
 
-export default {calculateMD5, calculateBlobMD5, calculateFileHashes, calculateFileSha256, calculateChunkHash, create_chunks};
+export default {calculateSha256, calculateBlobSha256, calculateFileHashes, calculateFileSha256, calculateChunkHash, create_chunks};

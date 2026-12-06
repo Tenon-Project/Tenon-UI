@@ -1,6 +1,6 @@
 import {defineStore} from 'pinia'
 import message from "@/scripts/utils/message";
-import rsaEncrypt from "@/scripts/utils/rsaEncrypt";
+import pqcEncrypt from "@/scripts/utils/pqcEncrypt";
 import {loginApi, logoutApi, getStatusApi} from "@/shared/api/auth";
 import { getInfoApi } from "@/shared/api/users";
 import i18n from "@/i18n";
@@ -120,13 +120,13 @@ export const useUserStore = defineStore('UserInfo', {
       remember = false,
     ) {
       const payload: LoginPayload = { username, device_name: currentDeviceName() }
-      if (rsaEncrypt.canUseLoopbackPlaintextLogin()) {
-        // 仅内置 WebView 的 http://localhost 开发入口会进入这里；该来源以外
+      if (pqcEncrypt.canUseLoopbackPlaintextLogin()) {
+        // 仅内置 WebView 的无随机数 http://localhost 开发入口会进入这里；该来源以外
         // 永远不会把 password 放入请求体。
         payload.password = password
       } else {
-        const publicKey = await rsaEncrypt.getPublicKey()
-        payload.encrypted_password = await rsaEncrypt.encryptPassword(password, publicKey)
+        const publicKeyBundle = await pqcEncrypt.getPublicKey()
+        payload.encrypted_password = await pqcEncrypt.encryptPassword(password, publicKeyBundle)
       }
       if (twoFactorCode) { payload.two_factor_code = twoFactorCode }
       if (twoFactorMethod) { payload.two_factor_method = twoFactorMethod }

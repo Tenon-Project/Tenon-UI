@@ -148,7 +148,7 @@ async function uploadAvatarImg() {
   try {
     const canvas = uploadAvatar.value.cropper!.getCroppedCanvas({ maxHeight: 512, maxWidth: 512 })
     const avatarBlob = await canvasToBlob(canvas, "image/webp", 0.8)
-    const avatarHash = await fileUtils.calculateBlobMD5(avatarBlob)
+    const avatarHash = await fileUtils.calculateBlobSha256(avatarBlob)
     const presignPayload = unwrapApiPayload(await presignAvatarUploadApi({
       avatarHash,
       size: avatarBlob.size,

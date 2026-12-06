@@ -1,5 +1,7 @@
 import { createDownloadTicketApi, createWsTicketApi, fetchWsSigningKeyApi } from "@/shared/api/auth"
-import CryptoJS from "crypto-js"
+import { hmac } from "@noble/hashes/hmac.js"
+import { sha512 } from "@noble/hashes/sha2.js"
+import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js"
 import { isValidJwtFormat, tokenStorage } from "@/shared/auth/tokenStorage"
 
 const activeClients = new Set<BrowserRealtimeClient>()
@@ -204,12 +206,12 @@ const randomNonce = (): string => {
 const signNodeControlPayload = (secret: string, action: string, payload: unknown) => {
   const timestamp = String(Date.now() / 1000)
   const nonce = randomNonce()
-  const payloadHash = CryptoJS.SHA256(stableStringify(payload)).toString(CryptoJS.enc.Hex)
+  const payloadHash = bytesToHex(sha512(utf8ToBytes(stableStringify(payload))))
   const message = `${action}:${timestamp}:${nonce}:${payloadHash}`
   return {
     timestamp,
     nonce,
-    signature: CryptoJS.HmacSHA256(message, secret).toString(CryptoJS.enc.Hex),
+    signature: bytesToHex(hmac(sha512, utf8ToBytes(secret), utf8ToBytes(message))),
   }
 }
 

@@ -160,7 +160,7 @@ describe("realtime client", () => {
 
   it("signs critical node control actions with the websocket session key", async () => {
     mocks.fetchWsSigningKeyApi.mockResolvedValue({
-      data: { key: "browser-session-secret", algorithm: "hmac-sha256" },
+      data: { key: "browser-session-secret", algorithm: "hmac-sha512" },
     })
 
     const ws = attachNodeControlSigning(new FakeWebSocket("ws://localhost/ws/node") as unknown as WebSocket) as unknown as FakeWebSocket
@@ -187,7 +187,7 @@ describe("realtime client", () => {
 
     const sent = JSON.parse(ws.sent[0])
     expect(sent.action).toBe("terminal:login")
-    expect(sent._sign.signature).toMatch(/^[a-f0-9]{64}$/)
+    expect(sent._sign.signature).toMatch(/^[a-f0-9]{128}$/)
     expect(sent._sign.nonce).toMatch(/^[a-f0-9]{32}$/)
   }, 15000)
 
@@ -233,7 +233,7 @@ describe("realtime client", () => {
       "process_list:kill",
     ])
     for (const raw of ws.sent) {
-      expect(JSON.parse(raw)._sign.signature).toMatch(/^[a-f0-9]{64}$/)
+      expect(JSON.parse(raw)._sign.signature).toMatch(/^[a-f0-9]{128}$/)
     }
   })
 

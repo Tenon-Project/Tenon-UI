@@ -40,7 +40,11 @@ export interface AuthStatus {
 }
 
 export interface PublicKeyResponse {
+  algorithm?: string
+  envelope_version?: string
+  key_id: string
   public_key: string
+  expires_at?: number
 }
 
 export interface WsTicketRequest {

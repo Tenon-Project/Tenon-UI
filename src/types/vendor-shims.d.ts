@@ -13,11 +13,6 @@ declare module 'qrcode' {
   export default qrcode
 }
 
-declare module 'spark-md5' {
-  const SparkMD5: any
-  export default SparkMD5
-}
-
 declare module 'crypto-js' {
   namespace CryptoJS {
     namespace lib {

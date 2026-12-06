@@ -6,7 +6,7 @@ import { UploadService } from './UploadService'
 function makeJwt(subject: string): string {
   const enc = (obj: Record<string, unknown>) =>
     btoa(JSON.stringify(obj)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-  const header = enc({ alg: 'HS256', typ: 'JWT' })
+  const header = enc({ alg: 'HS512', typ: 'JWT' })
   const payload = enc({ sub: subject })
   return `${header}.${payload}.sig`
 }

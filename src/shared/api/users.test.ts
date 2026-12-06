@@ -21,7 +21,7 @@ vi.mock('@/scripts/utils/message', () => ({
   },
 }))
 
-import users, { approvePasswordResetRequestApi, editInfoApi, getPasswordResetRequestsApi, rejectPasswordResetRequestApi, updateUserInfoApi } from './users'
+import users, { approvePasswordResetRequestApi, editInfoApi, getPasswordResetRequestsApi, rejectPasswordResetRequestApi, updatePasswordApi, updateUserInfoApi } from './users'
 
 describe('users API', () => {
   beforeEach(() => {
@@ -45,6 +45,24 @@ describe('users API', () => {
 
     expect(mocks.put).toHaveBeenCalledWith('/api/users/me', {
       data: { userName: 'admin', email: 'admin@example.com' },
+    })
+  })
+
+  it('wraps flat password updates in the backend data contract', async () => {
+    mocks.post.mockResolvedValue({ data: { status: 1 } })
+
+    await updatePasswordApi({
+      oldEncryptedPassword: 'pqc1.old',
+      newEncryptedPassword: 'pqc1.new',
+      code: '',
+    })
+
+    expect(mocks.post).toHaveBeenCalledWith('/api/users/me/password', {
+      data: {
+        oldEncryptedPassword: 'pqc1.old',
+        newEncryptedPassword: 'pqc1.new',
+        code: '',
+      },
     })
   })
 
