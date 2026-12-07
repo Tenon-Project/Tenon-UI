@@ -1,18 +1,13 @@
 /**
- * NodeControlClient — typed WebSocket client for node control.
- * 封装 JWT 认证后的 WebSocket 连接，提供类型安全的 node control 操作。
+ * NodeControlClient — 节点控制工作台实时流客户端（Live WS + REST 概览）。
+ *
+ * 1. 通过一次性票据（`POST /api/nodes/<uuid>/ws-ticket`）直连 Go 网关 `/ws/node/live/<uuid>/?ticket=<ticket>`；
+ * 2. 建连/重连时同步拉取 `GET /api/nodes/<uuid>/overview` 恢复节点基础信息与最新快照；
+ * 3. 低频控制与查询操作已统一切换至节点 REST API，不再使用旧 `ws/node/node_control/`。
  */
-import { createAccessTokenWsUrl, createSignedNodeControlWebSocket, getNodeControlWebSocketUrl } from '@/shared/realtime/client'
+import { createNodeWsUrl } from '@/shared/realtime/client'
+import { getNodeOverviewApi } from '@/shared/api/node_manager'
 import type {
-  ProcessListLoadRequest,
-  TerminalLoginRequest,
-  TerminalInputRequest,
-  TerminalResizeRequest,
-  ProcessKillRequest,
-  FileActionRequest,
-  DockerActionRequest,
-  RemoteDesktopCreateRequest,
-  PerformanceQueryRequest,
   NodeControlMessage,
   NodeControlInboundMessageMap,
   NodeControlOutboundMessageMap,
@@ -86,13 +81,26 @@ export class NodeControlClient implements NodeControlPort {
     await this._openSocket(generation)
   }
 
+  private async _loadOverview(generation: number, nodeUuid: string) {
+    try {
+      const res = await getNodeOverviewApi(nodeUuid)
+      if (generation !== this.connectGeneration || !this.reconnectEnabled) return
+      const payload = res?.data as Record<string, unknown> | undefined
+      if (!payload || typeof payload !== 'object') return
+      const normalized = 'base_info' in payload
+        ? payload
+        : { base_info: payload, usage: payload.usage ?? null }
+      this._emit('init', normalized)
+    } catch (error) {
+      console.warn('[NodeControl] overview load failed', error)
+    }
+  }
+
   private async _openSocket(generation: number) {
     const nodeUuid = this.nodeUuid
     try {
-      // 工作台连接是长期会话，必须用 access token 建连：一次性票据只有
-      // 60 秒有效期，过后任何上行消息都会被判无效并断开，表现为周期性
-      // "刷一下连接中"。无 token 时该函数内部回退到票据。
-      const wsUrl = await createAccessTokenWsUrl(getNodeControlWebSocketUrl(nodeUuid))
+      // 每次建连与断线重连都向 Panel 申请全新的一次性 Live WS 票据。
+      const wsUrl = await createNodeWsUrl(nodeUuid, { kind: 'live' })
       if (generation !== this.connectGeneration || !this.reconnectEnabled) return
       // 真正开始重试时把上一轮的 error 提示降级为"正在重连"，
       // 让界面从错误态过渡到重试态，而不是一直停在错误上。
@@ -104,12 +112,13 @@ export class NodeControlClient implements NodeControlPort {
           error: this.connection.error,
         })
       }
-      const socket = createSignedNodeControlWebSocket(wsUrl)
+      const socket = new WebSocket(wsUrl)
       this.ws = socket
       socket.onopen = () => {
         if (generation !== this.connectGeneration || socket !== this.ws) return
         this.reconnectAttempt = 0
         this._setConnection({ status: 'connected', nodeUuid, reconnectAttempt: 0, error: null })
+        void this._loadOverview(generation, nodeUuid)
       }
       socket.onmessage = (ev) => this._handleMessage(ev)
       socket.onerror = (ev) => {
@@ -197,10 +206,6 @@ export class NodeControlClient implements NodeControlPort {
     if (!this.reconnectEnabled || generation !== this.connectGeneration || this.reconnectTimer) return
     this.reconnectAttempt += 1
     const reconnectError = this.connection.error
-    // 首次重连由 error 状态进入：保留 error 直到真正开始重试，界面才能
-    // 呈现故障原因；直接从 error 改写为 reconnecting 会让错误状态永远
-    // 渲染不出来（两次赋值在同一轮任务里，Vue 只看到最后一次）。
-    // 后续重试期间用 reconnecting 表达"正在重试"。
     const nextStatus = this.connection.status === 'error' ? 'error' : 'reconnecting'
     this._setConnection({
       status: nextStatus,
@@ -259,43 +264,5 @@ export class NodeControlClient implements NodeControlPort {
       console.error('[NodeControl] send failed', error)
       return false
     }
-  }
-
-  terminalLogin(payload: Omit<TerminalLoginRequest, 'node_uuid'>) {
-    this.send('terminal:login', { ...payload, node_uuid: this.nodeUuid })
-  }
-  terminalInput(payload: TerminalInputRequest) {
-    this.send('terminal:input', payload)
-  }
-  terminalResize(payload: TerminalResizeRequest) {
-    this.send('terminal:resize', payload)
-  }
-  terminalClose() {
-    this.send('terminal:close')
-  }
-
-  requestProcessList(payload?: ProcessListLoadRequest) {
-    this.send('process_list:load', payload || {})
-  }
-  killProcess(payload: ProcessKillRequest) {
-    this.send('process_list:kill', payload)
-  }
-
-  fileAction(payload: FileActionRequest) {
-    // Use node_file:<action> protocol expected by backend control/files.py
-    const action = payload.action || 'list'
-    this.send(`node_file:${action}`, payload)
-  }
-
-  dockerRequest(payload: DockerActionRequest) {
-    this.send('docker:request', payload)
-  }
-
-  createRemoteDesktop(payload: RemoteDesktopCreateRequest) {
-    this.send('remote_desktop:create', payload)
-  }
-
-  queryPerformance(payload?: PerformanceQueryRequest) {
-    this.send('performance_record:load', payload || {})
   }
 }

@@ -8,7 +8,7 @@ import type { NodeControlBaseInfo } from '../protocol'
 defineOptions({ name: 'TerminalPanel' })
 
 const props = withDefaults(defineProps<{
-  client: NodeControlPort
+  client?: NodeControlPort
   baseInfo?: NodeControlBaseInfo | null
   nodeUuid?: string
   online?: boolean

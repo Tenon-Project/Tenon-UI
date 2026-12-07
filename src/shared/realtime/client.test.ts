@@ -1,16 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { attachNodeControlSigning, createWebSocket } from "@/shared/realtime/client"
+import { createNodeWebSocket, createNodeWsUrl, createWebSocket, getWebSocketBaseUrl } from "@/shared/realtime/client"
 
 const mocks = vi.hoisted(() => ({
   createWsTicketApi: vi.fn(),
   createDownloadTicketApi: vi.fn(),
-  fetchWsSigningKeyApi: vi.fn(),
+  createNodeWsTicketApi: vi.fn(),
 }))
 
 vi.mock("@/shared/api/auth", () => ({
   createWsTicketApi: mocks.createWsTicketApi,
   createDownloadTicketApi: mocks.createDownloadTicketApi,
-  fetchWsSigningKeyApi: mocks.fetchWsSigningKeyApi,
+}))
+
+vi.mock("@/shared/api/node_manager", () => ({
+  createNodeWsTicketApi: mocks.createNodeWsTicketApi,
 }))
 
 class FakeWebSocket extends EventTarget {
@@ -43,12 +46,34 @@ describe("realtime client", () => {
     vi.useFakeTimers()
     FakeWebSocket.instances = []
     mocks.createWsTicketApi.mockReset()
-    mocks.fetchWsSigningKeyApi.mockReset()
+    mocks.createNodeWsTicketApi.mockReset()
     mocks.createWsTicketApi
       .mockResolvedValueOnce({ data: { ticket: "ws-ticket-1" } })
       .mockResolvedValueOnce({ data: { ticket: "ws-ticket-2" } })
       .mockResolvedValueOnce({ data: { ticket: "ws-ticket-3" } })
       .mockResolvedValue({ data: { ticket: "ws-ticket-next" } })
+    mocks.createNodeWsTicketApi
+      .mockResolvedValueOnce({
+        data: {
+          ticket: "node-ticket-1",
+          ws_url: "/ws/node/live/node-1/?ticket=node-ticket-1",
+          expires_in: 30,
+        },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          ticket: "node-ticket-2",
+          ws_url: "/ws/node/live/node-1/?ticket=node-ticket-2",
+          expires_in: 30,
+        },
+      })
+      .mockResolvedValue({
+        data: {
+          ticket: "node-ticket-next",
+          ws_url: "/ws/node/live/node-1/?ticket=node-ticket-next",
+          expires_in: 30,
+        },
+      })
     globalThis.WebSocket = FakeWebSocket as unknown as typeof WebSocket
   })
 
@@ -158,95 +183,41 @@ describe("realtime client", () => {
     expect(FakeWebSocket.instances[1].url).toBe("ws://localhost/ws/a?ws_ticket=ws-ticket-3")
   })
 
-  it("signs critical node control actions with the websocket session key", async () => {
-    mocks.fetchWsSigningKeyApi.mockResolvedValue({
-      data: { key: "browser-session-secret", algorithm: "hmac-sha512" },
+  it("resolves one-time node ws tickets via POST /api/nodes/<uuid>/ws-ticket", async () => {
+    mocks.createNodeWsTicketApi.mockReset()
+    mocks.createNodeWsTicketApi.mockResolvedValueOnce({
+      data: {
+        ticket: "term-ticket-99",
+        ws_url: "/ws/node/terminal/node-99/?ticket=term-ticket-99",
+        expires_in: 30,
+      },
     })
 
-    const ws = attachNodeControlSigning(new FakeWebSocket("ws://localhost/ws/node") as unknown as WebSocket) as unknown as FakeWebSocket
+    const url = await createNodeWsUrl("node-99", { kind: "terminal", username: "root", cols: 120, rows: 40 })
 
-    ws.emit("message", new MessageEvent("message", {
-      data: JSON.stringify({
-        action: "security:signing_session",
-        data: { token: "session-token-abc" },
-      }),
-    }))
-
-    // Wait for the async REST fetch to resolve.
-    await vi.waitFor(() => {
-    expect(mocks.fetchWsSigningKeyApi).toHaveBeenCalledWith("session-token-abc")
+    expect(mocks.createNodeWsTicketApi).toHaveBeenCalledWith("node-99", {
+      kind: "terminal",
+      username: "root",
+      cols: 120,
+      rows: 40,
     })
-    // Flush microtasks so the promise callback sets signingKey.
-    await Promise.resolve()
-    await Promise.resolve()
-
-    ws.send(JSON.stringify({
-      action: "terminal:login",
-      data: { username: "root" },
-    }))
-
-    const sent = JSON.parse(ws.sent[0])
-    expect(sent.action).toBe("terminal:login")
-    expect(sent._sign.signature).toMatch(/^[a-f0-9]{128}$/)
-    expect(sent._sign.nonce).toMatch(/^[a-f0-9]{32}$/)
-  }, 15000)
-
-  it("does not silently send critical node control actions before receiving the session key", () => {
-    const ws = attachNodeControlSigning(new FakeWebSocket("ws://localhost/ws/node") as unknown as WebSocket) as unknown as FakeWebSocket
-
-    ws.send(JSON.stringify({
-      action: "node_file:write",
-      data: { path: "/tmp/a", content: "x" },
-    }))
-
-    // 密钥未就绪时既不能裸发（会被节点判为缺签名），也不能丢弃：
-    // 必须暂存，等密钥到达后补发。
-    expect(ws.sent).toHaveLength(0)
+    expect(url).toBe(`${getWebSocketBaseUrl()}/ws/node/terminal/node-99/?ticket=term-ticket-99`)
   })
 
-  it("flushes queued critical actions once the session key arrives", async () => {
-    let resolveKey: (value: { data: { key: string } }) => void = () => undefined
-    mocks.fetchWsSigningKeyApi.mockReturnValue(new Promise((resolve) => {
-      resolveKey = resolve as (value: { data: { key: string } }) => void
-    }))
+  it("re-requests a new one-time node ws ticket on gateway WebSocket reconnect", async () => {
+    await createNodeWebSocket("node-1", { kind: "live" }, {
+      autoReconnect: true,
+      maxReconnectAttempts: 1,
+    })
 
-    const ws = attachNodeControlSigning(new FakeWebSocket("ws://localhost/ws/node") as unknown as WebSocket) as unknown as FakeWebSocket
+    expect(FakeWebSocket.instances).toHaveLength(1)
+    expect(FakeWebSocket.instances[0].url).toBe(`${getWebSocketBaseUrl()}/ws/node/live/node-1/?ticket=node-ticket-1`)
 
-    // 首屏在签名会话到达前就发请求：应被暂存而不是抛错丢弃。
-    ws.send(JSON.stringify({ action: "terminal:login", data: { username: "root" } }))
-    ws.send(JSON.stringify({ action: "process_list:kill", data: { pid: 1 } }))
-    expect(ws.sent).toHaveLength(0)
+    FakeWebSocket.instances[0].emit("close")
+    await vi.advanceTimersByTimeAsync(3000)
 
-    ws.emit("message", new MessageEvent("message", {
-      data: JSON.stringify({
-        action: "security:signing_session",
-        data: { token: "session-token-abc" },
-      }),
-    }))
-    await vi.waitFor(() => expect(mocks.fetchWsSigningKeyApi).toHaveBeenCalled())
-    resolveKey({ data: { key: "browser-session-secret" } })
-
-    await vi.waitFor(() => expect(ws.sent).toHaveLength(2))
-    // 补发顺序与调用顺序一致，且每条都带签名。
-    expect(ws.sent.map((raw) => JSON.parse(raw).action)).toEqual([
-      "terminal:login",
-      "process_list:kill",
-    ])
-    for (const raw of ws.sent) {
-      expect(JSON.parse(raw)._sign.signature).toMatch(/^[a-f0-9]{128}$/)
-    }
-  })
-
-  it("drops queued actions when the socket closes before the session key arrives", () => {
-    mocks.fetchWsSigningKeyApi.mockReturnValue(new Promise(() => {}))
-
-    const ws = attachNodeControlSigning(new FakeWebSocket("ws://localhost/ws/node") as unknown as WebSocket) as unknown as FakeWebSocket
-    ws.send(JSON.stringify({ action: "terminal:login", data: {} }))
-    ws.emit("close")
-
-    // 连接已关闭，后续再发必须显式报错，不能静默吞掉。
-    expect(() => ws.send(JSON.stringify({ action: "terminal:login", data: {} })))
-      .toThrow("socket closed before signing key")
-    expect(ws.sent).toHaveLength(0)
+    expect(mocks.createNodeWsTicketApi).toHaveBeenCalledTimes(2)
+    expect(FakeWebSocket.instances).toHaveLength(2)
+    expect(FakeWebSocket.instances[1].url).toBe(`${getWebSocketBaseUrl()}/ws/node/live/node-1/?ticket=node-ticket-2`)
   })
 })

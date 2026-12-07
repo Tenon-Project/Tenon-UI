@@ -28,44 +28,51 @@ async function seedAuthenticatedUser(page: Page, permissions = [
 }
 
 async function mockNodeControlWebSocket(page: Page): Promise<void> {
-  await page.routeWebSocket(`**/ws/node/node_control/${NODE_UUID}/**`, ws => {
-    ws.send(JSON.stringify({
-      action: 'init',
-      data: {
-        base_info: {
-          node_description: null,
-          node_hostname: 'e2e-host',
-          node_memory_total: 16 * 1024 * 1024 * 1024,
-          node_name: NODE_NAME,
-          node_swap_total: 0,
-          node_system_boot_time: '2026-07-15T00:00:00Z',
-          node_system_build_version: 'test',
-          node_system_type: 'Linux',
-          node_system_version: 'test',
-          node_group: 'E2E Cluster',
-          node_group_id: 7,
-          node_tags: [],
-          node_uuid: NODE_UUID,
-          node_online: true,
-          node_system_info: {
-            hostname: 'e2e-host',
-            cpu_architecture: 'x86_64',
-            system_type: 'Linux',
-            core_count: 4,
-            memory_total: 16 * 1024 * 1024 * 1024,
-          },
-        },
-        usage: {
-          cpu_usage: 1,
-          cpu_core: [],
-          memory: 1,
-          disk_space: [],
-          disk_io: [],
-          network_io: [],
-          accelerators: [],
-          timestamp: '2026-07-15T00:00:00Z',
-        },
+  const overviewData = {
+    base_info: {
+      node_description: null,
+      node_hostname: 'e2e-host',
+      node_memory_total: 16 * 1024 * 1024 * 1024,
+      node_name: NODE_NAME,
+      node_swap_total: 0,
+      node_system_boot_time: '2026-07-15T00:00:00Z',
+      node_system_build_version: 'test',
+      node_system_type: 'Linux',
+      node_system_version: 'test',
+      node_group: 'E2E Cluster',
+      node_group_id: 7,
+      node_tags: [],
+      node_uuid: NODE_UUID,
+      node_online: true,
+      node_system_info: {
+        hostname: 'e2e-host',
+        cpu_architecture: 'x86_64',
+        system_type: 'Linux',
+        core_count: 4,
+        memory_total: 16 * 1024 * 1024 * 1024,
       },
+    },
+    usage: {
+      cpu_usage: 1,
+      cpu_core: [],
+      memory: 1,
+      disk_space: [],
+      disk_io: [],
+      network_io: [],
+      accelerators: [],
+      timestamp: '2026-07-15T00:00:00Z',
+    },
+  }
+  await page.route(`**/api/nodes/${NODE_UUID}/ws-ticket**`, route => route.fulfill(apiData({
+    ticket: 'node-live-ticket',
+    ws_url: `/ws/node/live/${NODE_UUID}/?ticket=node-live-ticket`,
+    expires_in: 30,
+  })))
+  await page.route(`**/api/nodes/${NODE_UUID}/overview**`, route => route.fulfill(apiData(overviewData)))
+  await page.routeWebSocket(`**/ws/node/live/${NODE_UUID}/**`, ws => {
+    ws.send(JSON.stringify({
+      action: 'node:update_usage_data',
+      data: overviewData.usage,
     }))
   })
 }

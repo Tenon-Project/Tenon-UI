@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
+import { computed, ref, watch, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import cpu_performance_record from "@/components/charts/node/performance_record/cpu_performance_record.vue"
 import memory_performance_record from "@/components/charts/node/performance_record/memory_performance_record.vue"
@@ -11,16 +11,18 @@ import { formatBrowserDateTimeInput } from "@/shared/time/datetime"
 import network_performance_record from "@/components/charts/node/performance_record/network_performance_record.vue"
 import message from "@/scripts/utils/message"
 import accelerator_performance_record from "@/components/charts/node/performance_record/accelerator_performance_record.vue"
+import { getNodePerformanceRecordsApi } from "@/shared/api/node_manager"
 import type {
   ChartDataset, UsageEntry, NetworkInterface, AcceleratorDevice,
-  PerformanceRecordData, WebSocketMessage
+  PerformanceRecordData
 } from '@/types/api'
 import type { NodeControlPort } from '@/modules/nodes/node-control/api/NodeControlClient'
 
 const { t } = useI18n()
 
 const props = defineProps<{
-  client: NodeControlPort
+  client?: NodeControlPort
+  node_uuid?: string
   hasAccelerators?: boolean
 }>()
 
@@ -69,9 +71,18 @@ const network_end_time = ref<HTMLInputElement | null>(null)
 const accelerator_start_time = ref<HTMLInputElement | null>(null)
 const accelerator_end_time = ref<HTMLInputElement | null>(null)
 
-function send(data: WebSocketMessage) {
-  if (!data.action) return false
-  return props.client.send(data.action, data.data)
+async function queryPerformanceRecords(params: { device?: string; start_time?: string; end_time?: string } = {}) {
+  if (!props.node_uuid) return
+  refreshing.value = true
+  try {
+    const res = await getNodePerformanceRecordsApi(props.node_uuid, params)
+    const payload = res?.data as unknown as PerformanceRecordData | undefined
+    if (payload) {
+      load_performance_record(payload)
+    }
+  } finally {
+    refreshing.value = false
+  }
 }
 
 function load_performance_record(data: PerformanceRecordData) {
@@ -184,7 +195,7 @@ function change_time(type: string) {
     start_time: data.start_time ? format.browserDateTimeToApi(data.start_time) || data.start_time : undefined,
     end_time: data.end_time ? format.browserDateTimeToApi(data.end_time) || data.end_time : undefined,
   }
-  send({ action: 'performance_record:get', data })
+  void queryPerformanceRecords(data)
   if (type === 'network') load_network_port_data()
 }
 
@@ -230,10 +241,7 @@ function applyPreset(presetId: '1h' | '6h' | '24h' | '7d') {
   const endLocal = localInputFromTimestamp(now)
   const startApi = format.browserDateTimeToApi(startLocal) || startLocal
   const endApi = format.browserDateTimeToApi(endLocal) || endLocal
-  send({
-    action: 'performance_record:get',
-    data: { device: '_all', start_time: startApi, end_time: endApi },
-  })
+  void queryPerformanceRecords({ device: '_all', start_time: startApi, end_time: endApi })
 }
 
 function refreshAll() {
@@ -241,22 +249,17 @@ function refreshAll() {
     applyPreset(activePreset.value)
     return
   }
-  refreshing.value = true
-  send({ action: 'performance_record:load', data: {} })
+  void queryPerformanceRecords({ device: '_all' })
 }
 
-let unsubscribePerformance: (() => void) | null = null
-
 onMounted(() => {
-  unsubscribePerformance = props.client.subscribe('performance_record:show', (data) => {
-    refreshing.value = false
-    load_performance_record(data as unknown as PerformanceRecordData)
-  })
-  send({ action: 'performance_record:load', data: {} })
+  void queryPerformanceRecords({ device: '_all' })
 })
-onUnmounted(() => {
-  unsubscribePerformance?.()
-  unsubscribePerformance = null
+
+watch(() => props.node_uuid, (nextUuid, prevUuid) => {
+  if (nextUuid && nextUuid !== prevUuid) {
+    void queryPerformanceRecords({ device: '_all' })
+  }
 })
 // 图表封装自带 ResizeObserver：面板从 KeepAlive 缓存重新显示时容器尺寸变化
 // 会触发自动重排；WS 订阅在停用期间也保持，因此这里不需要额外的激活刷新。

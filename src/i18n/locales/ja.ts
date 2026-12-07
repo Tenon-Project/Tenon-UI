@@ -5585,6 +5585,8 @@ export default deepMergeLocale({
       nodeStorageReservation: 'ノードストレージ予約の変更',
       nodeSystemUserQuery: 'ノードシステムユーザーの照会',
       nodeSystemUserManage: 'ノード管理ユーザーの操作',
+      nodeTerminalSessionClosed: 'ターミナルセッション終了',
+      nodeTerminalCommandBlocked: 'ターミナル危険コマンド遮断',
       exportAudit: '監査レコードをエクスポート',
       purgeAudit: '期限切れ監査を削除',
       archiveAudit: '監査レコードをアーカイブ',

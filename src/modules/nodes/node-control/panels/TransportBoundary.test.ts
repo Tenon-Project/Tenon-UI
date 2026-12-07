@@ -6,6 +6,9 @@ import { fileURLToPath } from 'node:url'
 import PerformancePanel from './PerformancePanel.vue'
 import processListSource from '../../../../components/nodeControl/processList.vue?raw'
 import dockerManagerSource from '../../../../components/nodeControl/nodeDockerManager.vue?raw'
+import terminalSource from '../../../../components/nodeControl/nodeTerminal.vue?raw'
+import fileManagerSource from '../../../../components/nodeControl/nodeFileManager.vue?raw'
+import performanceRecordSource from '../../../../components/nodeControl/nodePerformanceRecord.vue?raw'
 
 describe('node operation transport boundary', () => {
   it('passes the typed client to a mature panel without requesting a raw websocket', () => {
@@ -51,18 +54,31 @@ describe('node operation transport boundary', () => {
     }
   })
 
-  it('pauses process-stream liveness while the page is hidden and avoids fixed intervals', () => {
+  it('pauses process-stream polling while the page is hidden and uses PollingClient without fixed intervals', () => {
     expect(processListSource).not.toContain('setInterval(')
+    expect(processListSource).toContain('PollingClient')
     expect(processListSource).toContain("document.addEventListener('visibilitychange'")
     expect(processListSource).toContain("document.visibilityState === 'hidden'")
   })
 
-  it('keeps the docker workspace on the typed client instead of a raw socket', () => {
-    // Docker 面板的实现在组件目录里，DockerPanel 只是薄壳；
-    // 这里直接钉住实现文件，避免薄壳通过而实现私自建连。
-    expect(dockerManagerSource).not.toContain('new WebSocket')
-    expect(dockerManagerSource).not.toContain('getSocket')
-    expect(dockerManagerSource).not.toContain('/ws/')
-    expect(dockerManagerSource).toContain("props.client.send('docker:request'")
+  it('routes low-frequency Docker, file, process, and performance controls through REST APIs without raw sockets', () => {
+    for (const [name, source] of [
+      ['nodeDockerManager.vue', dockerManagerSource],
+      ['nodeFileManager.vue', fileManagerSource],
+      ['processList.vue', processListSource],
+      ['nodePerformanceRecord.vue', performanceRecordSource],
+      ['nodeTerminal.vue', terminalSource],
+    ] as const) {
+      expect(source, name).not.toContain('new WebSocket')
+      expect(source, name).not.toContain('getSocket')
+      expect(source, name).not.toContain('/ws/')
+      expect(source, name).not.toContain("from 'axios'")
+      expect(source, name).not.toContain('from "axios"')
+    }
+    expect(dockerManagerSource).not.toContain("props.client.send('docker:request'")
+    expect(dockerManagerSource).toContain('@/shared/api/node_docker')
+    expect(fileManagerSource).toContain('@/shared/api/node_manager')
+    expect(performanceRecordSource).toContain('@/shared/api/node_manager')
+    expect(terminalSource).toContain('createNodeWebSocket')
   })
 })

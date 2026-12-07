@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   confirm: vi.fn(async () => true),
   listImages: vi.fn(async () => ({ data: { list: [] } })),
   listRegistryAccounts: vi.fn(async () => ({ data: { list: [] } })),
+  dockerAction: vi.fn(),
 }))
 
 vi.mock('@/scripts/utils/message', () => ({
@@ -34,6 +35,12 @@ vi.mock('@/shared/api/container_images', () => ({
   default: {
     listImages: mocks.listImages,
     listRegistryAccounts: mocks.listRegistryAccounts,
+  },
+}))
+
+vi.mock('@/shared/api/node_docker', () => ({
+  default: {
+    dockerAction: mocks.dockerAction,
   },
 }))
 
@@ -160,85 +167,63 @@ const globalStubs = {
   'docker-log-viewer': { name: 'DockerLogViewer', props: ['open', 'title', 'content', 'loading', 'error'], template: '<div />' },
 }
 
-interface SentMessage {
-  action: string
-  data: Record<string, unknown>
-}
-
-function createClient() {
-  const handlers: Array<(data: unknown, message: { action: string; data?: unknown }) => void> = []
-  const sent: SentMessage[] = []
-  return {
-    sent,
-    client: {
-      subscribe: vi.fn(() => vi.fn()),
-      subscribeAll: vi.fn((handler: (data: unknown, message: { action: string; data?: unknown }) => void) => {
-        handlers.push(handler)
-        return () => {
-          const index = handlers.indexOf(handler)
-          if (index >= 0) handlers.splice(index, 1)
-        }
-      }),
-      send: vi.fn((action: string, data: Record<string, unknown>) => {
-        sent.push({ action, data })
-        return true
-      }),
-    },
-    /** 模拟节点回包。 */
-    emit(data: unknown, action = 'docker:container:list:result') {
-      for (const handler of [...handlers]) handler(data, { action, data })
-    },
-  }
-}
-
-function mountPanel(options: { online?: boolean; client?: ReturnType<typeof createClient>['client'] } = {}) {
-  const harness = createClient()
+function mountPanel(options: {
+  online?: boolean
+  handler?: (nodeUuid: string, resource: string, operation: string, payload: Record<string, unknown>) => Promise<unknown>
+} = {}) {
+  mocks.showError.mockReset()
+  mocks.showSuccess.mockReset()
+  mocks.showWarning.mockReset()
+  mocks.dockerAction.mockReset()
+  mocks.dockerAction.mockImplementation(
+    options.handler ?? (async (_nodeUuid: string, resource: string, operation: string) => ({
+      data: { ok: true, resource, operation, result: resource === 'system' ? {} : [] },
+    })),
+  )
   const wrapper = mount(NodeDockerManager, {
     props: {
-      client: (options.client ?? harness.client) as never,
       node_uuid: 'node-1',
       online: options.online ?? true,
     },
     global: { plugins: [i18n], stubs: globalStubs },
   })
-  return { wrapper, harness }
+  return { wrapper }
 }
 
 describe('nodeDockerManager', () => {
-  it('asks the node for system info and container list on mount', async () => {
-    const { harness } = mountPanel()
+  it('asks the node for system info and container list via REST on mount', async () => {
+    mountPanel()
     await flushPromises()
 
-    const operationOf = (data: Record<string, unknown>): unknown => data.operation
-    expect(harness.sent.every((item) => item.action === 'docker:request')).toBe(true)
-    expect(harness.sent.some((item) => operationOf(item.data) === 'info')).toBe(true)
-    expect(
-      harness.sent.some((item) => item.data.resource === 'container' && operationOf(item.data) === 'list'),
-    ).toBe(true)
+    expect(mocks.dockerAction).toHaveBeenCalledWith('node-1', 'system', 'info', {})
+    expect(mocks.dockerAction).toHaveBeenCalledWith('node-1', 'container', 'list', { all: true })
   })
 
   it('does not dispatch anything while the node is offline', async () => {
-    const { harness } = mountPanel({ online: false })
+    mountPanel({ online: false })
     await flushPromises()
 
-    expect(harness.sent).toHaveLength(0)
+    expect(mocks.dockerAction).not.toHaveBeenCalled()
   })
 
-  it('stores containers delivered by a list result and indexes nothing before stats arrive', async () => {
-    const { wrapper, harness } = mountPanel()
-    await flushPromises()
-
-    const listRequest = harness.sent.find((item) => item.data.operation === 'list')
-    const requestId = String(listRequest?.data.request_id)
-    harness.emit({
-      request_id: requestId,
-      resource: 'container',
-      operation: 'list',
-      ok: true,
-      data: [
-        { id: 'a', short_id: 'aaaa', name: 'web', status: 'running', image: 'nginx' },
-        { id: 'b', short_id: 'bbbb', name: 'job', status: 'exited', image: 'alpine' },
-      ],
+  it('stores containers delivered by REST response and skips stats when none are running', async () => {
+    const { wrapper } = mountPanel({
+      handler: async (_n, resource, operation) => {
+        if (resource === 'container' && operation === 'list') {
+          return {
+            data: {
+              ok: true,
+              resource,
+              operation,
+              result: [
+                { id: 'a', short_id: 'aaaa', name: 'web', status: 'running', image: 'nginx' },
+                { id: 'b', short_id: 'bbbb', name: 'job', status: 'exited', image: 'alpine' },
+              ],
+            },
+          }
+        }
+        return { data: { ok: true, resource, operation, result: {} } }
+      },
     })
     await flushPromises()
 
@@ -246,68 +231,47 @@ describe('nodeDockerManager', () => {
     expect(table.props('items')).toHaveLength(2)
   })
 
-  it('ignores results whose request id is unknown', async () => {
-    const { harness } = mountPanel()
-    await flushPromises()
-    const before = harness.sent.length
-
-    harness.emit({
-      request_id: 'not-issued-by-this-panel',
-      resource: 'container',
-      operation: 'list',
-      ok: true,
-      data: [{ id: 'x', name: 'ghost', status: 'running' }],
+  it('reports a REST failure without leaving the request pending', async () => {
+    mountPanel({
+      handler: async (_n, resource, operation) => {
+        if (resource === 'container' && operation === 'list') {
+          return { data: { ok: false, resource, operation, error: 'boom' } }
+        }
+        return { data: { ok: true, resource, operation, result: {} } }
+      },
     })
-    await flushPromises()
-
-    // 未知 request_id 不触发任何动作，也不会重复拉取。
-    expect(harness.sent).toHaveLength(before)
-  })
-
-  it('reports a transport error without leaving the request pending', async () => {
-    const { harness } = mountPanel()
-    await flushPromises()
-    const listRequest = harness.sent.find((item) => item.data.operation === 'list')
-    const requestId = String(listRequest?.data.request_id)
-
-    harness.emit({ request_id: requestId, ok: false, message: 'boom' }, 'docker:error')
     await flushPromises()
 
     expect(mocks.showError).toHaveBeenCalled()
   })
 
   it('requests a batched stats sample instead of per-container calls', async () => {
-    const { harness } = mountPanel()
-    await flushPromises()
-
-    const listRequest = harness.sent.find((item) => item.data.operation === 'list')
-    harness.emit({
-      request_id: String(listRequest?.data.request_id),
-      resource: 'container',
-      operation: 'list',
-      ok: true,
-      data: [{ id: 'a', short_id: 'aaaa', name: 'web', status: 'running' }],
+    mountPanel({
+      handler: async (_n, resource, operation) => {
+        if (resource === 'container' && operation === 'list') {
+          return {
+            data: {
+              ok: true,
+              resource,
+              operation,
+              result: [{ id: 'a', short_id: 'aaaa', name: 'web', status: 'running' }],
+            },
+          }
+        }
+        return { data: { ok: true, resource, operation, result: {} } }
+      },
     })
     await flushPromises()
 
-    const statsRequests = harness.sent.filter((item) => item.data.operation === 'stats')
-    expect(statsRequests.length).toBeGreaterThan(0)
-    expect(statsRequests[0].data.batch).toBe(true)
-    expect(statsRequests[0].data.running_only).toBe(true)
+    expect(mocks.dockerAction).toHaveBeenCalledWith('node-1', 'container', 'stats', {
+      batch: true,
+      all: true,
+      running_only: true,
+    })
   })
 
   it('confirms before stopping a container', async () => {
-    const { wrapper, harness } = mountPanel()
-    await flushPromises()
-
-    const listRequest = harness.sent.find((item) => item.data.operation === 'list')
-    harness.emit({
-      request_id: String(listRequest?.data.request_id),
-      resource: 'container',
-      operation: 'list',
-      ok: true,
-      data: [{ id: 'a', short_id: 'aaaa', name: 'web', status: 'running' }],
-    })
+    const { wrapper } = mountPanel()
     await flushPromises()
 
     mocks.confirm.mockClear()
@@ -315,23 +279,23 @@ describe('nodeDockerManager', () => {
       .containerOp({ id: 'a', name: 'web', status: 'running' }, 'stop')
 
     expect(mocks.confirm).toHaveBeenCalledTimes(1)
-    expect(harness.sent.some((item) => item.data.operation === 'stop')).toBe(true)
+    expect(mocks.dockerAction).toHaveBeenCalledWith('node-1', 'container', 'stop', { container: 'a', force: false })
   })
 
   it('skips the stop request when the confirmation is declined', async () => {
-    const { wrapper, harness } = mountPanel()
+    const { wrapper } = mountPanel()
     await flushPromises()
 
     mocks.confirm.mockResolvedValueOnce(false)
     await (wrapper.vm as unknown as { containerOp: (c: unknown, op: string) => Promise<void> })
       .containerOp({ id: 'a', name: 'web', status: 'running' }, 'stop')
 
-    expect(harness.sent.some((item) => item.data.operation === 'stop')).toBe(false)
+    expect(mocks.dockerAction.mock.calls.some((c) => c[2] === 'stop')).toBe(false)
     mocks.confirm.mockResolvedValue(true)
   })
 
   it('does not ask for confirmation when starting a container', async () => {
-    const { wrapper, harness } = mountPanel()
+    const { wrapper } = mountPanel()
     await flushPromises()
 
     mocks.confirm.mockClear()
@@ -339,24 +303,28 @@ describe('nodeDockerManager', () => {
       .containerOp({ id: 'b', name: 'job', status: 'exited' }, 'start')
 
     expect(mocks.confirm).not.toHaveBeenCalled()
-    expect(harness.sent.some((item) => item.data.operation === 'start')).toBe(true)
+    expect(mocks.dockerAction).toHaveBeenCalledWith('node-1', 'container', 'start', { container: 'b', force: false })
   })
 
   it('only starts containers that are actually startable in a batch operation', async () => {
-    const { wrapper, harness } = mountPanel()
-    await flushPromises()
-
-    const listRequest = harness.sent.find((item) => item.data.operation === 'list')
-    harness.emit({
-      request_id: String(listRequest?.data.request_id),
-      resource: 'container',
-      operation: 'list',
-      ok: true,
-      data: [
-        { id: 'a', short_id: 'aaaa', name: 'running-one', status: 'running' },
-        { id: 'b', short_id: 'bbbb', name: 'exited-one', status: 'exited' },
-        { id: 'c', short_id: 'cccc', name: 'dead-one', status: 'dead' },
-      ],
+    const { wrapper } = mountPanel({
+      handler: async (_n, resource, operation) => {
+        if (resource === 'container' && operation === 'list') {
+          return {
+            data: {
+              ok: true,
+              resource,
+              operation,
+              result: [
+                { id: 'a', short_id: 'aaaa', name: 'running-one', status: 'running' },
+                { id: 'b', short_id: 'bbbb', name: 'exited-one', status: 'exited' },
+                { id: 'c', short_id: 'cccc', name: 'dead-one', status: 'dead' },
+              ],
+            },
+          }
+        }
+        return { data: { ok: true, resource, operation, result: {} } }
+      },
     })
     await flushPromises()
 
@@ -367,8 +335,8 @@ describe('nodeDockerManager', () => {
     vm.selectedContainers = ['a', 'b', 'c']
     await vm.batchContainerOp('start')
 
-    const startRequests = harness.sent.filter((item) => item.data.operation === 'start')
-    expect(startRequests).toHaveLength(1)
-    expect(startRequests[0].data.container).toBe('b')
+    const startCalls = mocks.dockerAction.mock.calls.filter((c) => c[1] === 'container' && c[2] === 'start')
+    expect(startCalls).toHaveLength(1)
+    expect(startCalls[0][3]).toEqual({ container: 'b' })
   })
 })

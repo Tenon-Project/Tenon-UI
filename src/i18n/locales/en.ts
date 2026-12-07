@@ -5585,6 +5585,8 @@ export default deepMergeLocale({
       nodeStorageReservation: 'Node storage reservation change',
       nodeSystemUserQuery: 'Query node system users',
       nodeSystemUserManage: 'Manage node managed users',
+      nodeTerminalSessionClosed: 'Terminal session closed',
+      nodeTerminalCommandBlocked: 'Terminal dangerous command blocked',
       exportAudit: 'Export audit records',
       purgeAudit: 'Purge expired audit',
       archiveAudit: 'Archive audit records',

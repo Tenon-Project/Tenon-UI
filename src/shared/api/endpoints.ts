@@ -27,7 +27,14 @@ export const endpoints = {
   nodes: {
     list: (): string => apiNodesPath('/'),
     detail: (nodeUuid: string): string => apiNodesPath(nodeUuid),
+    overview: (nodeUuid: string): string => apiNodesPath(`/${encodeURIComponent(nodeUuid)}/overview`),
+    wsTicket: (nodeUuid: string): string => apiNodesPath(`/${encodeURIComponent(nodeUuid)}/ws-ticket`),
     files: (nodeUuid: string): string => apiNodesPath(`/${encodeURIComponent(nodeUuid)}/files`),
+    fileAction: (nodeUuid: string, action: string): string =>
+      apiNodesPath(`/${encodeURIComponent(nodeUuid)}/files/actions/${encodeURIComponent(action)}`),
+    processes: (nodeUuid: string): string => apiNodesPath(`/${encodeURIComponent(nodeUuid)}/processes`),
+    processKill: (nodeUuid: string): string => apiNodesPath(`/${encodeURIComponent(nodeUuid)}/processes/kill`),
+    performanceRecords: (nodeUuid: string): string => apiNodesPath(`/${encodeURIComponent(nodeUuid)}/performance/records`),
   },
   permissions: {
     roles: (): string => apiPermissionsPath('roles'),

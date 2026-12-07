@@ -1,29 +1,9 @@
-import { createDownloadTicketApi, createWsTicketApi, fetchWsSigningKeyApi } from "@/shared/api/auth"
-import { hmac } from "@noble/hashes/hmac.js"
-import { sha512 } from "@noble/hashes/sha2.js"
-import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js"
-import { isValidJwtFormat, tokenStorage } from "@/shared/auth/tokenStorage"
+import { createDownloadTicketApi, createWsTicketApi } from "@/shared/api/auth"
+import { createNodeWsTicketApi } from "@/shared/api/node_manager"
+import type { NodeWsTicketRequest } from "@/types/auth"
 
 const activeClients = new Set<BrowserRealtimeClient>()
 const DEFAULT_WS_RECONNECT_DELAY_MS = 3000
-
-const NODE_CONTROL_SIGNED_ACTIONS = new Set([
-  "terminal:login",
-  "terminal:input",
-  "terminal:resize",
-  "terminal:close",
-  "node_file:list",
-  "node_file:read",
-  "node_file:write",
-  "node_file:mkdir",
-  "node_file:delete",
-  "node_file:rename",
-  "node_file:chmod",
-  "node_file:upload",
-  "process_list:kill",
-  "docker:request",
-  "remote_desktop:create",
-])
 
 export interface RealtimeClient {
   readonly readyState: number
@@ -62,7 +42,7 @@ class BrowserRealtimeClient implements RealtimeClient {
 
   constructor(
     ws: WebSocket,
-    private readonly url: string,
+    private readonly urlResolver: () => Promise<string>,
     private readonly config: WebSocketConfig = {},
     private readonly maxReconnectAttempts = 5,
     private readonly reconnectDelayMs = DEFAULT_WS_RECONNECT_DELAY_MS,
@@ -153,7 +133,7 @@ class BrowserRealtimeClient implements RealtimeClient {
     this.reconnectTimer = setTimeout(async () => {
       this.reconnectTimer = null
       try {
-        const nextUrl = await createWsUrl(this.url)
+        const nextUrl = await this.urlResolver()
         this.replaceSocket(new WebSocket(nextUrl))
       } catch (err) {
         console.error("WebSocket reconnect auth failed", err)
@@ -178,138 +158,14 @@ export const getWebSocketBaseUrl = (): string => {
   return `${protocol}//${window.location.host}`
 }
 
-export const getNodeControlWebSocketUrl = (nodeUuid: string): string => (
-  `${getWebSocketBaseUrl()}/ws/node/node_control/${encodeURIComponent(nodeUuid)}/`
+/** 节点实时监控 WebSocket URL（Go 网关桥接端点）。 */
+export const getNodeLiveWebSocketUrl = (nodeUuid: string): string => (
+  `${getWebSocketBaseUrl()}/ws/node/live/${encodeURIComponent(nodeUuid)}/`
 )
 
-/** 终端独立 WebSocket URL（per-tab 独立连接） */
+/** 终端独立 WebSocket URL（Go 网关桥接端点）。 */
 export const getTerminalWebSocketUrl = (nodeUuid: string): string => (
   `${getWebSocketBaseUrl()}/ws/node/terminal/${encodeURIComponent(nodeUuid)}/`
-)
-
-const stableStringify = (value: unknown): string => {
-  if (value === null || typeof value !== "object") return JSON.stringify(value)
-  if (Array.isArray(value)) return `[${value.map((item) => stableStringify(item)).join(",")}]`
-  const record = value as Record<string, unknown>
-  return `{${Object.keys(record)
-    .sort()
-    .map((key) => `${JSON.stringify(key)}:${stableStringify(record[key])}`)
-    .join(",")}}`
-}
-
-const randomNonce = (): string => {
-  const bytes = new Uint8Array(16)
-  crypto.getRandomValues(bytes)
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")
-}
-
-const signNodeControlPayload = (secret: string, action: string, payload: unknown) => {
-  const timestamp = String(Date.now() / 1000)
-  const nonce = randomNonce()
-  const payloadHash = bytesToHex(sha512(utf8ToBytes(stableStringify(payload))))
-  const message = `${action}:${timestamp}:${nonce}:${payloadHash}`
-  return {
-    timestamp,
-    nonce,
-    signature: bytesToHex(hmac(sha512, utf8ToBytes(secret), utf8ToBytes(message))),
-  }
-}
-
-export const attachNodeControlSigning = (ws: WebSocket): WebSocket => {
-  let signingKey = ""
-  const originalSend = ws.send.bind(ws)
-  /**
-   * 签名密钥就绪前发出的关键动作。
-   *
-   * 建连后签名会话是异步取回的（先等服务端 `security:signing_session`，
-   * 再用其中的票据换密钥）。面板首屏往往在这一步之前就发起列表请求，
-   * 直接抛错会把首屏数据整批丢掉，界面停在空态直到用户手动刷新。
-   * 因此按到达顺序暂存，密钥就绪后补发；连接关闭时清空，避免串会话。
-   */
-  const queued: string[] = []
-  let closed = false
-
-  const sendSigned = (raw: string): void => {
-    const message = JSON.parse(raw) as Record<string, unknown>
-    const action = typeof message?.action === "string" ? message.action : ""
-    const payload = message.data === undefined ? {} : message.data
-    originalSend(JSON.stringify({
-      ...message,
-      _sign: signNodeControlPayload(signingKey, action, payload),
-    }))
-  }
-
-  ws.addEventListener("message", (event) => {
-    try {
-      const message = JSON.parse(String(event.data || "{}"))
-      if (message?.action === "security:signing_session" && typeof message?.data?.token === "string") {
-        // Fetch the actual signing key from the authenticated REST endpoint.
-        // The key never travels over the WebSocket channel.
-        fetchWsSigningKeyApi(message.data.token).then((res) => {
-          const key = res?.data?.key
-          if (typeof key === "string") {
-            signingKey = key
-            flushQueue()
-          }
-        }).catch((err) => {
-          console.error("Failed to fetch WS signing key", err)
-          queued.length = 0
-        })
-      }
-    } catch {
-      // Ignore non-JSON frames; normal handlers will surface parse errors where needed.
-    }
-  })
-
-  const flushQueue = (): void => {
-    if (!signingKey || closed) return
-    const pending = queued.splice(0, queued.length)
-    for (const raw of pending) {
-      try {
-        sendSigned(raw)
-      } catch (error) {
-        console.error("Failed to flush queued node control message", error)
-      }
-    }
-  }
-
-  ws.addEventListener("close", () => {
-    closed = true
-    queued.length = 0
-  })
-
-  ws.send = ((data: Parameters<WebSocket["send"]>[0]) => {
-    if (typeof data !== "string") {
-      originalSend(data)
-      return
-    }
-    let message: Record<string, unknown>
-    try {
-      message = JSON.parse(data)
-    } catch {
-      originalSend(data)
-      return
-    }
-    const action = typeof message?.action === "string" ? message.action : ""
-    if (!NODE_CONTROL_SIGNED_ACTIONS.has(action)) {
-      originalSend(data)
-      return
-    }
-    if (!signingKey) {
-      if (closed) {
-        throw new Error(`Node control socket closed before signing key was available for ${action}`)
-      }
-      queued.push(data)
-      return
-    }
-    sendSigned(data)
-  }) as WebSocket["send"]
-
-  return ws
-}
-
-export const createSignedNodeControlWebSocket = (url: string): WebSocket => (
-  attachNodeControlSigning(new WebSocket(url))
 )
 
 const appendQuery = (url: string, key: string, value: string): string => {
@@ -363,6 +219,55 @@ export const createWsUrl = async (url: string, retryOptions: WsTicketRetryOption
   throw new Error("WebSocket ticket missing")
 }
 
+const resolveGatewayWsUrl = (nodeUuid: string, kind: NodeWsTicketRequest["kind"], rawWsUrl?: string, ticket?: string): string => {
+  const fallbackBase = kind === "terminal"
+    ? getTerminalWebSocketUrl(nodeUuid)
+    : getNodeLiveWebSocketUrl(nodeUuid)
+  const trimmed = String(rawWsUrl || "").trim()
+  let resolved: string
+  if (!trimmed) {
+    resolved = fallbackBase
+  } else if (/^wss?:\/\//i.test(trimmed)) {
+    resolved = trimmed
+  } else if (/^https?:\/\//i.test(trimmed)) {
+    resolved = trimmed.replace(/^http/i, "ws")
+  } else {
+    resolved = `${getWebSocketBaseUrl()}${trimmed.startsWith("/") ? trimmed : `/${trimmed}`}`
+  }
+  if (ticket && !/[?&](?:ws_)?ticket=/.test(resolved)) {
+    resolved = appendQuery(resolved, "ticket", ticket)
+  }
+  return resolved
+}
+
+/**
+ * 向 Panel 申请一次性节点 WebSocket 票据，并解析出可直连 Go 网关的 WS URL。
+ */
+export const createNodeWsUrl = async (
+  nodeUuid: string,
+  payload: NodeWsTicketRequest,
+  retryOptions: WsTicketRetryOptions = {},
+): Promise<string> => {
+  const maxAttempts = Math.max(1, normalizeAttemptLimit(retryOptions.maxAttempts, 1))
+  const retryDelayMs = normalizePositiveDelay(retryOptions.retryDelayMs)
+
+  let attempts = 0
+  while (attempts < maxAttempts) {
+    attempts += 1
+    try {
+      const res = await createNodeWsTicketApi(nodeUuid, payload)
+      const ticket = res?.data?.ticket
+      const wsUrl = res?.data?.ws_url
+      if (!ticket && !wsUrl) throw new Error("Node WebSocket ticket missing")
+      return resolveGatewayWsUrl(nodeUuid, payload.kind, wsUrl, ticket)
+    } catch (err) {
+      if (attempts >= maxAttempts) throw err
+      await wait(retryDelayMs)
+    }
+  }
+  throw new Error("Node WebSocket ticket missing")
+}
+
 export const createWebSocket = async (url: string, config: WebSocketConfig = {}): Promise<RealtimeClient> => {
   const maxReconnectAttempts = normalizeAttemptLimit(config.maxReconnectAttempts, 5)
   const reconnectDelayMs = normalizePositiveDelay(config.reconnectDelayMs)
@@ -371,33 +276,42 @@ export const createWebSocket = async (url: string, config: WebSocketConfig = {})
     : 1
 
   const wsUrl = await createWsUrl(url, { maxAttempts: authMaxAttempts, retryDelayMs: reconnectDelayMs })
-  return new BrowserRealtimeClient(new WebSocket(wsUrl), url, config, maxReconnectAttempts, reconnectDelayMs)
+  return new BrowserRealtimeClient(
+    new WebSocket(wsUrl),
+    () => createWsUrl(url),
+    config,
+    maxReconnectAttempts,
+    reconnectDelayMs,
+  )
+}
+
+/**
+ * 使用一次性票据连接 Go 网关的节点 WebSocket（/ws/node/live/ 或 /ws/node/terminal/），
+ * 并在每次断线重连时自动重新申请新票据。
+ */
+export const createNodeWebSocket = async (
+  nodeUuid: string,
+  payload: NodeWsTicketRequest,
+  config: WebSocketConfig = {},
+): Promise<RealtimeClient> => {
+  const maxReconnectAttempts = normalizeAttemptLimit(config.maxReconnectAttempts, 5)
+  const reconnectDelayMs = normalizePositiveDelay(config.reconnectDelayMs)
+  const authMaxAttempts = config.autoReconnect
+    ? (maxReconnectAttempts === Infinity ? Infinity : maxReconnectAttempts + 1)
+    : 1
+
+  const wsUrl = await createNodeWsUrl(nodeUuid, payload, { maxAttempts: authMaxAttempts, retryDelayMs: reconnectDelayMs })
+  return new BrowserRealtimeClient(
+    new WebSocket(wsUrl),
+    () => createNodeWsUrl(nodeUuid, payload),
+    config,
+    maxReconnectAttempts,
+    reconnectDelayMs,
+  )
 }
 
 export const withWsTicket = (url: string): Promise<string> => createWsUrl(url)
 export const withAccessToken = withWsTicket
-
-/**
- * 用 access token 而非一次性票据建立 WebSocket 连接。
- *
- * 票据（ws_ticket）只有 60 秒有效期，且服务端在每条入站消息前都会重验：
- * 持票据的连接一旦超过有效期，任何一次上行消息都会被判为无效并关闭，
- * 表现为长连接每隔一分钟左右断一次。用 access token 建连后，服务端会保存
- * 原始 token 并对每条消息做真正的 token 校验（黑名单、登录会话、权限），
- * 不再受票据短有效期影响。
- *
- * 读取不到 token 时回退到票据，保证未登录或存储异常时行为不变。
- *
- * @param url WebSocket 地址。
- * @returns 带查询参数的可直接连接的地址。
- */
-export const createAccessTokenWsUrl = async (url: string): Promise<string> => {
-  const accessToken = tokenStorage.getAccess()
-  if (accessToken && isValidJwtFormat(accessToken)) {
-    return appendQuery(url, "token", accessToken)
-  }
-  return createWsUrl(url)
-}
 
 export const withDownloadTicket = async (url: string): Promise<string> => {
   const res = await createDownloadTicketApi()

@@ -1,14 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { mockCreateAccessTokenWsUrl, mockGetNodeControlWebSocketUrl } = vi.hoisted(() => ({
-  mockCreateAccessTokenWsUrl: vi.fn(),
-  mockGetNodeControlWebSocketUrl: vi.fn(),
+const { mockCreateNodeWsUrl, mockGetNodeOverviewApi } = vi.hoisted(() => ({
+  mockCreateNodeWsUrl: vi.fn(),
+  mockGetNodeOverviewApi: vi.fn(),
 }))
 
 vi.mock('@/shared/realtime/client', () => ({
-  createSignedNodeControlWebSocket: (url: string) => new WebSocket(url),
-  createAccessTokenWsUrl: mockCreateAccessTokenWsUrl,
-  getNodeControlWebSocketUrl: mockGetNodeControlWebSocketUrl,
+  createNodeWsUrl: mockCreateNodeWsUrl,
+}))
+
+vi.mock('@/shared/api/node_manager', () => ({
+  getNodeOverviewApi: mockGetNodeOverviewApi,
 }))
 
 import { NodeControlClient } from './NodeControlClient'
@@ -68,17 +70,20 @@ describe('NodeControlClient', () => {
   beforeEach(() => {
     vi.useRealTimers()
     createdSockets.length = 0
-    mockCreateAccessTokenWsUrl.mockReset()
-    mockGetNodeControlWebSocketUrl.mockReset()
+    mockCreateNodeWsUrl.mockReset()
+    mockGetNodeOverviewApi.mockReset()
+    mockGetNodeOverviewApi.mockResolvedValue({
+      data: {
+        base_info: { node_uuid: 'node-123', node_name: 'worker-01', node_online: true },
+        usage: null,
+      },
+    })
     vi.stubGlobal('WebSocket', MockWebSocket as unknown as typeof WebSocket)
   })
 
   it('publishes an observable connection state from idle through open and manual disconnect', async () => {
-    mockGetNodeControlWebSocketUrl.mockReturnValue(
-      'ws://localhost:3001/ws/node/node_control/node-123/',
-    )
-    mockCreateAccessTokenWsUrl.mockResolvedValue(
-      'ws://localhost:3001/ws/node/node_control/node-123/?ws_ticket=ws-ticket',
+    mockCreateNodeWsUrl.mockResolvedValue(
+      'ws://localhost:3001/ws/node/live/node-123/?ticket=live-ticket-1',
     )
 
     const client = new NodeControlClient()
@@ -99,14 +104,11 @@ describe('NodeControlClient', () => {
     unsubscribe()
   })
 
-  it('reacquires a ticket and reconnects after an unexpected socket close', async () => {
+  it('reacquires a fresh live ws-ticket and reconnects after an unexpected socket close', async () => {
     vi.useFakeTimers()
-    mockGetNodeControlWebSocketUrl.mockReturnValue(
-      'ws://localhost:3001/ws/node/node_control/node-123/',
-    )
-    mockCreateAccessTokenWsUrl
-      .mockResolvedValueOnce('ws://localhost/control/node-123/?ws_ticket=first')
-      .mockResolvedValueOnce('ws://localhost/control/node-123/?ws_ticket=second')
+    mockCreateNodeWsUrl
+      .mockResolvedValueOnce('ws://localhost/ws/node/live/node-123/?ticket=first')
+      .mockResolvedValueOnce('ws://localhost/ws/node/live/node-123/?ticket=second')
 
     const client = new NodeControlClient({ reconnectDelayMs: 25 })
     const states: string[] = []
@@ -119,7 +121,9 @@ describe('NodeControlClient', () => {
     expect(states.at(-1)).toBe('reconnecting')
     await vi.advanceTimersByTimeAsync(25)
     expect(createdSockets).toHaveLength(2)
-    expect(mockCreateAccessTokenWsUrl).toHaveBeenCalledTimes(2)
+    expect(mockCreateNodeWsUrl).toHaveBeenCalledTimes(2)
+    expect(mockCreateNodeWsUrl).toHaveBeenNthCalledWith(1, 'node-123', { kind: 'live' })
+    expect(mockCreateNodeWsUrl).toHaveBeenNthCalledWith(2, 'node-123', { kind: 'live' })
 
     createdSockets[1].open()
     expect(states.at(-1)).toBe('connected')
@@ -128,10 +132,9 @@ describe('NodeControlClient', () => {
 
   it('surfaces transport errors and still schedules recovery when close is not emitted', async () => {
     vi.useFakeTimers()
-    mockGetNodeControlWebSocketUrl.mockReturnValue('ws://localhost/control/node-123/')
-    mockCreateAccessTokenWsUrl
-      .mockResolvedValueOnce('ws://localhost/control/node-123/?ws_ticket=first')
-      .mockResolvedValueOnce('ws://localhost/control/node-123/?ws_ticket=second')
+    mockCreateNodeWsUrl
+      .mockResolvedValueOnce('ws://localhost/ws/node/live/node-123/?ticket=first')
+      .mockResolvedValueOnce('ws://localhost/ws/node/live/node-123/?ticket=second')
 
     const client = new NodeControlClient({ reconnectDelayMs: 20 })
     const snapshots: Array<{ status: string; error: string | null }> = []
@@ -145,8 +148,6 @@ describe('NodeControlClient', () => {
     createdSockets[0].error()
 
     expect(snapshots).toContainEqual({ status: 'error', error: 'WebSocket transport error' })
-    // 首次故障后保留 error 状态，界面才能呈现故障原因；等到真正开始重试
-    // 才切换为 reconnecting，避免错误态在同一轮任务里被覆盖掉。
     expect(snapshots.at(-1)).toEqual({
       status: 'error',
       error: 'WebSocket transport error',
@@ -161,45 +162,47 @@ describe('NodeControlClient', () => {
     client.disconnect()
   })
 
-  it('exposes typed subscribe and send without leaking the websocket', async () => {
-    mockGetNodeControlWebSocketUrl.mockReturnValue(
-      'ws://localhost:3001/ws/node/node_control/node-123/',
-    )
-    mockCreateAccessTokenWsUrl.mockResolvedValue(
-      'ws://localhost:3001/ws/node/node_control/node-123/?ws_ticket=ws-ticket',
+  it('loads overview REST snapshot on open and dispatches live telemetry without leaking the websocket', async () => {
+    mockCreateNodeWsUrl.mockResolvedValue(
+      'ws://localhost:3001/ws/node/live/node-123/?ticket=live-ticket',
     )
 
     const client = new NodeControlClient()
     const nodeNames: string[] = []
-    const unsubscribe = client.subscribe('init', (payload) => {
+    const usages: unknown[] = []
+    const unsubscribeInit = client.subscribe('init', (payload) => {
       nodeNames.push(payload.base_info.node_name)
+    })
+    const unsubscribeUsage = client.subscribe('node:update_usage_data', (payload) => {
+      usages.push(payload)
     })
 
     await client.connect('node-123')
     const socket = createdSockets[0]
     socket.open()
+    await vi.waitFor(() => expect(nodeNames).toEqual(['worker-01']))
+
     socket.message({
-      action: 'init',
-      data: {
-        base_info: { node_uuid: 'node-123', node_name: 'worker-01', node_online: true },
-        usage: null,
-      },
+      action: 'node:update_usage_data',
+      data: { cpu_usage: 42 },
     })
 
-    expect(nodeNames).toEqual(['worker-01'])
-    expect(client.send('process_list:load', { tree_mode: true })).toBe(true)
+    expect(mockGetNodeOverviewApi).toHaveBeenCalledWith('node-123')
+    expect(usages).toEqual([{ cpu_usage: 42 }])
     expect('getSocket' in client).toBe(false)
 
-    unsubscribe()
+    unsubscribeInit()
+    unsubscribeUsage()
     client.disconnect()
-    expect(client.send('process_list:load', {})).toBe(false)
   })
 
   it('keeps one active transport and ignores the previous node after switching', async () => {
-    mockGetNodeControlWebSocketUrl.mockImplementation((nodeUuid: string) => (
-      `ws://localhost:3001/ws/node/node_control/${nodeUuid}/`
+    mockCreateNodeWsUrl.mockImplementation(async (nodeUuid: string) => (
+      `ws://localhost:3001/ws/node/live/${nodeUuid}/?ticket=ticket`
     ))
-    mockCreateAccessTokenWsUrl.mockImplementation(async (url: string) => `${url}?ws_ticket=ticket`)
+    mockGetNodeOverviewApi.mockImplementation(async (nodeUuid: string) => ({
+      data: { base_info: { node_uuid: nodeUuid, node_name: `name-${nodeUuid}`, node_online: true }, usage: null },
+    }))
 
     const client = new NodeControlClient()
     const nodeNames: string[] = []
@@ -215,78 +218,26 @@ describe('NodeControlClient', () => {
 
     expect(first.close).toHaveBeenCalledOnce()
     expect(createdSockets).toHaveLength(2)
+    await vi.waitFor(() => expect(nodeNames).toContain('name-node-b'))
+
     first.message({ action: 'init', data: { base_info: { node_name: 'stale-a' } } })
-    second.message({ action: 'init', data: { base_info: { node_name: 'current-b' } } })
-    expect(nodeNames).toEqual(['current-b'])
+    expect(nodeNames).not.toContain('stale-a')
 
     client.disconnect()
   })
 
-  it('connects through the shared node control url with access-token auth', async () => {
-    mockGetNodeControlWebSocketUrl.mockReturnValue(
-      'ws://localhost:3001/ws/node/node_control/node-123/',
-    )
-    mockCreateAccessTokenWsUrl.mockResolvedValue(
-      'ws://localhost:3001/ws/node/node_control/node-123/?token=access-token',
+  it('connects directly to the Go gateway live WS endpoint via one-time ticket', async () => {
+    mockCreateNodeWsUrl.mockResolvedValue(
+      'ws://localhost:3001/ws/node/live/node-123/?ticket=live-ticket-xyz',
     )
 
     const client = new NodeControlClient()
     await client.connect('node-123')
 
-    expect(mockGetNodeControlWebSocketUrl).toHaveBeenCalledWith('node-123')
-    // 只传 URL：长期会话必须走 access token 建连，票据的 60 秒有效期
-    // 会让连接被服务端周期性关闭。
-    expect(mockCreateAccessTokenWsUrl).toHaveBeenCalledWith(
-      'ws://localhost:3001/ws/node/node_control/node-123/',
-    )
+    expect(mockCreateNodeWsUrl).toHaveBeenCalledWith('node-123', { kind: 'live' })
     expect(createdSockets).toHaveLength(1)
     expect(createdSockets[0].url).toBe(
-      'ws://localhost:3001/ws/node/node_control/node-123/?token=access-token',
-    )
-  })
-
-  it('sends node control requests with backend action names', async () => {
-    mockGetNodeControlWebSocketUrl.mockReturnValue(
-      'ws://localhost:3001/ws/node/node_control/node-123/',
-    )
-    mockCreateAccessTokenWsUrl.mockResolvedValue(
-      'ws://localhost:3001/ws/node/node_control/node-123/?ws_ticket=ws-ticket',
-    )
-
-    const client = new NodeControlClient()
-    await client.connect('node-123')
-
-    const socket = createdSockets[0]
-    socket.open()
-    client.requestProcessList({ tree_mode: true })
-    client.queryPerformance({
-      device: 'cpu',
-      start_time: '2026-05-25 00:00:00',
-      end_time: '2026-05-25 23:59:59',
-    })
-    client.terminalClose()
-
-    expect(socket.send).toHaveBeenNthCalledWith(
-      1,
-      JSON.stringify({
-        action: 'process_list:load',
-        data: { tree_mode: true },
-      }),
-    )
-    expect(socket.send).toHaveBeenNthCalledWith(
-      2,
-      JSON.stringify({
-        action: 'performance_record:load',
-        data: {
-          device: 'cpu',
-          start_time: '2026-05-25 00:00:00',
-          end_time: '2026-05-25 23:59:59',
-        },
-      }),
-    )
-    expect(socket.send).toHaveBeenNthCalledWith(
-      3,
-      JSON.stringify({ action: 'terminal:close' }),
+      'ws://localhost:3001/ws/node/live/node-123/?ticket=live-ticket-xyz',
     )
   })
 })

@@ -5584,6 +5584,8 @@ export default deepMergeLocale({
       nodeStorageReservation: '節點儲存預留變更',
       nodeSystemUserQuery: '查詢節點系統使用者',
       nodeSystemUserManage: '管理節點受管使用者',
+      nodeTerminalSessionClosed: '終端工作階段結束',
+      nodeTerminalCommandBlocked: '終端高風險命令攔截',
       exportAudit: '匯出審計記錄',
       purgeAudit: '清理過期審計',
       archiveAudit: '歸檔審計記錄',

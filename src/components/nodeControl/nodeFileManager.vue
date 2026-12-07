@@ -11,13 +11,13 @@ import NodePanelState from '@/components/nodeControl/NodePanelState.vue'
 import CodeEditor from '@/components/editor/CodeEditor.vue'
 import { detectLanguageFromPath } from '@/shared/editor/languages'
 import type { NodeControlPort } from '@/modules/nodes/node-control/api/NodeControlClient'
-import type { NodeControlMessage } from '@/modules/nodes/node-control/protocol'
+import { executeNodeFileActionApi, type NodeFileActionName } from '@/shared/api/node_manager'
 import endpoints from '@/shared/api/endpoints'
 
 const { t } = useI18n()
 
 const props = defineProps<{
-  client: NodeControlPort
+  client?: NodeControlPort
   node_uuid: string
   online: boolean
   initialPath?: string | string[]
@@ -61,23 +61,6 @@ const displayPath = computed(() => currentPath.value || pathInput.value || "/")
 const folderCount = computed(() => entries.value.filter(e => e.type === "dir").length)
 const fileCount = computed(() => entries.value.filter(e => e.type === "file").length)
 
-function handleMessage(data: unknown, messageEnvelope: NodeControlMessage) {
-  const action = messageEnvelope.action
-  if (!action.startsWith("node_file:") || (!action.endsWith(":result") && action !== 'node_file:error')) return
-  const payload = data && typeof data === 'object' && !Array.isArray(data) ? data as Record<string, any> : {}
-  const p = pending.value[payload.request_id]
-  if (!p) return
-  delete pending.value[payload.request_id]
-  loading.value = false
-  if (payload.request_id === editorSaveRequestId.value) {
-    editorLoading.value = false
-    editorSaveRequestId.value = ""
-    if (payload.ok) editorDialog.value = false
-  }
-  if (!payload.ok) { message.showError(null, getApiMessage(payload, 'node.control.fileManager.messages.operationFailed')); return }
-  handleResult(payload.action, payload.data || {})
-}
-
 function handleResult(action: string, data: any) {
   switch (action) {
     case "list":
@@ -96,9 +79,35 @@ function send(action: string, data: any = {}): string {
     return ""
   }
   const requestId = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`
-  pending.value[requestId] = { action }
+  const operation = action.replace(/^node_file:/, '') as NodeFileActionName
+  pending.value[requestId] = { action: operation }
   loading.value = true
-  props.client.send(action, { ...data, request_id: requestId })
+  void executeNodeFileActionApi(props.node_uuid, operation, data)
+    .then((res) => {
+      delete pending.value[requestId]
+      loading.value = Object.keys(pending.value).length > 0
+      const payload = (res?.data && typeof res.data === 'object' ? res.data : {}) as Record<string, any>
+      if (requestId === editorSaveRequestId.value) {
+        editorLoading.value = false
+        editorSaveRequestId.value = ""
+        if (payload.ok !== false) editorDialog.value = false
+      }
+      if (payload.ok === false) {
+        message.showError(null, getApiMessage(payload, 'node.control.fileManager.messages.operationFailed'))
+        return
+      }
+      handleResult(operation, payload.data && typeof payload.data === 'object' ? payload.data : payload)
+    })
+    .catch((err: unknown) => {
+      delete pending.value[requestId]
+      loading.value = Object.keys(pending.value).length > 0
+      if (requestId === editorSaveRequestId.value) {
+        editorLoading.value = false
+        editorSaveRequestId.value = ""
+      }
+      const errData = (err as { response?: { data?: Record<string, unknown> } })?.response?.data
+      message.showError(null, getApiMessage(errData || { message: err instanceof Error ? err.message : '' }, 'node.control.fileManager.messages.operationFailed'))
+    })
   return requestId
 }
 
@@ -170,7 +179,7 @@ async function deleteEntry(item: any) {
 }
 
 function handleUploadSuccess(fileInfo: any) {
-  send("node_file:upload", { target_dir: currentPath.value || pathInput.value || "", file_name: fileInfo.file_name, hash: fileInfo.hash, size: fileInfo.size, download_url: fileInfo.download_url })
+  send("node_file:upload", { target_dir: currentPath.value || pathInput.value || "", file_name: fileInfo.file_name, hash: fileInfo.hash, download_url: fileInfo.download_url })
 }
 
 function getTypeColor(type: string): string { return type === "dir" ? "primary" : type === "file" ? "success" : "grey" }
@@ -184,18 +193,14 @@ function formatMtime(value: number): string {
   return format.formatTimestampToStr(value * 1000)
 }
 
-let unsubscribeFileMessages: (() => void) | null = null
-
 onMounted(() => {
-  unsubscribeFileMessages = props.client.subscribeAll(handleMessage)
   const initialPath = normalizeInitialPath()
   const lastPath = initialPath || loadLastPath()
   if (lastPath) pathInput.value = lastPath
   if (props.online) loadDir(lastPath)
 })
 onUnmounted(() => {
-  unsubscribeFileMessages?.()
-  unsubscribeFileMessages = null
+  pending.value = {}
 })
 watch(() => props.online, (val) => { if (val) loadDir(currentPath.value || loadLastPath()) })
 watch(showHidden, () => { if (props.online) loadDir(currentPath.value) })

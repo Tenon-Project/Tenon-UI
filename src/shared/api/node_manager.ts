@@ -5,6 +5,7 @@ import {apiNodesPath} from "@/shared/api/paths";
 import message from "@/scripts/utils/message";
 import { showRequestError } from "@/scripts/utils/apiError";
 import type { NodeAuthRestrictions, NodeImportData } from "@/types/node";
+import type { NodeWsTicketRequest } from "@/types/auth";
 
 type ApiPayload = Record<string, unknown>
 type Callback = (...args: string[]) => void
@@ -710,7 +711,7 @@ export interface SystemUserQueryRequest {
   statuses?: string[]
   include_usage?: boolean
   page?: number
-  page_size?: number
+  pageSize?: number
   idempotency_key: string
 }
 
@@ -775,6 +776,42 @@ export const getSystemUserOperationApi = (nodeUuid: string, operationId: string,
 export const listSystemUserOperationsApi = (nodeUuid: string) =>
   axios.get(apiNodesPath(`/${nodeUuid}/system-users/history`))
 
+/** 申请节点一次性 WebSocket 票据（kind: terminal | live）。 */
+export const createNodeWsTicketApi = (nodeUuid: string, data: NodeWsTicketRequest) =>
+  axios.post(apiNodesPath(`/${encodeURIComponent(nodeUuid)}/ws-ticket`), data)
+
+/** 获取节点控制工作台初始概览与最新遥测快照。 */
+export const getNodeOverviewApi = (nodeUuid: string) =>
+  axios.get(apiNodesPath(`/${encodeURIComponent(nodeUuid)}/overview`))
+
+export type NodeFileActionName = 'list' | 'read' | 'write' | 'mkdir' | 'delete' | 'rename' | 'chmod' | 'upload'
+
+/** 通过同步 REST API 执行节点文件管理操作。 */
+export const executeNodeFileActionApi = (
+  nodeUuid: string,
+  action: NodeFileActionName,
+  data: Record<string, unknown> = {},
+) => axios.post(apiNodesPath(`/${encodeURIComponent(nodeUuid)}/files/actions/${encodeURIComponent(action)}`), data)
+
+/** 获取节点实时进程列表。 */
+export const getNodeProcessesApi = (
+  nodeUuid: string,
+  params: Record<string, unknown> = {},
+  signal?: AbortSignal,
+) => axios.get(apiNodesPath(`/${encodeURIComponent(nodeUuid)}/processes`), { params, signal })
+
+/** 终止节点进程或进程树。 */
+export const killNodeProcessApi = (
+  nodeUuid: string,
+  data: { pid: number; tree_mode?: boolean },
+) => axios.post(apiNodesPath(`/${encodeURIComponent(nodeUuid)}/processes/kill`), data)
+
+/** 查询节点历史性能记录。 */
+export const getNodePerformanceRecordsApi = (
+  nodeUuid: string,
+  params: { device?: string; start_time?: string; end_time?: string } = {},
+) => axios.get(apiNodesPath(`/${encodeURIComponent(nodeUuid)}/performance/records`), { params })
+
 export default {
   del_node,
   reset_token,
@@ -782,6 +819,12 @@ export default {
   edit_node,
   get_node_info,
   getNodeInfoApi,
+  createNodeWsTicketApi,
+  getNodeOverviewApi,
+  executeNodeFileActionApi,
+  getNodeProcessesApi,
+  killNodeProcessApi,
+  getNodePerformanceRecordsApi,
   get_base_node_list,
   save_import_node_list,
   consume_import_node_config_ticket,

@@ -8,12 +8,13 @@ import "@xterm/xterm/css/xterm.css"
 import NodeOfflineOverlay from "@/components/nodeControl/nodeOfflineOverlay.vue"
 import TerminalLogin from "@/components/nodeControl/terminalLogin.vue"
 import message from "@/scripts/utils/message"
+import { createNodeWebSocket, type RealtimeClient } from '@/shared/realtime/client'
 import type { NodeControlPort } from '@/modules/nodes/node-control/api/NodeControlClient'
 
 const { t } = useI18n()
 
 const props = defineProps<{
-  client: NodeControlPort
+  client?: NodeControlPort
   node_uuid: string
   online: boolean
   os: string | null
@@ -32,6 +33,9 @@ let readyBound = false
 type TerminalSessionPhase = 'idle' | 'opening' | 'active' | 'closed'
 let terminalSessionPhase: TerminalSessionPhase = 'idle'
 let terminalCloseSent = false
+let terminalClient: RealtimeClient | null = null
+let connectGeneration = 0
+let lastLoginData: Record<string, unknown> = {}
 
 function init() {
   terminal = new Terminal({
@@ -69,6 +73,14 @@ function ready() {
   document.addEventListener('keydown', documentKeydownHandler)
 }
 
+function disposeTerminalTransport() {
+  connectGeneration += 1
+  if (terminalClient) {
+    terminalClient.close()
+    terminalClient = null
+  }
+}
+
 function handleTerminalMessage(action: string, data: unknown) {
   switch (action) {
     case "terminal:output": {
@@ -86,12 +98,21 @@ function handleTerminalMessage(action: string, data: unknown) {
       terminal_login.value = true
       ready()
       break
-    case "terminal:login_failed":
+    case "terminal:login_failed": {
       terminalSessionPhase = 'idle'
       terminalCloseSent = false
       terminal_login.value = false
+      disposeTerminalTransport()
       message.showError(null, t('node.control.terminal.loginFailed'))
       break
+    }
+    case "terminal:close": {
+      terminalSessionPhase = 'closed'
+      terminalCloseSent = true
+      terminal_login.value = false
+      disposeTerminalTransport()
+      break
+    }
     case "terminal:error": {
       const code = data && typeof data === 'object' && 'code' in data
         ? String((data as { code?: unknown }).code ?? '')
@@ -112,14 +133,91 @@ function input(key: string) { send({ action: 'terminal:input', data: key }) }
 
 function send_line() { input(resend.value + "\r"); resend.value = '' }
 
+function startTerminalConnection(loginPayload: Record<string, unknown>) {
+  if (!props.node_uuid || !props.online) return false
+  disposeTerminalTransport()
+  const generation = connectGeneration
+  lastLoginData = { ...loginPayload }
+  terminalSessionPhase = 'opening'
+  terminalCloseSent = false
+
+  const cols = typeof terminal?.cols === 'number' && terminal.cols > 0 ? terminal.cols : 80
+  const rows = typeof terminal?.rows === 'number' && terminal.rows > 0 ? terminal.rows : 24
+  const username = typeof loginPayload.username === 'string' ? loginPayload.username : undefined
+
+  void createNodeWebSocket(
+    props.node_uuid,
+    {
+      kind: 'terminal',
+      ...(username ? { username } : {}),
+      cols,
+      rows,
+    },
+    {
+      autoReconnect: true,
+      maxReconnectAttempts: 3,
+      onopen: (wsClient) => {
+        if (generation !== connectGeneration || terminalCloseSent) {
+          wsClient.close()
+          return
+        }
+        wsClient.sendJson({
+          action: 'terminal:login',
+          data: {
+            ...lastLoginData,
+            cols: terminal?.cols || cols,
+            rows: terminal?.rows || rows,
+          },
+        })
+      },
+      onmessage: (event) => {
+        if (generation !== connectGeneration) return
+        try {
+          const parsed = JSON.parse(String(event.data ?? '{}')) as { action?: unknown; data?: unknown }
+          if (typeof parsed?.action === 'string') {
+            handleTerminalMessage(parsed.action, parsed.data)
+          }
+        } catch {
+          // Ignore malformed JSON frames
+        }
+      },
+    },
+  ).then((wsClient) => {
+    if (generation !== connectGeneration || terminalCloseSent) {
+      wsClient.close()
+      return
+    }
+    terminalClient = wsClient
+  }).catch(() => {
+    if (generation !== connectGeneration) return
+    terminalSessionPhase = 'idle'
+    terminal_login.value = false
+    message.showError(null, t('node.control.terminal.loginFailed'))
+  })
+  return true
+}
+
 function sendRequest(action: string, data: unknown = {}) {
   if (action === 'terminal:close') return closeTerminalOnce()
-  const sent = props.client.send(action, data)
-  if (action === 'terminal:login' && sent) {
-    terminalSessionPhase = 'opening'
-    terminalCloseSent = false
+  if (action === 'terminal:login') {
+    const loginPayload = (data && typeof data === 'object' && !Array.isArray(data))
+      ? (data as Record<string, unknown>)
+      : {}
+    if (terminalClient && terminalClient.readyState === WebSocket.OPEN) {
+      terminalSessionPhase = 'opening'
+      terminalCloseSent = false
+      terminalClient.sendJson({ action: 'terminal:login', data: loginPayload })
+      return true
+    }
+    return startTerminalConnection(loginPayload)
   }
-  return sent
+  if (!terminalClient) return false
+  try {
+    terminalClient.sendJson({ action, data })
+    return true
+  } catch {
+    return false
+  }
 }
 
 function send(data: { action: string; data?: unknown }) {
@@ -127,9 +225,8 @@ function send(data: { action: string; data?: unknown }) {
 }
 
 /**
- * 终端运行在页面共享的 NodeControlPort 上；切换面板不会断开该控制连接。
- * 因此组件必须显式释放自己创建或正在创建的服务端终端，并保证每个会话
- * 最多发送一次 close。未成功发出 login 的表单不拥有服务端会话，无需关闭。
+ * 关闭当前标签页独占的网关终端 WebSocket 会话并释放资源，
+ * 保证每个会话最多发送一次 close。未成功发起 login 时不发送关闭帧。
  */
 function closeTerminalOnce(): boolean {
   if (
@@ -139,29 +236,29 @@ function closeTerminalOnce(): boolean {
   terminalCloseSent = true
   terminalSessionPhase = 'closed'
   terminal_login.value = false
-  // close_terminal 是无 payload 动作；传入空对象会让通用 consumer 误按
-  // 二参数 handler 调用，无法真正释放后端终端。
-  return props.client.send('terminal:close')
+  let sent = false
+  if (terminalClient) {
+    try {
+      terminalClient.sendJson({ action: 'terminal:close', data: {} })
+      sent = true
+    } catch {
+      sent = false
+    }
+  }
+  disposeTerminalTransport()
+  return sent
 }
-
-const controlUnsubscribers: Array<() => void> = []
 
 onMounted(() => {
   init()
   if (props.os === "Windows") {
     terminal_login.value = send({ action: 'terminal:login', data: {} })
   }
-  controlUnsubscribers.push(
-    props.client.subscribe('terminal:output', (data) => handleTerminalMessage('terminal:output', data)),
-    props.client.subscribe('terminal:ready', (data) => handleTerminalMessage('terminal:ready', data)),
-    props.client.subscribe('terminal:login_failed', (data) => handleTerminalMessage('terminal:login_failed', data)),
-    props.client.subscribe('terminal:error', (data) => handleTerminalMessage('terminal:error', data)),
-  )
 })
 
 onUnmounted(() => {
   closeTerminalOnce()
-  controlUnsubscribers.splice(0).forEach(unsubscribe => unsubscribe())
+  disposeTerminalTransport()
   window.removeEventListener('resize', resize)
   keyDisposable?.dispose()
   keyDisposable = null

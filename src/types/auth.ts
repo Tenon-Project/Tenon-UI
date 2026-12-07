@@ -57,6 +57,24 @@ export interface WsTicketResponse {
   ticket: string
 }
 
+export type NodeWsTicketKind = 'terminal' | 'live'
+
+export interface NodeWsTicketRequest {
+  kind: NodeWsTicketKind
+  host?: string
+  port?: number
+  username?: string
+  encrypted_password?: string
+  cols?: number
+  rows?: number
+}
+
+export interface NodeWsTicketResponse {
+  ticket: string
+  ws_url: string
+  expires_in: number
+}
+
 export interface DownloadTicketResponse {
   ticket: string
 }

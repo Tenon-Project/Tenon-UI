@@ -20,6 +20,7 @@ import format from '@/scripts/utils/format'
 import message from '@/scripts/utils/message'
 import dialogs from '@/scripts/utils/dialogs'
 import containerImagesApi from '@/shared/api/container_images'
+import nodeDockerApi from '@/shared/api/node_docker'
 import { getApiMessage } from '@/scripts/utils/apiMessage'
 import CodeEditor from '@/components/editor/CodeEditor.vue'
 import NodeOfflineOverlay from '@/components/nodeControl/nodeOfflineOverlay.vue'
@@ -30,7 +31,6 @@ import { usePanelRefresh } from '@/modules/nodes/node-control/composables/usePan
 import { useDockerSession } from '@/modules/nodes/node-control/composables/useDockerSession'
 import { useDockerStatsSampler } from '@/modules/nodes/node-control/composables/useDockerStatsSampler'
 import type { NodeControlPort } from '@/modules/nodes/node-control/api/NodeControlClient'
-import type { NodeControlMessage } from '@/modules/nodes/node-control/protocol'
 import {
   canStartDockerContainer,
   dockerComposeProjectOf,
@@ -139,18 +139,19 @@ interface RegistryAccountOption {
   is_default: boolean
 }
 
-interface DockerWsPayload extends DockerPayload {
+interface DockerRestPayload extends DockerPayload {
   request_id?: string
   ok?: boolean
   resource?: string
   operation?: string
+  result?: unknown
   data?: unknown
   error?: string
   message?: unknown
 }
 
 const props = defineProps<{
-  client: NodeControlPort
+  client?: NodeControlPort
   node_uuid: string
   online: boolean
 }>()
@@ -215,8 +216,51 @@ const logsLoading = ref<boolean>(false)
 const logsError = ref<string>('')
 const logsScope = ref<{ resource: 'container' | 'compose'; target: string }>({ resource: 'container', target: '' })
 
+function dispatchDockerRest(payload: Record<string, unknown>): boolean {
+  if (!props.node_uuid || !props.online) return false
+  const requestId = String(payload.request_id || '')
+  const resource = String(payload.resource || '')
+  const operation = String(payload.operation || '')
+  const { request_id: _rid, resource: _res, operation: _op, ...body } = payload
+  void nodeDockerApi.dockerAction(props.node_uuid, resource, operation, body)
+    .then((res) => {
+      const pending = dockerSession.settle(requestId)
+      if (!pending) return
+      const envelope = isRecord(res?.data) ? (res.data as DockerRestPayload) : {}
+      const outerOk = envelope.ok !== false
+      const inner = isRecord(envelope.result) ? (envelope.result as DockerRestPayload) : undefined
+      const innerOk = inner ? inner.ok !== false : true
+      if (!outerOk || !innerOk) {
+        const errPayload = !innerOk && inner ? inner : envelope
+        const failure = String(errPayload.error || '') || String(getApiMessage(errPayload, 'node.control.docker.messages.operationFailed'))
+        noteFailure(pending.resource, pending.operation, failure)
+        message.showError(null, failure)
+        return
+      }
+      const rawResult = inner !== undefined && 'data' in inner
+        ? inner.data
+        : (envelope.result !== undefined ? envelope.result : envelope.data)
+      clearFailure(pending.resource, pending.operation)
+      applyResult(pending.resource, pending.operation, rawResult, pending)
+    })
+    .catch((err: unknown) => {
+      const pending = dockerSession.settle(requestId)
+      if (!pending) return
+      const errData = (err as { response?: { data?: Record<string, unknown> } })?.response?.data
+      const failure = String(
+        getApiMessage(
+          errData || { message: err instanceof Error ? err.message : '' },
+          'node.control.docker.messages.operationFailed',
+        ),
+      )
+      noteFailure(pending.resource, pending.operation, failure)
+      message.showError(null, failure)
+    })
+  return true
+}
+
 const dockerSession = useDockerSession({
-  send: (payload) => props.client.send('docker:request', payload),
+  send: dispatchDockerRest,
   onExpired: (_requestId, request) => {
     message.showError(null, t('node.control.docker.messages.timeout', { action: operationText(request.operation) }))
   },
@@ -430,38 +474,7 @@ function syncDetailFromList(): void {
   if (!updated) detailOpen.value = false
 }
 
-function handleMessage(data: unknown, messageEnvelope: NodeControlMessage): void {
-  const action = messageEnvelope.action
-  const payload = isRecord(data) ? data as DockerWsPayload : {}
-  if (action === 'docker:error') {
-    if (payload.request_id) {
-      const pending = dockerSession.settle(payload.request_id)
-      if (pending) noteFailure(pending.resource, pending.operation, String(getApiMessage(payload, 'node.control.docker.messages.operationFailed')))
-    }
-    message.showError(null, getApiMessage(payload, 'node.control.docker.messages.operationFailed'))
-    return
-  }
-  if (!action.startsWith('docker:') || !action.endsWith(':result')) return
-  const requestId = String(payload.request_id || '')
-  const pending = dockerSession.settle(requestId)
-  if (!pending) return
-  if (!payload.ok) {
-    const failure = String(payload.error || '') || t('node.control.docker.messages.operationFailed')
-    noteFailure(pending.resource, pending.operation, failure)
-    message.showError(null, failure)
-    return
-  }
-  clearFailure(String(payload.resource || ''), String(payload.operation || ''))
-  applyResult(String(payload.resource || ''), String(payload.operation || ''), payload.data, pending)
-}
-
-/**
- * 记录一次请求失败并收起对应面板的进行中标记。
- *
- * 列表请求失败必须与「确实没有数据」区分开：两者都渲染空态时，用户看到的是
- * 「该节点还没有容器」，会误以为节点状态正常。这里把失败落到 `listFailures`，
- * 由表格渲染成可重试的错误态。
- */
+/** 记录一次请求失败并收起对应面板的进行中标记。 */
 function noteFailure(resource: string, operation: string, failure: string): void {
   if (resource === 'container') {
     if (operation === 'stats') statsBusy.value = false
@@ -483,6 +496,13 @@ function clearFailure(resource: string, operation: string): void {
   listFailures.value = next
 }
 
+function extractArrayField<T>(data: unknown, field: string): T[] {
+  if (Array.isArray(data)) return data as T[]
+  if (isRecord(data) && Array.isArray(data[field])) return data[field] as T[]
+  if (isRecord(data) && Array.isArray(data.items)) return data.items as T[]
+  return []
+}
+
 function applyResult(
   resource: string,
   operation: string,
@@ -490,7 +510,7 @@ function applyResult(
   pending: { resource: string; operation: string; refresh: boolean },
 ): void {
   if (resource === 'container' && operation === 'list') {
-    containers.value = Array.isArray(data) ? data as DockerContainer[] : []
+    containers.value = extractArrayField<DockerContainer>(data, 'containers')
     initialLoaded.value = true
     syncDetailFromList()
     // 列表一到就补一次资源采样：否则表格的 CPU/内存列要等到下一个
@@ -518,7 +538,7 @@ function applyResult(
     return
   }
   if (resource === 'image' && operation === 'list') {
-    images.value = Array.isArray(data) ? data as DockerImage[] : []
+    images.value = extractArrayField<DockerImage>(data, 'images')
     return
   }
   if (resource === 'image' && operation === 'pull') {
@@ -529,17 +549,17 @@ function applyResult(
     return
   }
   if (resource === 'network' && operation === 'list') {
-    networks.value = (Array.isArray(data) ? data as DockerNetwork[] : []).map((item) => ({
+    networks.value = extractArrayField<DockerNetwork>(data, 'networks').map((item) => ({
       ...item, container_count: objectKeys(item.containers).length,
     }))
     return
   }
   if (resource === 'volume' && operation === 'list') {
-    volumes.value = Array.isArray(data) ? data as DockerVolume[] : []
+    volumes.value = extractArrayField<DockerVolume>(data, 'volumes')
     return
   }
   if (resource === 'compose' && operation === 'list') {
-    composeProjects.value = Array.isArray(data) ? data as ComposeProject[] : []
+    composeProjects.value = extractArrayField<ComposeProject>(data, 'projects')
     return
   }
   if (resource === 'compose' && operation === 'logs') {
@@ -953,10 +973,7 @@ function loadPullRegistryAccounts(): void {
 
 // ---- 生命周期 ----
 
-let unsubscribeDockerMessages: (() => void) | null = null
-
 onMounted(() => {
-  unsubscribeDockerMessages = props.client.subscribeAll(handleMessage)
   loadRegistryImages()
   if (props.online) {
     refreshOverview()
@@ -965,8 +982,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  unsubscribeDockerMessages?.()
-  unsubscribeDockerMessages = null
+  dockerSession.clear()
 })
 
 watch(() => props.online, (value) => {

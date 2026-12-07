@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, ref } from 'vue'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 
 const xtermMocks = vi.hoisted(() => ({
   disposed: vi.fn(),
+  written: vi.fn(),
   showError: vi.fn(),
+  createNodeWebSocket: vi.fn(),
 }))
 
 vi.mock('@xterm/xterm', () => ({
@@ -16,7 +18,7 @@ vi.mock('@xterm/xterm', () => ({
     loadAddon() {}
     open(element: HTMLElement) { this.element = element }
     onKey() { return { dispose: vi.fn() } }
-    write() {}
+    write(data: string) { xtermMocks.written(data) }
     dispose() { xtermMocks.disposed() }
   },
 }))
@@ -35,28 +37,51 @@ vi.mock('@/scripts/utils/message', () => ({
   default: { showError: xtermMocks.showError },
 }))
 
+vi.mock('@/shared/realtime/client', () => ({
+  createNodeWebSocket: xtermMocks.createNodeWebSocket,
+}))
+
 import NodeTerminal from './nodeTerminal.vue'
 
-type Handler = (data?: unknown) => void
+interface FakeTerminalWs {
+  readonly sent: Array<{ action: string; data?: unknown }>
+  readonly closed: { value: boolean }
+  open: () => void
+  emitServerFrame: (action: string, data?: unknown) => void
+}
 
-const createClient = () => {
-  const handlers = new Map<string, Set<Handler>>()
-  const client = {
-    send: vi.fn((_action: string, _data?: unknown) => true),
-    subscribe: vi.fn((action: string, handler: Handler) => {
-      const actionHandlers = handlers.get(action) || new Set<Handler>()
-      actionHandlers.add(handler)
-      handlers.set(action, actionHandlers)
-      return () => actionHandlers.delete(handler)
-    }),
-    subscribeAll: vi.fn(() => vi.fn()),
-  }
-  return {
-    client,
-    emit(action: string, data?: unknown) {
-      handlers.get(action)?.forEach(handler => handler(data))
-    },
-  }
+function createFakeWsHarness() {
+  const created: FakeTerminalWs[] = []
+  xtermMocks.createNodeWebSocket.mockImplementation(async (
+    _nodeUuid: string,
+    _payload: unknown,
+    config: {
+      onopen?: (client: unknown) => void
+      onmessage?: (ev: MessageEvent) => void
+    } = {},
+  ) => {
+    const sent: Array<{ action: string; data?: unknown }> = []
+    const closed = { value: false }
+    const wsClient = {
+      readyState: 1,
+      send: vi.fn((raw: string) => { sent.push(JSON.parse(raw)) }),
+      sendJson: vi.fn((payload: { action: string; data?: unknown }) => { sent.push(payload) }),
+      onMessage: vi.fn(),
+      offMessage: vi.fn(),
+      close: vi.fn(() => { closed.value = true }),
+    }
+    const harness: FakeTerminalWs = {
+      sent,
+      closed,
+      open: () => config.onopen?.(wsClient),
+      emitServerFrame: (action: string, data?: unknown) => {
+        config.onmessage?.(new MessageEvent('message', { data: JSON.stringify({ action, data }) }))
+      },
+    }
+    created.push(harness)
+    return wsClient
+  })
+  return { created }
 }
 
 const globalOptions = {
@@ -83,43 +108,49 @@ const globalOptions = {
 describe('nodeTerminal session lifecycle', () => {
   beforeEach(() => {
     xtermMocks.disposed.mockReset()
+    xtermMocks.written.mockReset()
     xtermMocks.showError.mockReset()
+    xtermMocks.createNodeWebSocket.mockReset()
   })
 
-  it('does not close a server terminal when no login was requested', () => {
-    const { client } = createClient()
+  it('does not open a ws or close a server terminal when no login was requested', () => {
+    const { created } = createFakeWsHarness()
     const wrapper = mount(NodeTerminal, {
-      props: { client, node_uuid: 'node-1', online: true, os: 'Linux' },
+      props: { node_uuid: 'node-1', online: true, os: 'Linux' },
       global: globalOptions,
     })
 
     wrapper.unmount()
 
-    expect(client.send).not.toHaveBeenCalledWith('terminal:close')
+    expect(created).toHaveLength(0)
     expect(xtermMocks.disposed).toHaveBeenCalledOnce()
   })
 
-  it('keeps a rejected automatic login idle and does not invent a close', () => {
-    const { client } = createClient()
-    client.send.mockReturnValue(false)
+  it('keeps a failed automatic Windows ticket login idle and does not invent a close', async () => {
+    xtermMocks.createNodeWebSocket.mockRejectedValueOnce(new Error('ticket failed'))
     const wrapper = mount(NodeTerminal, {
-      props: { client, node_uuid: 'node-1', online: true, os: 'Windows' },
+      props: { node_uuid: 'node-1', online: true, os: 'Windows' },
       global: globalOptions,
     })
 
+    await flushPromises()
     wrapper.unmount()
 
-    expect(client.send.mock.calls.map(([action]) => action)).toEqual(['terminal:login'])
+    expect(xtermMocks.createNodeWebSocket).toHaveBeenCalledWith(
+      'node-1',
+      { kind: 'terminal', cols: 80, rows: 24 },
+      expect.any(Object),
+    )
+    expect(xtermMocks.showError).toHaveBeenCalled()
   })
 
-  it('closes each ready session once when switching terminal to another panel and back', async () => {
-    const { client, emit } = createClient()
+  it('opens a dedicated terminal ws with one-time ticket on login and closes cleanly on panel switch', async () => {
+    const { created } = createFakeWsHarness()
     const showTerminal = ref(true)
     const Harness = defineComponent({
       setup() {
         return () => showTerminal.value
           ? h(NodeTerminal, {
-              client,
               node_uuid: 'node-1',
               online: true,
               os: 'Linux',
@@ -129,64 +160,68 @@ describe('nodeTerminal session lifecycle', () => {
     })
     const wrapper = mount(Harness, { global: globalOptions })
 
-    emit('terminal:ready')
-    showTerminal.value = false
-    await nextTick()
-    expect(client.send.mock.calls.filter(([action]) => action === 'terminal:close')).toHaveLength(1)
+    await wrapper.get('[data-testid="login"]').trigger('click')
+    await flushPromises()
+    expect(xtermMocks.createNodeWebSocket).toHaveBeenCalledWith(
+      'node-1',
+      { kind: 'terminal', username: 'root', cols: 80, rows: 24 },
+      expect.any(Object),
+    )
+    created[0].open()
+    expect(created[0].sent.map(item => item.action)).toEqual(['terminal:login'])
 
-    showTerminal.value = true
-    await nextTick()
-    emit('terminal:ready')
+    created[0].emitServerFrame('terminal:ready', { session_id: 'sess-1' })
+    created[0].emitServerFrame('terminal:output', 'hello')
+    expect(xtermMocks.written).toHaveBeenCalledWith('hello')
+
     showTerminal.value = false
     await nextTick()
-    expect(client.send.mock.calls.filter(([action]) => action === 'terminal:close')).toHaveLength(2)
+    expect(created[0].sent.filter(item => item.action === 'terminal:close')).toHaveLength(1)
+    expect(created[0].closed.value).toBe(true)
 
     wrapper.unmount()
-    expect(client.send.mock.calls.filter(([action]) => action === 'terminal:close')).toHaveLength(2)
   })
 
-  it('closes an opening session on a rapid switch but never closes it twice', async () => {
-    const { client, emit } = createClient()
+  it('closes an opening session once on rapid cancel and handles login_failed cleanly', async () => {
+    const { created } = createFakeWsHarness()
     const wrapper = mount(NodeTerminal, {
-      props: { client, node_uuid: 'node-1', online: true, os: 'Linux' },
+      props: { node_uuid: 'node-1', online: true, os: 'Linux' },
       global: globalOptions,
     })
 
     await wrapper.get('[data-testid="login"]').trigger('click')
+    await flushPromises()
+    created[0].open()
     await wrapper.get('[data-testid="close"]').trigger('click')
     wrapper.unmount()
 
-    expect(client.send.mock.calls.find(([action]) => action === 'terminal:close')).toEqual([
-      'terminal:close',
-    ])
-    expect(client.send.mock.calls.map(([action]) => action)).toEqual([
-      'terminal:login',
-      'terminal:close',
-    ])
+    expect(created[0].sent.map(item => item.action)).toEqual(['terminal:login', 'terminal:close'])
 
     const second = mount(NodeTerminal, {
-      props: { client, node_uuid: 'node-1', online: true, os: 'Linux' },
+      props: { node_uuid: 'node-1', online: true, os: 'Linux' },
       global: globalOptions,
     })
     await second.get('[data-testid="login"]').trigger('click')
-    emit('terminal:login_failed')
+    await flushPromises()
+    created[1].open()
+    created[1].emitServerFrame('terminal:login_failed', { reason: 'bad user' })
     second.unmount()
 
-    expect(client.send.mock.calls.map(([action]) => action)).toEqual([
-      'terminal:login',
-      'terminal:close',
-      'terminal:login',
-    ])
+    expect(created[1].sent.map(item => item.action)).toEqual(['terminal:login'])
+    expect(created[1].closed.value).toBe(true)
+    expect(xtermMocks.showError).toHaveBeenCalled()
   })
 
-  it('surfaces a rejected input or resize operation from the backend', () => {
-    const { client, emit } = createClient()
+  it('surfaces a rejected input or resize operation from the gateway', async () => {
+    const { created } = createFakeWsHarness()
     const wrapper = mount(NodeTerminal, {
-      props: { client, node_uuid: 'node-1', online: true, os: 'Linux' },
+      props: { node_uuid: 'node-1', online: true, os: 'Linux' },
       global: globalOptions,
     })
 
-    emit('terminal:error', {
+    await wrapper.get('[data-testid="login"]').trigger('click')
+    await flushPromises()
+    created[0].emitServerFrame('terminal:error', {
       code: 'NODE_BACKPRESSURE_LIMIT_EXCEEDED',
       operation: 'input_command',
     })

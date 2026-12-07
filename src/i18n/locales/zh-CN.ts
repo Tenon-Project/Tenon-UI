@@ -5589,6 +5589,8 @@ export default deepMergeLocale({
       nodeStorageReservation: '节点存储预留变更',
       nodeSystemUserQuery: '查询节点系统用户',
       nodeSystemUserManage: '管理节点受管用户',
+      nodeTerminalSessionClosed: '终端会话结束',
+      nodeTerminalCommandBlocked: '终端高危命令拦截',
       exportAudit: '导出审计记录',
       purgeAudit: '清理过期审计',
       archiveAudit: '归档审计记录',

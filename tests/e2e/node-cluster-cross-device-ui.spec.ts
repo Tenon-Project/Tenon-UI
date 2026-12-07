@@ -196,55 +196,51 @@ async function mockNodeAndClusterApi(page: Page): Promise<void> {
 }
 
 async function mockNodeControl(page: Page): Promise<void> {
-  await page.route('**/api/auth/ws-ticket**', route => route.fulfill(apiData({
-    ticket: 'cross-device-node-ticket',
-    expires: 30,
-  })))
-  await page.route('**/api/nodes/signing-key**', route => route.fulfill(apiData({
-    key: 'cross-device-signing-key',
-  })))
-  await page.routeWebSocket(`**/ws/node/node_control/${NODE_UUID}/**`, ws => {
-    ws.send(JSON.stringify({
-      action: 'security:signing_session',
-      data: { token: 'cross-device-signing-session' },
-    }))
-    ws.send(JSON.stringify({
-      action: 'init',
-      data: {
-        base_info: {
-          node_description: '跨设备浏览器验证节点',
-          node_hostname: 'node-01.example.test',
-          node_memory_total: 16 * 1024 * 1024 * 1024,
-          node_name: '生产节点一号',
-          node_swap_total: 0,
-          node_system_boot_time: '2026-08-13T00:00:00Z',
-          node_system_build_version: 'test',
-          node_system_type: 'Linux',
-          node_system_version: 'test',
-          node_group: GROUP_NAME,
-          node_group_id: GROUP_ID,
-          node_tags: ['production'],
-          node_uuid: NODE_UUID,
-          node_online: true,
-          node_system_info: {
-            hostname: 'node-01.example.test',
-            cpu_architecture: 'x86_64',
-            system_type: 'Linux',
-            core_count: 4,
-            memory_total: 16 * 1024 * 1024 * 1024,
-          },
-        },
-        usage: {
-          cpu_usage: 2,
-          cpu_core: [],
-          memory: 8,
-          disk_space: [],
-          disk_io: [],
-          network_io: [],
-          accelerators: [],
-          timestamp: '2026-08-13T00:00:00Z',
-        },
+  const overviewData = {
+    base_info: {
+      node_description: '跨设备浏览器验证节点',
+      node_hostname: 'node-01.example.test',
+      node_memory_total: 16 * 1024 * 1024 * 1024,
+      node_name: '生产节点一号',
+      node_swap_total: 0,
+      node_system_boot_time: '2026-08-13T00:00:00Z',
+      node_system_build_version: 'test',
+      node_system_type: 'Linux',
+      node_system_version: 'test',
+      node_group: GROUP_NAME,
+      node_group_id: GROUP_ID,
+      node_tags: ['production'],
+      node_uuid: NODE_UUID,
+      node_online: true,
+      node_system_info: {
+        hostname: 'node-01.example.test',
+        cpu_architecture: 'x86_64',
+        system_type: 'Linux',
+        core_count: 4,
+        memory_total: 16 * 1024 * 1024 * 1024,
       },
+    },
+    usage: {
+      cpu_usage: 2,
+      cpu_core: [],
+      memory: 8,
+      disk_space: [],
+      disk_io: [],
+      network_io: [],
+      accelerators: [],
+      timestamp: '2026-08-13T00:00:00Z',
+    },
+  }
+  await page.route(`**/api/nodes/${NODE_UUID}/ws-ticket**`, route => route.fulfill(apiData({
+    ticket: 'cross-device-node-ticket',
+    ws_url: `/ws/node/live/${NODE_UUID}/?ticket=cross-device-node-ticket`,
+    expires_in: 30,
+  })))
+  await page.route(`**/api/nodes/${NODE_UUID}/overview**`, route => route.fulfill(apiData(overviewData)))
+  await page.routeWebSocket(`**/ws/node/live/${NODE_UUID}/**`, ws => {
+    ws.send(JSON.stringify({
+      action: 'node:update_usage_data',
+      data: overviewData.usage,
     }))
   })
 }

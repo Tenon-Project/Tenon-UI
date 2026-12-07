@@ -178,7 +178,7 @@ const loadUsers = async () => {
       source: sourceFilter.value,
       include_usage: includeUsage.value,
       page: page.value,
-      page_size: pageSize.value,
+      pageSize: pageSize.value,
       idempotency_key: idempotencyKey(),
     }, signal)
     if (signal.aborted) return
