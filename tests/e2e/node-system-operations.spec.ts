@@ -6,12 +6,12 @@ const NODE_UUID = 'node-e2e-1'
 const NODE_NAME = 'E2E Node'
 
 async function seedAuthenticatedUser(page: Page, permissions = [
-  'viewAllNode', 'rebootNode', 'shutdownNode',
-  'viewNodeSystemMaintenance', 'executeNodeSystemMaintenance', 'manageNodeSystemMaintenance',
-  'viewNodeDiagnostics', 'executeNodeDiagnostics', 'downloadNodeDiagnostics',
-  'viewNodeLogs', 'exportNodeLogs', 'viewNodeInventory', 'collectNodeInventory',
-  'viewNodePatchAssessment', 'manageNodePatchBaseline', 'viewNodeVulnerabilities',
-  'manageNodeVulnerabilitySources', 'executeClusterMaintenance',
+  'node.view', 'node.view_all', 'node.power.reboot', 'node.power.shutdown',
+  'node.maintenance.read', 'node.maintenance.execute', 'node.maintenance.manage',
+  'node.diagnostics.read', 'node.diagnostics.execute', 'node.diagnostics.download',
+  'node.logs.read', 'node.logs.export', 'node.inventory.read', 'node.inventory.collect',
+  'node.patch.read', 'node.patch.manage', 'node.vulnerability.read', 'node.vulnerability.source.manage',
+  'cluster.maintenance.execute',
 ]): Promise<void> {
   await loginThroughUi(page, {
     user: {
@@ -23,6 +23,15 @@ async function seedAuthenticatedUser(page: Page, permissions = [
     isNewUser: false,
     permissions,
     },
+  })
+  await page.route(`**/api/nodes/${NODE_UUID}`, route => {
+    const pathname = new URL(route.request().url()).pathname
+    if (pathname !== `/api/nodes/${NODE_UUID}`) return route.fallback()
+    return route.fulfill(apiData({
+      node_uuid: NODE_UUID,
+      node_name: NODE_NAME,
+      effectivePermissions: permissions,
+    }))
   })
   await page.route('**/api/auth/ws-ticket**', route => route.fulfill(apiData({ ticket: 'node-control-ticket', expires: 30 })))
 }
@@ -70,6 +79,10 @@ async function mockNodeControlWebSocket(page: Page): Promise<void> {
   })))
   await page.route(`**/api/nodes/${NODE_UUID}/overview**`, route => route.fulfill(apiData(overviewData)))
   await page.routeWebSocket(`**/ws/node/live/${NODE_UUID}/**`, ws => {
+    ws.send(JSON.stringify({
+      action: 'init',
+      data: overviewData,
+    }))
     ws.send(JSON.stringify({
       action: 'node:update_usage_data',
       data: overviewData.usage,
@@ -180,7 +193,7 @@ test('节点维护页展示诊断与资产面板，并以冻结 DTO 请求进入
   await page.goto(`/node_manager/node#${NODE_UUID}`)
   await page.getByRole('button', { name: '系统与软件更新', exact: true }).click()
   await expect(page.getByText('节点维护模式', { exact: true })).toBeVisible()
-  for (const title of ['维护保护规则', '网络诊断', '节点诊断包', '系统日志', '硬件与系统清单', '软件包清单', '补丁态势', 'OS 软件供应链', '漏洞态势']) {
+  for (const title of ['维护保护规则', '网络诊断', '节点诊断包', '系统日志', '硬件与系统信息', '软件包清单', '补丁态势', 'OS 软件供应链', '漏洞扫描']) {
     await expect(page.getByText(title, { exact: true }).first()).toBeVisible()
   }
 
@@ -335,7 +348,7 @@ test('节点资产面板通过共享 API 查看硬件与软件包历史快照', 
 
   await page.goto(`/node_manager/node#${NODE_UUID}`)
   await page.getByRole('button', { name: '系统与软件更新', exact: true }).click()
-  await expect(page.getByText('硬件与系统清单', { exact: true })).toBeVisible()
+  await expect(page.getByText('硬件与系统信息', { exact: true })).toBeVisible()
   await expect(page.getByText('历史快照：2；维护关联差异：1', { exact: true })).toHaveCount(2)
   await page.getByTestId('inventory-collect').click()
   await page.getByTestId('package-inventory-collect').click()
@@ -357,18 +370,18 @@ test('节点资产面板通过共享 API 查看硬件与软件包历史快照', 
 })
 
 test('仅有节点查看权限的用户不会加载受限运维与诊断面板', async ({ page }) => {
-  await seedAuthenticatedUser(page, ['viewAllNode'])
+  await seedAuthenticatedUser(page, ['node.view'])
   await mockNodeControlWebSocket(page)
 
   await page.goto(`/node_manager/node#${NODE_UUID}`)
   await expect(page.getByRole('heading', { name: NODE_NAME })).toBeVisible()
-  await page.getByRole('button', { name: '系统与软件更新', exact: true }).click()
+  await expect(page.getByRole('button', { name: '系统与软件更新', exact: true })).toHaveCount(0)
 
   await expect(page.getByText('节点维护模式', { exact: true })).toHaveCount(0)
   await expect(page.getByText('网络诊断', { exact: true })).toHaveCount(0)
   await expect(page.getByText('节点诊断包', { exact: true })).toHaveCount(0)
-  await expect(page.getByText('硬件与系统清单', { exact: true })).toHaveCount(0)
-  await expect(page.getByText('漏洞态势', { exact: true })).toHaveCount(0)
+  await expect(page.getByText('硬件与系统信息', { exact: true })).toHaveCount(0)
+  await expect(page.getByText('漏洞扫描', { exact: true })).toHaveCount(0)
 })
 
 test('节点运维页在移动端可用，并能通过真实主题开关进入暗色模式', async ({ page }) => {

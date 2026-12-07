@@ -6,12 +6,19 @@ const NODE_UUID = 'node-workspace-e2e'
 const GROUP_ID = 7
 
 const workspacePermissions = [
-  'viewAllNode',
+  'node.view',
+  'node.view_all',
+  'node.telemetry.read',
+  'node.process.read',
+  'node.terminal.connect',
+  'node.file.list',
+  'node.file.read',
+  'node.file.write',
   'cluster.group.read',
-  'command.read',
-  'command.execute',
-  'clusterFileSend',
-  'viewClusterMaintenance',
+  'cluster.command.read',
+  'cluster.command.execute',
+  'cluster.file_send.execute',
+  'cluster.maintenance.read',
 ]
 
 async function loginAsWorkspaceOperator(page: Page): Promise<void> {
@@ -73,6 +80,15 @@ async function mockNodeControl(page: Page): Promise<void> {
       timestamp: '2026-07-19T00:00:00Z',
     },
   }
+  await page.route(`**/api/nodes/${NODE_UUID}`, route => {
+    const pathname = new URL(route.request().url()).pathname
+    if (pathname !== `/api/nodes/${NODE_UUID}`) return route.fallback()
+    return route.fulfill(apiData({
+      node_uuid: NODE_UUID,
+      node_name: '工作区节点',
+      effectivePermissions: workspacePermissions,
+    }))
+  })
   await page.route(`**/api/nodes/${NODE_UUID}/ws-ticket**`, route => route.fulfill(apiData({
     ticket: 'node-workspace-ticket',
     ws_url: `/ws/node/live/${NODE_UUID}/?ticket=node-workspace-ticket`,
@@ -80,6 +96,10 @@ async function mockNodeControl(page: Page): Promise<void> {
   })))
   await page.route(`**/api/nodes/${NODE_UUID}/overview**`, route => route.fulfill(apiData(overviewData)))
   await page.routeWebSocket(`**/ws/node/live/${NODE_UUID}/**`, ws => {
+    ws.send(JSON.stringify({
+      action: 'init',
+      data: overviewData,
+    }))
     ws.send(JSON.stringify({
       action: 'node:update_usage_data',
       data: overviewData.usage,

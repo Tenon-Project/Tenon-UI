@@ -11,8 +11,8 @@ const breakpoints = [
 ]
 
 const permissions = [
-  'viewAllNode', 'editNode', 'cluster.group.read', 'editNodeGroup',
-  'clusterFileSend', 'playbook.read', 'playbook.run', 'playbook.edit',
+  'node.view', 'node.view_all', 'node.edit', 'cluster.group.read', 'cluster.group.edit',
+  'cluster.file_send.execute', 'playbook.read', 'playbook.run', 'playbook.edit',
 ]
 
 async function loginAsOperator(page: Page): Promise<void> {
@@ -165,8 +165,8 @@ test('节点列表、集群总览、文件分发和 Playbook 运行弹窗在三�
     await assertNoViewportOverflow(page, `file distribution / ${viewport.name}`)
 
     await page.goto(`/node_manager/cluster/workspace/playbooks?group_id=${GROUP_ID}`)
-    await expect(page.getByRole('heading', { name: '剧本管理' })).toBeVisible()
-    await page.getByText('剧本列表', { exact: true }).click()
+    await expect(page.getByRole('heading', { name: '运维流程' })).toBeVisible()
+    await page.getByText('流程列表', { exact: true }).click()
     await page.getByRole('button', { name: '运行', exact: true }).click()
     await expect(page.getByText('运行参数', { exact: true })).toBeVisible()
     await expect(page.getByLabel('release')).toBeVisible()

@@ -13,24 +13,51 @@ const viewports = [
 ] as const
 
 const operatorPermissions = [
-  'viewAllNode',
-  'editNode',
+  'node.view',
+  'node.view_all',
+  'node.edit',
   'cluster.group.read',
-  'editNodeGroup',
-  'command.read',
-  'command.execute',
-  'clusterTask',
-  'clusterFileSend',
+  'cluster.group.edit',
+  'cluster.command.read',
+  'cluster.command.execute',
+  'cluster.task.manage',
+  'cluster.file_send.execute',
   'playbook.read',
   'playbook.run',
   'playbook.edit',
   'cluster.action.execute',
-  'viewClusterMaintenance',
-  'executeClusterMaintenance',
+  'cluster.maintenance.read',
+  'cluster.maintenance.execute',
   'drift.read',
-  'federation.read',
-  'federation.write',
-  'federation.execute',
+  'cluster.federation.read',
+  'cluster.federation.write',
+  'cluster.federation.execute',
+  'node.telemetry.read',
+  'node.alarm.read',
+  'node.alarm.manage',
+  'node.process.read',
+  'node.process.kill',
+  'node.terminal.connect',
+  'node.file.list',
+  'node.file.read',
+  'node.file.write',
+  'node.remote_desktop',
+  'node.docker.read',
+  'node.docker.write',
+  'node.maintenance.read',
+  'node.maintenance.execute',
+  'node.maintenance.manage',
+  'node.service.read',
+  'node.firewall.read',
+  'node.logs.read',
+  'node.diagnostics.read',
+  'node.inventory.read',
+  'node.patch.read',
+  'node.vulnerability.read',
+  'node.access.manage',
+  'node.system_user.view',
+  'node.system_user.manage',
+  'node.storage.read',
 ]
 
 const workspaceOverview = {
@@ -231,6 +258,15 @@ async function mockNodeControl(page: Page): Promise<void> {
       timestamp: '2026-08-13T00:00:00Z',
     },
   }
+  await page.route(`**/api/nodes/${NODE_UUID}`, route => {
+    const pathname = new URL(route.request().url()).pathname
+    if (pathname !== `/api/nodes/${NODE_UUID}`) return route.fallback()
+    return route.fulfill(apiData({
+      node_uuid: NODE_UUID,
+      node_name: '生产节点一号',
+      effectivePermissions: operatorPermissions,
+    }))
+  })
   await page.route(`**/api/nodes/${NODE_UUID}/ws-ticket**`, route => route.fulfill(apiData({
     ticket: 'cross-device-node-ticket',
     ws_url: `/ws/node/live/${NODE_UUID}/?ticket=cross-device-node-ticket`,
@@ -238,6 +274,10 @@ async function mockNodeControl(page: Page): Promise<void> {
   })))
   await page.route(`**/api/nodes/${NODE_UUID}/overview**`, route => route.fulfill(apiData(overviewData)))
   await page.routeWebSocket(`**/ws/node/live/${NODE_UUID}/**`, ws => {
+    ws.send(JSON.stringify({
+      action: 'init',
+      data: overviewData,
+    }))
     ws.send(JSON.stringify({
       action: 'node:update_usage_data',
       data: overviewData.usage,
@@ -311,8 +351,8 @@ async function assertAllNodePanelsReachable(page: Page, navigation: 'desktop' | 
 
 async function assertAllWorkspaceRoutesReachable(page: Page, navigation: 'rail' | 'select'): Promise<void> {
   const sections = [
-    ['groups', /集群与成员/], ['execution', /命令执行/], ['actions', /集群动作/], ['playbooks', /Playbook/],
-    ['files', /文件分发/], ['tasks', /计划任务/], ['maintenance', /滚动维护/], ['drift', /配置漂移/], ['federations', /联邦编排/],
+    ['groups', /集群与成员/], ['execution', /命令执行/], ['actions', /集群动作/], ['playbooks', /运维流程/],
+    ['files', /文件分发/], ['tasks', /计划任务/], ['maintenance', /滚动维护/], ['drift', /配置核查/], ['federations', /多集群协同/],
   ] as const
   for (const [routeName, label] of sections) {
     await navigateWorkspace(page, routeName, label, navigation)
@@ -397,10 +437,10 @@ test.describe('节点与集群跨设备 UI 回归', () => {
       await page.getByLabel('目标目录').fill('/srv/release')
       await assertNoHorizontalOrTextOverflow(page, `文件分发 / ${viewport.name}`)
 
-      await navigateWorkspace(page, 'playbooks', /Playbook/, viewport.workspaceNavigation)
+      await navigateWorkspace(page, 'playbooks', /运维流程/, viewport.workspaceNavigation)
       await expect(page).toHaveURL(new RegExp(`/node_manager/cluster/workspace/playbooks\\?group_id=${GROUP_ID}$`))
-      await expect(page.getByRole('heading', { name: '剧本管理' })).toBeVisible()
-      await page.getByText('剧本列表', { exact: true }).click()
+      await expect(page.getByRole('heading', { name: '运维流程' })).toBeVisible()
+      await page.getByText('流程列表', { exact: true }).click()
       await page.getByRole('button', { name: '运行', exact: true }).click()
       const runDialog = page.getByRole('dialog')
       await expect(runDialog.getByText('运行参数', { exact: true })).toBeVisible()
