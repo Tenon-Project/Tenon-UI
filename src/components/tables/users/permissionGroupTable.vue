@@ -34,12 +34,12 @@ export default defineComponent({
       /**
        * 加载角色列表
        */
-      permission.load_role_list(
+      permission.listGroups(
         search,
         page,
         pageSize
       ).then(res => {
-        const data = res?.data ?? {}
+        const data = res ?? {}
         this.maxPage = Number(data.maxPage ?? 0)
         this.currentPage = Number(data.currentPage ?? page)
         this.list = Array.isArray(data.list) ? data.list : []
@@ -114,6 +114,7 @@ export default defineComponent({
     prev-icon="mdi:mdi-menu-left"
     next-icon="mdi:mdi-menu-right"
     rounded="circle"
+    @update:model-value="page => loadRoles(search, Number(page))"
   ></v-pagination>
 </template>
 
