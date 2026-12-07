@@ -70,7 +70,7 @@ async function mockApis(page: Page): Promise<void> {
       email: 'plugin-config-e2e@example.test',
       enable2FA: false,
       isNewUser: false,
-      permissions: ['managePlugins'],
+      permissions: ['plugin.manage'],
     },
   })))
   await page.route('**/api/settings/server-config**', route => route.fulfill(apiJson({

@@ -2,16 +2,18 @@ import { expect, test, type Page } from '@playwright/test'
 import { apiData, loginThroughUi } from './support/auth'
 
 const ADMIN_PERMISSIONS = [
-  'viewAllNode',
+  'node.view',
+  'node.view_all',
+  'node.telemetry.read',
+  'node.process.read',
   'cluster.group.read',
-  'command.read',
-  'clusterTask',
-  'clusterFileSend',
-  'viewClusterMaintenance',
+  'cluster.command.read',
+  'cluster.task.*',
+  'cluster.file_send.*',
+  'cluster.maintenance.read',
   'drift.read',
   'playbook.read',
-  'viewAudit',
-  'viewWebStatus',
+  'audit.read',
 ]
 
 const DATA_SOURCES = [
@@ -497,7 +499,7 @@ test('受限权限普通用户访问仪表盘时仅展示授权模块且布局�
       userName: 'viewer',
       realName: '只读普通用户',
       email: 'viewer@example.test',
-      permissions: ['viewAllNode'],
+      permissions: ['node.view', 'node.view_all', 'node.telemetry.read', 'node.process.read'],
     },
     redirectTo: '/',
   })

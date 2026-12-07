@@ -14,7 +14,7 @@ import { apiData, loginThroughUi } from './support/auth'
 
 test.use({ locale: 'zh-CN', timezoneId: 'Asia/Shanghai', viewport: { width: 1440, height: 1000 } })
 
-const ADMIN_PERMISSIONS = ['viewDashboard', 'viewAllNode', 'dashboard.read']
+const ADMIN_PERMISSIONS = ['node.view', 'node.view_all', 'node.telemetry.read', 'node.process.read']
 
 /** 只保留带环形图与仪表盘的两个模块，聚焦中心文字排版。 */
 const MODULES_DEFINITION = [

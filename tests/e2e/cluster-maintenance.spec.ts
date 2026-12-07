@@ -11,7 +11,10 @@ async function seedClusterOperator(page: Page): Promise<void> {
       email: 'cluster@example.test',
       enable2FA: true,
       isNewUser: false,
-      permissions: ['viewAllNode', 'cluster.group.read', 'viewClusterMaintenance', 'executeClusterMaintenance'],
+      permissions: [
+        'node.view', 'node.view_all', 'node.telemetry.read', 'node.process.read',
+        'cluster.group.read', 'cluster.maintenance.read', 'cluster.maintenance.execute',
+      ],
     },
   })
   await page.route('**/api/auth/ws-ticket**', route => route.fulfill(apiData({ ticket: 'cluster-maintenance-ticket', expires: 30 })))

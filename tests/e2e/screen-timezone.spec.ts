@@ -1,16 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
+import { TEST_PUBLIC_KEY_BUNDLE } from './support/auth'
 
 test.use({ locale: 'zh-CN', timezoneId: 'America/New_York' })
-
-const TEST_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
-MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxl+yytOoOHP1E3OFi5+j
-jqX/fBuqTYOaxDnHbv8GW+Yw8GnUX2Dk1s6kDqj4uoDr2CJ7cdtca1rEgTanOeFl
-p4l0wo2WqD97Wnd4pwubOTwof5hqGi+hq9+GvNj/P79rMlXarlXHnx5j+DTCIo3i
-yZcT0IGpDodfAeM0ff+FKJqGIQwSaFQ8Z5z3zcsgTHUPmMagLVKyojazXAbLlwCz
-B8VE6Hu5/kpuGsGDt4I6PVMzSu5jiXWegGAIBAZ8zYU5441JMVtUNZGrwNE845eg
-e69wXHg7ngZ68ut0llNi+9SW6RS0dLYr333c0xZj6wuQpjA2lawiC7AIjMHt4909
-jQIDAQAB
------END PUBLIC KEY-----`
 
 const user = {
   id: 17,
@@ -19,7 +10,7 @@ const user = {
   email: 'timezone-admin@example.test',
   enable2FA: false,
   isNewUser: false,
-  permissions: ['viewDataScreen'],
+  permissions: ['screen.read'],
 }
 
 const apiData = (data: unknown) => ({
@@ -53,7 +44,7 @@ async function mockScreenPageApis(page: Page): Promise<void> {
     forceTwoFactorBind: false,
     email_configured: true,
   })))
-  await page.route('**/api/auth/public-key**', route => route.fulfill(apiData({ public_key: TEST_PUBLIC_KEY })))
+  await page.route('**/api/auth/public-key**', route => route.fulfill(apiData(TEST_PUBLIC_KEY_BUNDLE)))
   await page.route('**/api/auth/login**', route => route.fulfill(apiData({
     access: 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0aW1lem9uZS1hZG1pbiJ9.signature',
     refresh: 'eyJhbGciOiJIUzI1NiJ9.eyJ0eXAiOiJyZWZyZXNoIn0.signature',

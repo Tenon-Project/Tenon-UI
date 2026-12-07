@@ -55,7 +55,7 @@ test.describe('Agent 个性化设置', () => {
         email: 'persona-e2e@example.test',
         enable2FA: false,
         isNewUser: false,
-        permissions: ['useAgent'],
+        permissions: ['agent.use'],
       },
     })))
     await page.route('**/api/agent/user-preferences', async route => {
@@ -65,6 +65,12 @@ test.describe('Agent 个性化设置', () => {
       }
       return route.fulfill(apiData(preferences))
     })
+    await page.route('**/api/agent/subagent-profiles/options', route => route.fulfill(apiData({
+      models: [], tools: [], can_manage_system: false,
+    })))
+    await page.route('**/api/agent/subagent-profiles', route => route.fulfill(apiData({
+      list: [], can_manage_system: false,
+    })))
   }
 
   async function seedSession(page: Page): Promise<void> {
@@ -140,7 +146,7 @@ test.describe('Agent 个性化设置', () => {
         email: 'persona-none@example.test',
         enable2FA: false,
         isNewUser: false,
-        permissions: ['changeSettings'],
+        permissions: ['setting.manage'],
       },
     })))
     await seedSession(page)

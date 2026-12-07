@@ -86,7 +86,7 @@ test('图表页面不产生 ECharts 废弃字段告警', async ({ page }) => {
   })
 
   await loginThroughUi(page, {
-    user: { id: 71, userName: 'warn-admin', realName: 'Warn', email: 'w@e.test', permissions: ['viewDashboard', 'viewAllNode', 'dashboard.read'] },
+    user: { id: 71, userName: 'warn-admin', realName: 'Warn', email: 'w@e.test', permissions: ['node.view', 'node.view_all', 'node.telemetry.read', 'node.process.read'] },
     redirectTo: '/',
   })
   await setup(page)
@@ -157,7 +157,7 @@ test('折线图（直角坐标系）不产生 grid.containLabel 废弃告警', a
   })
 
   await loginThroughUi(page, {
-    user: { id: 72, userName: 'warn-screen', realName: 'Warn Screen', email: 'ws@e.test', permissions: ['viewDataScreen', 'viewAllNode'] },
+    user: { id: 72, userName: 'warn-screen', realName: 'Warn Screen', email: 'ws@e.test', permissions: ['screen.read'] },
     redirectTo: '/screen',
   })
   await setupScreen(page)

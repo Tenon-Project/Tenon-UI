@@ -1,8 +1,7 @@
 import { expect, type Page, test } from '@playwright/test'
-import { generateKeyPairSync } from 'node:crypto'
+import { TEST_PUBLIC_KEY_BUNDLE } from './support/auth'
 
 const ACCESS_TOKEN = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJyb2xlLWFkbWluIn0.signature'
-const PUBLIC_KEY = generateKeyPairSync('rsa', { modulusLength: 2048 }).publicKey.export({ type: 'spki', format: 'pem' }).toString()
 const USER = {
   id: 17, userName: 'permission-admin', realName: 'Permission Admin',
   email: 'permission-admin@example.test', enable2FA: false, isNewUser: false,
@@ -63,7 +62,7 @@ async function mockShellApis(page: Page): Promise<void> {
     authenticated: true,
     user_id: 17,
   })))
-  await page.route('**/api/auth/public-key**', route => route.fulfill(apiData({ public_key: PUBLIC_KEY })))
+  await page.route('**/api/auth/public-key**', route => route.fulfill(apiData(TEST_PUBLIC_KEY_BUNDLE)))
   await page.route('**/api/auth/login**', route => route.fulfill(apiData({ access: ACCESS_TOKEN, refresh: ACCESS_TOKEN, user: USER })))
   await page.route('**/api/users/me**', route => route.fulfill(apiData(USER)))
   await page.route('**/api/settings/server-config**', route => route.fulfill(apiData({

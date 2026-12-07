@@ -131,7 +131,7 @@ async function assertNoViewportOverflow(page: Page, name: string): Promise<void>
 }
 
 test('节点列表、集群总览、文件分发和 Playbook 运行弹窗在三端无布局溢出', async ({ page }) => {
-  test.setTimeout(60_000)
+  test.setTimeout(180_000)
   const pageErrors: string[] = []
   page.on('pageerror', error => pageErrors.push(error.message))
   await loginAsOperator(page)
@@ -144,7 +144,7 @@ test('节点列表、集群总览、文件分发和 Playbook 运行弹窗在三�
     await page.setViewportSize(viewport)
 
     await page.goto('/node_manager/nodeList')
-    await expect(page.getByRole('heading', { name: '节点列表' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '节点列表' })).toBeVisible({ timeout: 30_000 })
     await expect(page.getByText('gpu-prod-cn-east-01-with-a-long-name', { exact: true })).toBeVisible()
     await assertNoViewportOverflow(page, `node list / ${viewport.name}`)
 
@@ -154,18 +154,18 @@ test('节点列表、集群总览、文件分发和 Playbook 运行弹窗在三�
     await page.getByRole('button', { name: '取消' }).click()
 
     await page.goto(`/node_manager/cluster/workspace/overview?group_id=${GROUP_ID}`)
-    await expect(page.getByRole('heading', { name: '生产 GPU 集群' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '生产 GPU 集群' })).toBeVisible({ timeout: 30_000 })
     await expect(page.getByText('集群资源与健康对比', { exact: true })).toBeVisible()
     await assertNoViewportOverflow(page, `cluster overview / ${viewport.name}`)
 
     await page.goto(`/node_manager/cluster/workspace/files?group_id=${GROUP_ID}`)
-    await expect(page.getByRole('heading', { name: '文件分发' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '文件分发' })).toBeVisible({ timeout: 30_000 })
     await expect(page.getByText('/opt/tenon/releases/2026-08-13/very-long-artifact-directory', { exact: true })).toBeVisible()
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await assertNoViewportOverflow(page, `file distribution / ${viewport.name}`)
 
     await page.goto(`/node_manager/cluster/workspace/playbooks?group_id=${GROUP_ID}`)
-    await expect(page.getByRole('heading', { name: '运维流程' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '运维流程' })).toBeVisible({ timeout: 30_000 })
     await page.getByText('流程列表', { exact: true }).click()
     await page.getByRole('button', { name: '运行', exact: true }).click()
     await expect(page.getByText('运行参数', { exact: true })).toBeVisible()

@@ -55,7 +55,7 @@ async function mockAuthenticatedShell(page: Page, usersMeCounter: { count: numbe
         email: 'plugin-security@example.test',
         enable2FA: true,
         isNewUser: false,
-        permissions: ['managePlugins'],
+        permissions: ['plugin.manage'],
       },
     }))
   })

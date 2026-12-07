@@ -47,10 +47,18 @@ test.describe('editor runtime', () => {
       container.style.width = '600px'
       container.style.height = '300px'
       document.body.appendChild(container)
+      const waitForMarkers = async (model: ReturnType<typeof monaco.editor.createModel>, timeoutMs: number) => {
+        const deadline = Date.now() + timeoutMs
+        let markers = monaco.editor.getModelMarkers({ resource: model.uri })
+        while (markers.length === 0 && Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 100))
+          markers = monaco.editor.getModelMarkers({ resource: model.uri })
+        }
+        return markers
+      }
       const invalidModel = monaco.editor.createModel('{bad', 'json')
       const invalidEditor = monaco.editor.create(container, { model: invalidModel })
-      await new Promise((resolve) => setTimeout(resolve, 1200))
-      const invalidMarkers = monaco.editor.getModelMarkers({ resource: invalidModel.uri })
+      const invalidMarkers = await waitForMarkers(invalidModel, 5000)
       invalidEditor.dispose()
       invalidModel.dispose()
 

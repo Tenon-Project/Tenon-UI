@@ -40,7 +40,7 @@ export const apiData = (data: unknown) => apiJson({ status: 1, data })
 /**
  * 建立一个真实的浏览器登录会话。
  *
- * 用例通过可见登录表单提交用户名与密码；应用负责 RSA 加密、token 写入、
+ * 用例通过可见登录表单提交用户名与密码；应用负责 ML-KEM-1024 加密、token 写入、
  * 用户资料刷新和 redirect 导航。这里不直接读写任何浏览器存储。
  */
 export async function loginThroughUi(

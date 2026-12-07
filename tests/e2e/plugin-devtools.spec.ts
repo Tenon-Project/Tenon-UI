@@ -36,8 +36,8 @@ async function authenticate(page: Page, permissions: string[]) {
   await page.route('**/api/users/me**', route => route.fulfill(apiJson({
     data: {
       id: 42,
-      userName: permissions.includes('developPlugins') ? 'developer' : 'viewer',
-      realName: permissions.includes('developPlugins') ? 'Plugin Developer' : 'Viewer',
+      userName: permissions.includes('plugin.develop') ? 'developer' : 'viewer',
+      realName: permissions.includes('plugin.develop') ? 'Plugin Developer' : 'Viewer',
       email: 'dev@example.test',
       enable2FA: true,
       isNewUser: false,
@@ -378,9 +378,9 @@ async function mockDevtoolsApis(page: Page) {
 }
 
 test.describe('插件开发者工具浏览器验收', () => {
-  test('developPlugins 用户可完成诊断、模型、审计、Hook、Action、命令、Trace 和 Probe 操作', async ({ page }) => {
+  test('plugin.develop 用户可完成诊断、模型、审计、Hook、Action、命令、Trace 和 Probe 操作', async ({ page }) => {
     await mockUnhandledApiFallback(page)
-    await authenticate(page, ['developPlugins'])
+    await authenticate(page, ['plugin.develop'])
     await mockDevtoolsApis(page)
     await seedAuthStorage(page)
 
@@ -426,7 +426,7 @@ test.describe('插件开发者工具浏览器验收', () => {
     await page.getByRole('button', { name: '校验' }).click()
     await expect(page.getByText('任务: validate')).toBeVisible()
 
-    await page.getByRole('tab', { name: '追踪' }).click()
+    await page.getByRole('tab', { name: 'Trace' }).click()
     await expect(page.getByText('前端', { exact: true })).toBeVisible()
     await page.getByRole('button', { name: '开始' }).click()
     await expect(page.getByRole('cell', { name: 'trace-session-1' })).toBeVisible()
@@ -443,11 +443,11 @@ test.describe('插件开发者工具浏览器验收', () => {
 	    await expect(page.getByText('include_messages')).toBeVisible()
 	    await expect(page.getByText('布尔 · 可选')).toBeVisible()
 	    await page.getByText('查看请求 JSON 预览').click()
-	    await expect(page.getByLabel('查询参数 JSON')).toHaveAttribute('data-editor-value', '{\n  "include_messages": false\n}')
+	    await expect(page.getByLabel('Query JSON')).toHaveAttribute('data-editor-value', '{\n  "include_messages": false\n}')
     await expect(page.getByText('sessions/demo-session_id')).toBeVisible()
     await page.getByRole('button', { name: '运行 API 探测' }).click()
     await expect(page.getByText('PluginRouteAPIView', { exact: true })).toBeVisible()
-    await page.getByLabel('实时流 ID').fill('dev-log')
+    await page.getByLabel('Stream ID').fill('dev-log')
     await page.getByRole('button', { name: '实时流探测' }).click()
     await expect(page.getByText('实时流数量', { exact: true })).toBeVisible()
     await page.getByLabel('存储前缀').fill('exports')
@@ -471,7 +471,7 @@ test.describe('插件开发者工具浏览器验收', () => {
   test('移动端仍能打开诊断入口并展示核心能力目录', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await mockUnhandledApiFallback(page)
-    await authenticate(page, ['developPlugins'])
+    await authenticate(page, ['plugin.develop'])
     await mockDevtoolsApis(page)
     await seedAuthStorage(page)
 

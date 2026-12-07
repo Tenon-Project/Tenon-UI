@@ -64,7 +64,7 @@ async function mockApis(page: Page): Promise<void> {
       email: 'settings-e2e@example.test',
       enable2FA: false,
       isNewUser: false,
-      permissions: ['changeSettings'],
+      permissions: ['setting.manage'],
     },
   })))
   await page.route('**/api/settings/server-config**', route => route.fulfill(apiJson({

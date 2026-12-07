@@ -1,16 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { join } from 'node:path'
-import { apiData } from './support/auth'
-
-const TEST_RSA_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
-MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxl+yytOoOHP1E3OFi5+j
-jqX/fBuqTYOaxDnHbv8GW+Yw8GnUX2Dk1s6kDqj4uoDr2CJ7cdtca1rEgTanOeFl
-p4l0wo2WqD97Wnd4pwubOTwof5hqGi+hq9+GvNj/P79rMlXarlXHnx5j+DTCIo3i
-yZcT0IGpDodfAeM0ff+FKJqGIQwSaFQ8Z5z3zcsgTHUPmMagLVKyojazXAbLlwCz
-B8VE6Hu5/kpuGsGDt4I6PVMzSu5jiXWegGAIBAZ8zYU5441JMVtUNZGrwNE845eg
-e69wXHg7ngZ68ut0llNi+9SW6RS0dLYr333c0xZj6wuQpjA2lawiC7AIjMHt4909
-jQIDAQAB
------END PUBLIC KEY-----`
+import { apiData, TEST_PUBLIC_KEY_BUNDLE } from './support/auth'
 
 async function setupAnonymousLoginRoutes(
   page: Page,
@@ -29,7 +19,7 @@ async function setupAnonymousLoginRoutes(
     forceTwoFactorBind: false,
     email_configured: true,
   })))
-  await page.route('**/api/auth/public-key**', route => route.fulfill(apiData({ public_key: TEST_RSA_PUBLIC_KEY })))
+  await page.route('**/api/auth/public-key**', route => route.fulfill(apiData(TEST_PUBLIC_KEY_BUNDLE)))
   await page.route('**/api/oauth2/login-methods**', route => route.fulfill(apiData(
     options.withLoginMethods
       ? [
