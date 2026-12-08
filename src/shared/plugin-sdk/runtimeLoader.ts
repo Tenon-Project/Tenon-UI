@@ -18,6 +18,7 @@ import { createPluginSDK, pluginSDKKey, type PluginSDK } from './index'
 import { hasPermission as hasSessionPermission, type PermissionInput } from '@/shared/session/user'
 import { ref } from 'vue'
 import { invalidatePluginPageNavigation } from '@/shared/plugin-sdk/pageNavigation'
+import { tokenStorage } from '@/shared/auth/tokenStorage'
 
 /** 插件 i18n 消息合并版本号：每次成功合并后递增，宿主 UI（侧边栏等）以此为依赖重算插件菜单标题。 */
 export const pluginI18nRevision = ref(0)
@@ -100,6 +101,17 @@ const loadedStaticTextRefs: Record<string, Promise<string> | undefined> = {};
 const loadedI18nRefs: Record<string, Promise<boolean> | undefined> = {};
 const loadedComponentRefs: Record<string, Promise<any> | undefined> = {};
 const componentCatalogRefs: Record<string, Promise<ComponentMeta[]> | undefined> = {};
+
+/**
+ * 组件目录缓存的身份作用域。
+ *
+ * ``/api/plugins/components`` 的响应按当前用户权限过滤；会话切换后必须换桶，
+ * 否则会复用上一个账号的菜单/挂件清单。登录、登出和跨标签页切换都会更新
+ * ``authSessionId`` / ``authSessionEpoch``，token 续期保持不变。
+ */
+function componentCatalogScope(): string {
+  return tokenStorage.getSessionId() ?? 'anonymous';
+}
 /**
  * 插件静态资源缓存击穿键。
  *
@@ -277,17 +289,18 @@ function unwrapComponentList(response: any): ComponentMeta[] {
 export function listPluginFrontendComponents(componentType: string): Promise<ComponentMeta[]> {
   const normalizedType = String(componentType || '').trim()
   if (!normalizedType) return Promise.resolve([])
-  const existing = componentCatalogRefs[normalizedType]
+  const cacheKey = `${componentCatalogScope()}:${normalizedType}`
+  const existing = componentCatalogRefs[cacheKey]
   if (existing) return existing
 
   const request = axiosplus
     .get(apiPluginsPath('/components'), { params: { placement: normalizedType } })
     .then(unwrapComponentList)
     .catch((error) => {
-      delete componentCatalogRefs[normalizedType]
+      delete componentCatalogRefs[cacheKey]
       throw error
     })
-  componentCatalogRefs[normalizedType] = request
+  componentCatalogRefs[cacheKey] = request
   return request
 }
 
@@ -300,7 +313,7 @@ export function listPluginFrontendComponents(componentType: string): Promise<Com
  * 会回退到菜单分支，这里不带 placement 参数保持语义清晰。
  */
 export function listPluginMenuComponents(): Promise<ComponentMeta[]> {
-  const cacheKey = '__menu__'
+  const cacheKey = `${componentCatalogScope()}:__menu__`
   const existing = componentCatalogRefs[cacheKey]
   if (existing) return existing
 
