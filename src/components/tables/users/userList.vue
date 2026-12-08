@@ -50,6 +50,14 @@ export default defineComponent({
     displayDateTime(value) {
       return displayBrowserDateTime(value)
     },
+    roleLabel(item) {
+      const names = Array.isArray(item?.groups)
+        ? item.groups.map(group => String(group?.name || '').trim()).filter(Boolean)
+        : []
+      if (names.length) return names.join(' / ')
+      const primary = String(item?.primaryGroupName || item?.roleName || '').trim()
+      return primary || this.$t('userManagement.empty.noPermission')
+    },
     delUser(uid) {
       /**
        * 删除用户
@@ -196,8 +204,8 @@ export default defineComponent({
       </td>
       <td>
         <div class="user-list-table__editable-cell">
-          <span class="sm-cell-ellipsis" :title="item.roleId ? (item.roleName || $t('userManagement.empty.noPermission')) : $t('userManagement.empty.noPermission')">
-            {{ item.roleId ? (item.roleName || $t('userManagement.empty.noPermission')) : $t('userManagement.empty.noPermission') }}
+          <span class="sm-cell-ellipsis" :title="roleLabel(item)">
+            {{ roleLabel(item) }}
           </span>
           <v-icon
             icon="mdi:mdi-square-edit-outline"
