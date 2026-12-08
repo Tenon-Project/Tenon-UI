@@ -44,4 +44,18 @@ describe('用户列表角色列', () => {
 
     expect(wrapper.text()).toContain('userManagement.empty.noPermission')
   })
+
+  it('旧接口只返回 roleName 时继续显示旧角色名', () => {
+    const wrapper = mountList([{
+      ...baseUser,
+      groupIds: [],
+      groups: [],
+      primaryGroupName: null,
+      roleId: 1,
+      roleName: '普通用户(legacy)',
+    }])
+
+    expect(wrapper.text()).toContain('普通用户(legacy)')
+    expect(wrapper.text()).not.toContain('userManagement.empty.noPermission')
+  })
 })
