@@ -5578,6 +5578,8 @@ export default deepMergeLocale({
       pluginPerProcessGpuDisable: '禁用插件进程 GPU 采集',
       pluginPerProcessGpuConfigure: '配置插件进程 GPU 采集',
       pluginFileDistributionCreate: '插件创建文件分发',
+      pluginSftpCredentialIssue: '签发插件 SFTP 凭证',
+      pluginSftpCredentialRevoke: '吊销插件 SFTP 凭证',
       pluginNotificationSend: '插件发送通知',
       nodeInstallRepairCommand: '节点安装修复命令',
       nodeSystemMaintenance: '节点系统与软件维护',
@@ -6053,6 +6055,7 @@ export default deepMergeLocale({
     bell: {
       unreadBadge: '{count} 条未读',
       empty: '暂无最新消息',
+      loadFailed: '消息加载失败，请重试。',
       viewAll: '查看全部消息',
     },
     filters: {
@@ -6086,6 +6089,7 @@ export default deepMergeLocale({
     },
     actions: {
       markAllRead: '全部已读',
+      retry: '重试',
       markRead: '标为已读',
       markUnread: '标为未读',
       star: '添加星标',

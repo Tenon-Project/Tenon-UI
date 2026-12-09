@@ -5574,6 +5574,8 @@ export default deepMergeLocale({
       pluginPerProcessGpuDisable: 'Disable Plugin Per-Process GPU Collection',
       pluginPerProcessGpuConfigure: 'Configure Plugin Per-Process GPU Collection',
       pluginFileDistributionCreate: 'Plugin Create File Distribution',
+      pluginSftpCredentialIssue: 'Issue Plugin SFTP Credential',
+      pluginSftpCredentialRevoke: 'Revoke Plugin SFTP Credential',
       pluginNotificationSend: 'Plugin Send Notification',
       nodeInstallRepairCommand: 'Node Installation Repair Command',
       nodeSystemMaintenance: 'Node System and Software Maintenance',
@@ -6049,6 +6051,7 @@ export default deepMergeLocale({
     bell: {
       unreadBadge: '{count} unread',
       empty: 'No recent messages',
+      loadFailed: 'Messages could not be loaded. Try again.',
       viewAll: 'View all messages',
     },
     filters: {
@@ -6082,6 +6085,7 @@ export default deepMergeLocale({
     },
     actions: {
       markAllRead: 'Mark All Read',
+      retry: 'Retry',
       markRead: 'Mark read',
       markUnread: 'Mark unread',
       star: 'Star',

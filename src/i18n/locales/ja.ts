@@ -5574,6 +5574,8 @@ export default deepMergeLocale({
       pluginPerProcessGpuDisable: 'プラグインのプロセス別 GPU 収集を無効化',
       pluginPerProcessGpuConfigure: 'プラグインのプロセス別 GPU 収集を設定',
       pluginFileDistributionCreate: 'プラグインがファイル配布を作成',
+      pluginSftpCredentialIssue: 'プラグイン SFTP 資格情報を発行',
+      pluginSftpCredentialRevoke: 'プラグイン SFTP 資格情報を失効',
       pluginNotificationSend: 'プラグインが通知を送信',
       nodeInstallRepairCommand: 'ノードインストール修復コマンド',
       nodeSystemMaintenance: 'ノードシステムとソフトウェアの保守',
@@ -6049,6 +6051,7 @@ export default deepMergeLocale({
     bell: {
       unreadBadge: '未読 {count} 件',
       empty: '新着メッセージはありません',
+      loadFailed: 'メッセージを読み込めませんでした。再試行してください。',
       viewAll: 'すべてのメッセージを見る',
     },
     filters: {
@@ -6082,6 +6085,7 @@ export default deepMergeLocale({
     },
     actions: {
       markAllRead: 'すべて既読',
+      retry: '再試行',
       markRead: '既読にする',
       markUnread: '未読にする',
       star: 'スターを付ける',

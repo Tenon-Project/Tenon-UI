@@ -5573,6 +5573,8 @@ export default deepMergeLocale({
       pluginPerProcessGpuDisable: '停用插件進程 GPU 採集',
       pluginPerProcessGpuConfigure: '設定插件進程 GPU 採集',
       pluginFileDistributionCreate: '插件建立檔案分發',
+      pluginSftpCredentialIssue: '簽發插件 SFTP 憑證',
+      pluginSftpCredentialRevoke: '吊銷插件 SFTP 憑證',
       pluginNotificationSend: '插件傳送通知',
       nodeInstallRepairCommand: '節點安裝修復命令',
       nodeSystemMaintenance: '節點系統與軟體維護',
@@ -6048,6 +6050,7 @@ export default deepMergeLocale({
     bell: {
       unreadBadge: '{count} 則未讀',
       empty: '暫無最新訊息',
+      loadFailed: '訊息載入失敗，請重試。',
       viewAll: '查看全部訊息',
     },
     filters: {
@@ -6081,6 +6084,7 @@ export default deepMergeLocale({
     },
     actions: {
       markAllRead: '全部已讀',
+      retry: '重試',
       markRead: '標為已讀',
       markUnread: '標為未讀',
       star: '加上星號',
