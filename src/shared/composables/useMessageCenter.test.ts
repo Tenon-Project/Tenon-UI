@@ -129,6 +129,51 @@ describe('useMessageCenter session boundary', () => {
     center.releaseStreamSubscriber()
   })
 
+  it('exposes recent-message failures and clears the error after a successful retry', async () => {
+    const { tokenStorage, useMessageCenter } = await loadFreshModules()
+    const { getListApi } = await import('@/shared/api/message')
+    tokenStorage.setTokens(JWT_A1, JWT_A1, false)
+
+    const center = useMessageCenter()
+    vi.mocked(getListApi).mockReset()
+      .mockResolvedValue({ data: { list: [], unread: 0 } } as never)
+      .mockRejectedValueOnce(new Error('offline'))
+    await center.refreshRecent()
+
+    expect(center.recentError.value).toBe(true)
+    expect(center.recentMessages.value).toEqual([])
+
+    vi.mocked(getListApi).mockResolvedValueOnce({
+      data: { list: [{ id: 8, title: '任务完成', read: false }], unread: 3 },
+    } as never)
+    await center.refreshRecent()
+
+    expect(center.recentError.value).toBe(false)
+    expect(center.unreadCount.value).toBe(3)
+    center.releaseStreamSubscriber()
+  })
+
+  it('loads unread messages when the all-messages response conflicts with the unread count', async () => {
+    const { tokenStorage, useMessageCenter } = await loadFreshModules()
+    const { getListApi } = await import('@/shared/api/message')
+    tokenStorage.setTokens(JWT_A1, JWT_A1, false)
+
+    const center = useMessageCenter()
+    const unreadMessage = { id: 7, title: '节点告警', read: false }
+    vi.mocked(getListApi).mockReset()
+      .mockResolvedValue({ data: { list: [], unread: 0 } } as never)
+      .mockResolvedValueOnce({ data: { list: [], unread: 3 } } as never)
+      .mockResolvedValueOnce({ data: { list: [unreadMessage], unread: 3 } } as never)
+
+    await center.refreshRecent()
+
+    expect(getListApi).toHaveBeenNthCalledWith(1, { method: 'all', currentPage: 1, pageSize: 6 })
+    expect(getListApi).toHaveBeenNthCalledWith(2, { method: 'unread', currentPage: 1, pageSize: 6 })
+    expect(center.recentMessages.value).toEqual([unreadMessage])
+    expect(center.recentError.value).toBe(false)
+    center.releaseStreamSubscriber()
+  })
+
   it('keeps reactive session watcher alive after initial caller effectScope unmounts and remounts', async () => {
     const { tokenStorage, useMessageCenter } = await loadFreshModules()
     tokenStorage.setTokens(JWT_A1, JWT_A1, false)

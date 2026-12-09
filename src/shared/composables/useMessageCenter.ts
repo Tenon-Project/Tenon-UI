@@ -33,6 +33,7 @@ const emptyMeta = (): MessageMetaResponse => ({
 const unreadCount = ref<number>(0)
 const recentMessages = ref<MessageItem[]>([])
 const recentLoading = ref<boolean>(false)
+const recentError = ref<boolean>(false)
 const meta = ref<MessageMetaResponse>(emptyMeta())
 const metaLoaded = ref<boolean>(false)
 
@@ -66,6 +67,7 @@ function resetMessageCenterState() {
   unreadCount.value = 0
   recentMessages.value = []
   recentLoading.value = false
+  recentError.value = false
   meta.value = emptyMeta()
   metaLoaded.value = false
   boundSessionKey = ''
@@ -198,18 +200,30 @@ async function refreshRecent(limit = 6): Promise<MessageItem[]> {
   if (!key) return []
   const epoch = sessionEpoch
   recentLoading.value = true
+  recentError.value = false
   try {
     const res = await getListApi({ method: 'all', currentPage: 1, pageSize: limit })
     if (epoch !== sessionEpoch) return []
-    const data = unwrapApiResponse<{ list?: MessageItem[]; unread?: number }>(res)
-    recentMessages.value = Array.isArray(data?.list) ? data.list : []
+    let data = unwrapApiResponse<{ list?: MessageItem[]; unread?: number }>(res)
+    if (!Array.isArray(data?.list)) throw new Error('Invalid recent-message response')
+    let messages = data.list
+    if (data.list.length === 0 && Number(data.unread) > 0) {
+      const unreadRes = await getListApi({ method: 'unread', currentPage: 1, pageSize: limit })
+      if (epoch !== sessionEpoch) return []
+      const unreadData = unwrapApiResponse<{ list?: MessageItem[]; unread?: number }>(unreadRes)
+      if (!Array.isArray(unreadData?.list)) throw new Error('Invalid unread-message response')
+      if (unreadData.list.length === 0) throw new Error('Unread count does not match message list')
+      messages = unreadData.list
+      data = unreadData
+    }
+    recentMessages.value = messages
     if (typeof data?.unread === 'number') {
       unreadCount.value = Math.max(0, data.unread)
     }
     return recentMessages.value
   } catch {
     if (epoch === sessionEpoch) {
-      recentMessages.value = []
+      recentError.value = true
     }
     return []
   } finally {
@@ -290,6 +304,7 @@ export function useMessageCenter() {
     hasUnread: computed(() => unreadCount.value > 0),
     recentMessages,
     recentLoading,
+    recentError,
     meta,
     metaLoaded,
     phoneBindingEnabled: computed(() => Boolean(meta.value.phoneBindingEnabled)),

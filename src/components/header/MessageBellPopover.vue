@@ -62,6 +62,17 @@
         <div v-if="recentLoading && recentMessages.length === 0" class="bell-card__loading">
           <v-skeleton-loader type="list-item-two-line@3" />
         </div>
+        <div v-else-if="recentError && recentMessages.length === 0" class="bell-card__empty">
+          <span>{{ t('messages.bell.loadFailed') }}</span>
+          <v-btn
+            size="small"
+            variant="text"
+            :loading="recentLoading"
+            @click="refreshRecent(6)"
+          >
+            {{ t('messages.actions.retry') }}
+          </v-btn>
+        </div>
         <div v-else-if="recentMessages.length === 0" class="bell-card__empty">
           <v-icon icon="mdi-bell-check-outline" size="36" color="medium-emphasis" />
           <span>{{ t('messages.bell.empty') }}</span>
@@ -120,6 +131,7 @@ const {
   hasUnread,
   recentMessages,
   recentLoading,
+  recentError,
   ensureStreamConnected,
   releaseStreamSubscriber,
   refreshUnread,
