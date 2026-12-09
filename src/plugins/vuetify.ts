@@ -63,6 +63,18 @@ export default createVuetify({
       density: 'comfortable',
       color: 'primary',
     },
+    VBtnGroup: {
+      rounded: 'lg',
+      VBtn: {
+        rounded: null,
+      },
+    },
+    VBtnToggle: {
+      rounded: 'lg',
+      VBtn: {
+        rounded: null,
+      },
+    },
     VTable: {
       hover: true,
     },

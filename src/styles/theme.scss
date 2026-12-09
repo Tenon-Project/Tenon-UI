@@ -71,6 +71,34 @@ a {
   text-transform: uppercase;
 }
 
+.v-btn-group:not(.rounded-pill):not(.rounded-xl) {
+  border-radius: var(--sm-radius, 8px);
+}
+
+.v-btn-group > .v-btn {
+  border-radius: 0 !important;
+}
+
+.v-btn-group--horizontal > .v-btn:first-child {
+  border-start-start-radius: inherit !important;
+  border-end-start-radius: inherit !important;
+}
+
+.v-btn-group--horizontal > .v-btn:last-child {
+  border-start-end-radius: inherit !important;
+  border-end-end-radius: inherit !important;
+}
+
+.v-btn-group--vertical > .v-btn:first-child {
+  border-start-start-radius: inherit !important;
+  border-start-end-radius: inherit !important;
+}
+
+.v-btn-group--vertical > .v-btn:last-child {
+  border-end-start-radius: inherit !important;
+  border-end-end-radius: inherit !important;
+}
+
 .v-theme--dark .v-application {
   --v-border-color: 214, 218, 224;
 }
@@ -689,6 +717,10 @@ html::-webkit-scrollbar,
         width: 32px;
         height: 32px;
       }
+
+      > .v-btn--icon:last-child {
+        margin-inline-start: auto;
+      }
     }
 
     > .v-card-item .v-card-title {
@@ -703,7 +735,7 @@ html::-webkit-scrollbar,
       padding: 16px 18px;
     }
 
-    .v-btn:not(.v-btn--icon):not(.rounded-pill) {
+    .v-btn:not(.v-btn--icon):not(.rounded-pill):not(.v-btn-group > .v-btn) {
       border-radius: var(--sm-radius, 8px) !important;
     }
 
