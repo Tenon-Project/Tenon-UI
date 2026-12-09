@@ -5576,6 +5576,7 @@ export default deepMergeLocale({
       pluginFileDistributionCreate: 'プラグインがファイル配布を作成',
       pluginSftpCredentialIssue: 'プラグイン SFTP 資格情報を発行',
       pluginSftpCredentialRevoke: 'プラグイン SFTP 資格情報を失効',
+      pluginGitPushCredentialIssue: 'プラグイン Git プッシュ資格情報を発行',
       pluginNotificationSend: 'プラグインが通知を送信',
       nodeInstallRepairCommand: 'ノードインストール修復コマンド',
       nodeSystemMaintenance: 'ノードシステムとソフトウェアの保守',

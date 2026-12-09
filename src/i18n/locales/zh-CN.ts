@@ -5580,6 +5580,7 @@ export default deepMergeLocale({
       pluginFileDistributionCreate: '插件创建文件分发',
       pluginSftpCredentialIssue: '签发插件 SFTP 凭证',
       pluginSftpCredentialRevoke: '吊销插件 SFTP 凭证',
+      pluginGitPushCredentialIssue: '签发插件 Git 推送凭证',
       pluginNotificationSend: '插件发送通知',
       nodeInstallRepairCommand: '节点安装修复命令',
       nodeSystemMaintenance: '节点系统与软件维护',

@@ -5575,6 +5575,7 @@ export default deepMergeLocale({
       pluginFileDistributionCreate: '插件建立檔案分發',
       pluginSftpCredentialIssue: '簽發插件 SFTP 憑證',
       pluginSftpCredentialRevoke: '吊銷插件 SFTP 憑證',
+      pluginGitPushCredentialIssue: '簽發插件 Git 推送憑證',
       pluginNotificationSend: '插件傳送通知',
       nodeInstallRepairCommand: '節點安裝修復命令',
       nodeSystemMaintenance: '節點系統與軟體維護',
