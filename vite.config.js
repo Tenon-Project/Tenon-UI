@@ -12,7 +12,8 @@ import {developmentFileRoots} from './scripts/development-file-roots.mjs'
 
 const developmentTargets = developmentProxyTargets(process.env.VITE_API_PROXY_TARGET)
 const minioProxyTarget = process.env.VITE_MINIO_PROXY_TARGET || 'http://127.0.0.1:9000'
-const minioSignedHostHeader = 'x-minio-presigned-host'
+// 插件前端使用 X-S3-Presigned-Host（与生产 nginx 一致），X-Minio 为旧前缀兼容。
+const s3SignedHostHeaders = ['x-s3-presigned-host', 'x-minio-presigned-host']
 const frontendRoot = fileURLToPath(new URL('.', import.meta.url))
 const pluginsRoot = fileURLToPath(new URL('../plugins', import.meta.url))
 // 内置插件根：分组家族子模块挂在 src/plugins/<组>/<插件>/，平铺插件在
@@ -22,6 +23,33 @@ const builtinPluginsRoot = fileURLToPath(new URL('../src/plugins', import.meta.u
 function firstHeaderValue(value) {
   if (Array.isArray(value)) return value[0]
   return value
+}
+
+/**
+ * 预签名 S3 下载的同源代理配置。
+ *
+ * 插件前端把绝对预签名 URL 改写为 `/s3/...`（生产 nginx 使用同一前缀），
+ * 并携带原始签名 Host 头；开发服务器必须同样还原 Host 才能通过签名校验。
+ *
+ * @param prefix 代理路径前缀。
+ * @returns Vite 代理配置。
+ */
+function s3Proxy(prefix) {
+  return {
+    target: minioProxyTarget,
+    changeOrigin: true,
+    rewrite: (path) => path.replace(new RegExp('^' + prefix), ''),
+    configure: (proxy) => {
+      proxy.on('proxyReq', (proxyReq, req) => {
+        const signedHost = s3SignedHostHeaders
+          .map((name) => firstHeaderValue(req.headers[name]))
+          .find(Boolean)
+        if (signedHost) proxyReq.setHeader('Host', signedHost)
+        s3SignedHostHeaders.forEach((name) => proxyReq.removeHeader(name))
+        proxyReq.removeHeader('authorization')
+      })
+    },
+  }
 }
 
 /**
@@ -264,19 +292,8 @@ export default defineConfig({
         ws: true,
         rewrite: (path) => path.replace(/^\/remote-desktop/, ''),
       },
-      '/minio': {
-        target: minioProxyTarget,
-        changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/minio/, ''),
-        configure: (proxy) => {
-          proxy.on('proxyReq', (proxyReq, req) => {
-            const signedHost = firstHeaderValue(req.headers[minioSignedHostHeader])
-            if (signedHost) proxyReq.setHeader('Host', signedHost)
-            proxyReq.removeHeader(minioSignedHostHeader)
-            proxyReq.removeHeader('authorization')
-          })
-        },
-      }
+      '/s3': s3Proxy('/s3'),
+      '/minio': s3Proxy('/minio')
     },
   }
   ,
