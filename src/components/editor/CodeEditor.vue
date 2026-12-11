@@ -572,6 +572,7 @@ defineExpose({
   flex-direction: column;
   gap: 8px;
   width: 100%;
+  min-width: 0;
   /*
    * 不使用 height:100%：Monaco 需要一个可测量的确定高度容器，而父容器
    * （弹窗、表单栅格）通常没有确定高度，100% 会让编辑器塌陷为 0 或在
@@ -594,6 +595,7 @@ defineExpose({
   position: relative;
   overflow: hidden;
   width: 100%;
+  min-width: 0;
   /*
    * 高度语义：
    *   - 显式 height 优先
