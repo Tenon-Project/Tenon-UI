@@ -2947,7 +2947,6 @@ export default deepMergeLocale({
         confirmPassword: '新しいパスワードを再入力',
         verifyCode: 'メール認証コードを入力',
       },
-      emailNotConfigured: 'メール認証は無効のため、そのまま送信できます。',
       validation: {
         emailInvalid: 'メール形式が正しくありません。確認して再試行してください。',
         usernameRequired: 'ユーザー名は必須です',

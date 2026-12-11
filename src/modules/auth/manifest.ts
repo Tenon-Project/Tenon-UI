@@ -41,6 +41,7 @@ export const authModule = defineModule({
         titleKey: 'routes.initUser',
         pass_bind_two_factor: true,
         hide_sidebar: true,
+        hide_app_bar: true,
       },
     },
     {

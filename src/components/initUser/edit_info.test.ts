@@ -69,7 +69,6 @@ function mountForm(props: Record<string, unknown> = {}) {
             'twoFactor.messages.emailSent': '发送成功，请检查您的邮箱',
             'userInfo.basic.fields.email': '电子邮箱',
             'userInfo.basic.fields.username': '用户名',
-            'userInfo.init.emailNotConfigured': '未配置邮箱',
             'userInfo.init.fields.confirmPassword': '确认密码',
             'userInfo.init.title': '初始化用户',
             'userInfo.init.validation.emailInvalid': '电子邮箱格式不正确，请检查后重试',
@@ -160,7 +159,7 @@ describe('InitUserInfo', () => {
   it('hides the verification code row when email is not configured', () => {
     const wrapper = mountForm({ emailConfiguredOverride: false })
 
-    expect(wrapper.find('[data-test="init-user-email-not-configured"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="init-user-email-not-configured"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="init-user-verify-code"]').exists()).toBe(false)
   })
 })

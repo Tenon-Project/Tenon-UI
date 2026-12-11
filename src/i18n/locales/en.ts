@@ -2947,7 +2947,6 @@ export default deepMergeLocale({
         confirmPassword: 'Re-enter new password',
         verifyCode: 'Enter email code',
       },
-      emailNotConfigured: 'Email verification is not enabled. You can continue directly.',
       validation: {
         emailInvalid: 'Email format is invalid. Check and try again.',
         usernameRequired: 'Username is required',

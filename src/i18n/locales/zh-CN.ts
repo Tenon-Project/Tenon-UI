@@ -2947,7 +2947,6 @@ export default deepMergeLocale({
         confirmPassword: '请再次输入新密码',
         verifyCode: '请输入邮箱验证码',
       },
-      emailNotConfigured: '当前未开启邮箱验证，可直接提交。',
       validation: {
         emailInvalid: '电子邮箱格式不正确，请检查后重试',
         usernameRequired: '用户名未填写',

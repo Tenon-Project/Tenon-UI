@@ -21,10 +21,10 @@
         </div>
       </template>
     </v-main>
-    <PluginGlobalWidgets />
+    <PluginGlobalWidgets v-if="!isInitializationRoute" />
     <!-- Agent 运行时是宿主能力：全局入口由宿主声明，无顶栏路由时回退右下角悬浮入口。 -->
     <AgentChatDock
-      v-if="canUseAgent && agentDockVisible"
+      v-if="canUseAgent && agentDockVisible && !isInitializationRoute"
       v-model:opened="agentDockOpened"
       :show-launcher="!showAppBar"
     />
@@ -44,6 +44,7 @@ import {useAgentPreferences} from "@/views/agent/composables/useAgentPreferences
 
 const route = useRoute()
 const router = useRouter()
+const isInitializationRoute = computed(() => route?.name === 'init_user')
 
 const appReady = ref(false)
 const routePending = ref(false)

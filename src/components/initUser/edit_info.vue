@@ -352,16 +352,6 @@ export default defineComponent({
           </v-btn>
         </div>
       </div>
-
-      <v-alert
-        v-else
-        type="info"
-        variant="tonal"
-        density="compact"
-        data-test="init-user-email-not-configured"
-      >
-        {{ $t('userInfo.init.emailNotConfigured') }}
-      </v-alert>
     </div>
   </section>
 </template>

@@ -43,6 +43,10 @@ vi.mock('@/components/plugin/PluginGlobalWidgets.vue', () => ({
   default: { template: '<div data-test="plugin-global-widgets" />' },
 }))
 
+vi.mock('@/views/agent/AgentChatDock.vue', () => ({
+  default: { template: '<div data-test="agent-chat-dock" />' },
+}))
+
 import App from './App.vue'
 
 describe('App loading surface', () => {
@@ -140,6 +144,29 @@ describe('App loading surface', () => {
 
     expect(wrapper.find('[data-test="system-loading-page"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="route-view"]').exists()).toBe(true)
+  })
+
+  it('hides global tools while the account initialization flow is active', async () => {
+    Object.assign(mocks.route, {
+      name: 'init_user',
+      path: '/init_user',
+      meta: { hide_sidebar: true, hide_app_bar: true },
+    })
+    const wrapper = mount(App, {
+      global: {
+        stubs: {
+          'v-app': { template: '<div><slot /></div>' },
+          'v-main': { template: '<main><slot /></main>' },
+          'router-view': { template: '<div data-test="route-view" />' },
+          SystemLoadingPage: { template: '<div data-test="system-loading-page" />' },
+        },
+      },
+    })
+    mocks.resolveReady()
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="plugin-global-widgets"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="agent-chat-dock"]').exists()).toBe(false)
   })
 
   it('wraps auth_surface routes in AuthLayout without affecting non-auth routes and skips SystemLoadingPage between login and forgotPassword', async () => {
