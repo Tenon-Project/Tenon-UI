@@ -856,3 +856,80 @@ html::-webkit-scrollbar,
   font-size: 0.75rem;
   overflow-wrap: anywhere;
 }
+
+/*
+ * 统一分栏列表容器（替代 <v-list variant="outlined">）：
+ * Vuetify 3 对 variant="outlined" 会将 border: thin solid currentColor 下发到每个子项，
+ * 深色模式下会形成刺眼的纯白叠加方框；同时默认 lines="one" 会以 -webkit-line-clamp: 1 截断多行说明。
+ */
+.sm-outlined-list.v-list {
+  padding: 0;
+  border: 1px solid rgba(var(--v-border-color), var(--sm-card-border-opacity, 0.16));
+  border-radius: var(--sm-radius, 8px);
+  background: rgba(var(--v-theme-on-surface), 0.02);
+  overflow: hidden;
+}
+
+.sm-outlined-list > .v-list-item.v-list-item {
+  min-width: 0;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 0;
+
+  + .v-list-item.v-list-item {
+    border-top: 1px solid rgba(var(--v-border-color), calc(var(--sm-card-border-opacity, 0.16) * 0.72));
+  }
+
+  > .v-list-item__prepend {
+    align-self: flex-start;
+    padding-top: 1px;
+  }
+
+  > .v-list-item__append {
+    align-self: center;
+  }
+
+  > .v-list-item__content {
+    min-width: 0;
+    overflow: visible;
+  }
+}
+
+.sm-outlined-list--compact > .v-list-item.v-list-item {
+  align-items: center;
+  padding: 8px 14px;
+
+  > .v-list-item__prepend {
+    align-self: center;
+    padding-top: 0;
+  }
+}
+
+.sm-outlined-list .v-list-item-title.v-list-item-title {
+  min-width: 0;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.45;
+}
+
+.sm-outlined-list .v-list-item-subtitle.v-list-item-subtitle {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  -webkit-line-clamp: unset;
+  -webkit-box-orient: initial;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.5;
+  opacity: 1;
+  color: rgba(var(--v-theme-on-surface), 0.76);
+}

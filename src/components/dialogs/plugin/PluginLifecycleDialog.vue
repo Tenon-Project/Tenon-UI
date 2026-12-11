@@ -94,7 +94,7 @@ function close() {
 
         <div v-if="isEnable && dependencies.length">
           <div class="text-subtitle-2 mb-2">{{ $t('plugin.lifecycle.dependencies') }}</div>
-          <v-list density="compact" variant="outlined" class="pa-0">
+          <v-list density="compact" class="sm-outlined-list pa-0">
             <v-list-item v-for="dependency in dependencies" :key="dependency.id">
               <template v-slot:prepend>
                 <v-icon :color="dependencyStatusColor(dependency)" size="20">
@@ -119,7 +119,7 @@ function close() {
 
         <div v-if="!isEnable && enabledDependents.length">
           <div class="text-subtitle-2 mb-2">{{ $t('plugin.lifecycle.enabledDependents') }}</div>
-          <v-list density="compact" variant="outlined" class="pa-0">
+          <v-list density="compact" class="sm-outlined-list pa-0">
             <v-list-item v-for="dependent in enabledDependents" :key="dependent.id">
               <template v-slot:prepend>
                 <v-icon color="error" size="20">mdi-link-variant</v-icon>

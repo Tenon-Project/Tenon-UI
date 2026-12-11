@@ -298,12 +298,19 @@ export default defineComponent({
     max-width="760"
     scrollable
   >
-    <v-card>
-      <v-card-title class="d-flex align-center">
-        <v-icon size="20" color="primary">mdi-shield-key</v-icon>
-        <span>{{ dialogTitle }}</span>
-        <v-spacer/>
-        <v-btn icon variant="text" size="small" rounded="lg" :aria-label="$t('common.actions.close')" @click="$emit('update:modelValue', false)">
+    <v-card class="permission-dialog">
+      <v-card-title class="permission-dialog__header">
+        <v-icon size="20" color="primary" class="flex-shrink-0">mdi-shield-key</v-icon>
+        <span class="permission-dialog__title">{{ dialogTitle }}</span>
+        <v-btn
+          icon
+          variant="text"
+          size="small"
+          rounded="lg"
+          class="permission-dialog__close"
+          :aria-label="$t('common.actions.close')"
+          @click="$emit('update:modelValue', false)"
+        >
           <v-icon size="18">mdi-close</v-icon>
         </v-btn>
       </v-card-title>
@@ -317,60 +324,70 @@ export default defineComponent({
         <div class="mt-2 text-grey">{{ $t('plugin.empty.noPermissions') }}</div>
       </v-card-text>
 
-      <v-card-text v-else>
+      <v-card-text v-else class="permission-dialog__body">
         <v-alert :type="isEnableApproval ? 'warning' : 'info'" variant="tonal" class="mb-4" density="compact">
           {{ instruction }}
         </v-alert>
 
-        <div v-for="group in approvalGroups" :key="group.pluginId" class="mb-5">
-          <div v-if="approvalGroups.length > 1" class="text-subtitle-2 mb-2">
-            {{ group.pluginName }} <span class="text-caption text-medium-emphasis">({{ group.pluginId }})</span>
+        <div v-for="group in approvalGroups" :key="group.pluginId" class="permission-group mb-5">
+          <div v-if="approvalGroups.length > 1" class="permission-group__plugin-title mb-3">
+            <span>{{ group.pluginName }}</span>
+            <span class="text-caption text-medium-emphasis">({{ group.pluginId }})</span>
           </div>
-          <div v-for="category in permissionGroupsFor(group)" :key="`${group.pluginId}:${category.id}`" class="mb-4">
-            <div class="text-subtitle-2 mb-2">{{ category.label }}</div>
-            <div v-for="(details, risk) in category.risks" :key="`${group.pluginId}:${category.id}:${risk}`" class="mb-4">
-            <div class="d-flex align-center mb-2">
-              <v-chip :color="getRiskColor(risk)" size="small" variant="tonal" class="mr-2">
-                {{ getRiskLabel(risk) }}
-              </v-chip>
-              <span class="text-body-2 text-grey">{{ $t('plugin.permission.count', {count: details.length}) }}</span>
+          <div v-for="category in permissionGroupsFor(group)" :key="`${group.pluginId}:${category.id}`" class="permission-category mb-4">
+            <div class="permission-category__title">{{ category.label }}</div>
+            <div v-for="(details, risk) in category.risks" :key="`${group.pluginId}:${category.id}:${risk}`" class="permission-risk mb-4">
+              <div class="permission-risk__header">
+                <v-chip :color="getRiskColor(risk)" size="small" variant="tonal" rounded="lg">
+                  {{ getRiskLabel(risk) }}
+                </v-chip>
+                <span class="permission-risk__count">{{ $t('plugin.permission.count', {count: details.length}) }}</span>
+              </div>
+              <v-list density="comfortable" class="sm-outlined-list permission-list">
+                <template v-for="detail in details" :key="detail.permission">
+                  <v-list-item
+                    class="permission-item"
+                    :class="{ 'permission-item--locked': isRequiredLocked(detail) }"
+                    @click="togglePermission(group, detail)"
+                  >
+                    <template v-slot:prepend>
+                      <v-checkbox-btn
+                        :model-value="isApproved(group, detail)"
+                        color="primary"
+                        class="permission-item__checkbox"
+                        :disabled="isRequiredLocked(detail)"
+                        :aria-label="detail.permission"
+                        @click.stop
+                        @update:model-value="setPermission(group, detail.permission, $event)"
+                      />
+                    </template>
+                    <v-list-item-title class="permission-item__title">
+                      <span class="permission-item__code">{{ detail.permission }}</span>
+                      <v-chip size="x-small" :color="detail.required === false ? 'grey' : 'primary'" variant="tonal" rounded="lg">
+                        {{ detail.required === false ? $t('plugin.permission.optional') : $t('plugin.permission.required') }}
+                      </v-chip>
+                    </v-list-item-title>
+                    <v-list-item-subtitle class="permission-detail">
+                      <div v-if="localizeText(detail.purpose)" class="permission-detail__row">
+                        <span class="permission-detail__label">{{ $t('plugin.permission.purpose') }}:</span>
+                        <span class="permission-detail__value">{{ localizeText(detail.purpose) }}</span>
+                      </div>
+                      <div v-if="localizeText(detail.effect)" class="permission-detail__row">
+                        <span class="permission-detail__label">{{ $t('plugin.permission.effect') }}:</span>
+                        <span class="permission-detail__value">{{ localizeText(detail.effect) }}</span>
+                      </div>
+                      <div v-if="detail.warning" class="permission-detail__warning">
+                        <v-icon size="14" color="warning" class="permission-detail__warning-icon">mdi-alert-outline</v-icon>
+                        <div class="permission-detail__warning-text">
+                          <span class="permission-detail__label">{{ $t('plugin.permission.systemWarning') }}:</span>
+                          <span class="permission-detail__value">{{ detail.warning }}</span>
+                        </div>
+                      </div>
+                    </v-list-item-subtitle>
+                  </v-list-item>
+                </template>
+              </v-list>
             </div>
-            <v-list density="compact" variant="outlined" class="pa-0">
-              <template v-for="detail in details" :key="detail.permission">
-                <v-list-item @click="togglePermission(group, detail)">
-                  <template v-slot:prepend>
-                    <v-checkbox-btn
-                      :model-value="isApproved(group, detail)"
-                      color="primary"
-                      :disabled="isRequiredLocked(detail)"
-                      @click.stop
-                      @update:model-value="setPermission(group, detail.permission, $event)"
-                    />
-                  </template>
-                  <v-list-item-title class="font-mono text-body-2 d-flex align-center flex-wrap ga-2">
-                    <span>{{ detail.permission }}</span>
-                    <v-chip size="x-small" :color="detail.required === false ? 'grey' : 'primary'" variant="tonal">
-                      {{ detail.required === false ? $t('plugin.permission.optional') : $t('plugin.permission.required') }}
-                    </v-chip>
-                  </v-list-item-title>
-                  <v-list-item-subtitle class="text-caption permission-detail">
-                    <div v-if="localizeText(detail.purpose)">
-                      <strong>{{ $t('plugin.permission.purpose') }}:</strong>
-                      {{ localizeText(detail.purpose) }}
-                    </div>
-                    <div v-if="localizeText(detail.effect)">
-                      <strong>{{ $t('plugin.permission.effect') }}:</strong>
-                      {{ localizeText(detail.effect) }}
-                    </div>
-                    <div v-if="detail.warning">
-                      <strong>{{ $t('plugin.permission.systemWarning') }}:</strong>
-                      {{ detail.warning }}
-                    </div>
-                  </v-list-item-subtitle>
-                </v-list-item>
-              </template>
-            </v-list>
-          </div>
           </div>
         </div>
 
@@ -386,10 +403,10 @@ export default defineComponent({
 
       <v-card-actions v-if="!loading && requestedPermissionCount > 0">
         <v-spacer/>
-        <v-btn variant="text" @click="$emit('update:modelValue', false)">
+        <v-btn variant="text" rounded="lg" @click="$emit('update:modelValue', false)">
           {{ $t('common.actions.cancel') }}
         </v-btn>
-        <v-btn color="primary" variant="tonal" :disabled="!canSavePermissions" @click="savePermissions">
+        <v-btn color="primary" variant="tonal" rounded="lg" :disabled="!canSavePermissions" @click="savePermissions">
           {{ isContinueApproval ? $t('plugin.actions.approveAndContinue') : isEnableApproval ? $t('plugin.actions.approveAndEnable') : $t('plugin.actions.savePermissions') }}
         </v-btn>
       </v-card-actions>
@@ -398,11 +415,161 @@ export default defineComponent({
 </template>
 
 <style scoped>
-.font-mono {
-  font-family: monospace;
+.permission-dialog__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.permission-dialog__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.permission-dialog__close {
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+}
+
+.permission-group__plugin-title {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.permission-category__title {
+  margin-bottom: 8px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: rgb(var(--v-theme-on-surface));
+}
+
+.permission-risk__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.permission-risk__count {
+  font-size: 0.78rem;
+  color: var(--sm-muted);
+}
+
+.permission-item:hover {
+  background: rgba(var(--v-theme-on-surface), 0.03);
+}
+
+.permission-item--locked {
+  cursor: default;
+}
+
+.permission-item :deep(.v-list-item__prepend) {
+  align-self: flex-start;
+  padding-top: 0;
+}
+
+.permission-item :deep(.v-list-item__spacer) {
+  width: 10px;
+}
+
+.permission-item__checkbox {
+  margin-top: -6px;
+  margin-bottom: -6px;
+  margin-inline-start: -6px;
+}
+
+.permission-item__title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.permission-item__code {
+  min-inline-size: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: rgb(var(--v-theme-on-surface));
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .permission-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-inline-size: 0;
+  max-width: 100%;
+  -webkit-line-clamp: unset;
+  -webkit-box-orient: initial;
+  overflow: visible;
+  text-overflow: clip;
   white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  opacity: 1;
+}
+
+.permission-detail__row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  min-inline-size: 0;
+}
+
+.permission-detail__label {
+  font-weight: 600;
+  color: var(--sm-muted);
+  flex: 0 0 auto;
+}
+
+.permission-detail__value {
+  min-inline-size: 0;
+  color: rgba(var(--v-theme-on-surface), 0.86);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.permission-detail__warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 2px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border-inline-start: 2px solid rgba(var(--v-theme-warning), 0.72);
+  background: rgba(var(--v-theme-warning), 0.08);
+}
+
+.permission-detail__warning-icon {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+
+.permission-detail__warning-text {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  min-inline-size: 0;
+}
+
+@media screen and (max-width: 600px) {
+  .permission-item :deep(.v-list-item__spacer) {
+    width: 6px;
+  }
 }
 </style>

@@ -1347,7 +1347,7 @@ onBeforeUnmount(() => {
             <div class="text-subtitle-2 mb-2">{{ $t('plugin.agreement.usageGuide') }}</div>
             <div class="text-body-2">{{ localizeText(pendingUsageGuide) }}</div>
           </div>
-          <v-list density="compact" variant="outlined" class="pa-0">
+          <v-list density="compact" class="sm-outlined-list pa-0">
             <v-list-item v-for="agreement in pendingAgreements" :key="agreement.id">
               <template v-slot:prepend>
                 <v-checkbox-btn
@@ -2120,6 +2120,16 @@ onBeforeUnmount(() => {
   min-width: 0;
   white-space: normal;
 }
+.plugin-delete-option :deep(.v-list-item-subtitle) {
+  display: block;
+  -webkit-line-clamp: unset;
+  -webkit-box-orient: initial;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
 
 .plugin-content {
   min-width: 0;
@@ -2490,8 +2500,14 @@ onBeforeUnmount(() => {
   padding: 12px;
 }
 .agreement-content {
+  display: block;
+  -webkit-line-clamp: unset;
+  -webkit-box-orient: initial;
+  overflow: visible;
+  text-overflow: clip;
   white-space: pre-wrap;
   word-break: break-word;
+  overflow-wrap: anywhere;
   line-height: 1.5;
 }
 

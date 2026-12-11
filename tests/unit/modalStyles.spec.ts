@@ -104,4 +104,38 @@ describe('全局模态框样式契约', () => {
       expect(content, `${file} 不应保留 76px 过高确认框头`).not.toContain('min-height: 76px')
     }
   })
+
+  it('分栏列表容器去除 outlined 单行白框并解除副标题单行截断', () => {
+    const list = document.createElement('div')
+    list.className = 'v-list sm-outlined-list'
+    list.innerHTML = `
+      <div class="v-list-item v-list-item--one-line">
+        <div class="v-list-item__content">
+          <div class="v-list-item-title">cache:node_output:delete</div>
+          <div class="v-list-item-subtitle">
+            <div>用途: 访问缓存命名空间 node_output</div>
+            <div>影响: 仅通过宿主逻辑命名空间读写</div>
+            <div>系统提示: 允许插件访问逻辑缓存命名空间 node_output。</div>
+          </div>
+        </div>
+      </div>
+    `
+    document.body.append(list)
+    fixtures.push(list)
+
+    const item = list.querySelector('.v-list-item')!
+    const title = list.querySelector('.v-list-item-title')!
+    const subtitle = list.querySelector('.v-list-item-subtitle')!
+
+    expect(getComputedStyle(list).paddingTop).toBe('0px')
+    expect(getComputedStyle(list).borderRadius).toBe('8px')
+    expect(getComputedStyle(list).borderTopWidth).toBe('1px')
+    expect(getComputedStyle(item).alignItems).toBe('flex-start')
+    expect(getComputedStyle(title).whiteSpace).toBe('normal')
+    expect(getComputedStyle(title).overflow).toBe('visible')
+    expect(getComputedStyle(subtitle).display).toBe('flex')
+    expect(getComputedStyle(subtitle).overflow).toBe('visible')
+    expect(getComputedStyle(subtitle).textOverflow).toBe('clip')
+    expect(getComputedStyle(subtitle).whiteSpace).toBe('normal')
+  })
 })

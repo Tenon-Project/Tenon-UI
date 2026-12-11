@@ -211,8 +211,7 @@ export default defineComponent({
         <v-list
           v-if="riskAgreements('pip_sources').length > 0"
           density="compact"
-          variant="outlined"
-          class="mb-4"
+          class="sm-outlined-list mb-4"
         >
           <v-list-item
             v-for="agreement in riskAgreements('pip_sources')"
@@ -307,7 +306,7 @@ export default defineComponent({
           <div class="mt-2 text-grey">{{ $t('plugin.empty.noPackages') }}</div>
         </div>
 
-        <v-list v-else density="compact" variant="outlined">
+        <v-list v-else density="compact" class="sm-outlined-list sm-outlined-list--compact">
           <v-list-item
             v-for="pkg in packages"
             :key="pkg.name"
@@ -343,5 +342,16 @@ export default defineComponent({
 <style scoped>
 .font-mono {
   font-family: monospace;
+}
+
+.agreement-content {
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  -webkit-line-clamp: unset;
+  -webkit-box-orient: initial;
+  overflow: visible;
+  text-overflow: clip;
 }
 </style>

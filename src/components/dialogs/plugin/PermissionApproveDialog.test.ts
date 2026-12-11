@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { shallowMount } from '@vue/test-utils'
+import { mount, shallowMount } from '@vue/test-utils'
+import { createVuetify } from 'vuetify'
+import * as components from 'vuetify/components'
+import * as directives from 'vuetify/directives'
 
 const mocks = vi.hoisted(() => ({
   approvePermissionsApi: vi.fn(),
@@ -103,5 +106,53 @@ describe('PermissionApproveDialog dependency approvals', () => {
       ['command.execute'],
       { require_required: true },
     )
+  })
+
+  it('uses sm-outlined-list without per-item outlined boxes and renders full purpose/effect/warning without truncation', async () => {
+    const vuetify = createVuetify({ components, directives })
+    const wrapper = mount(PermissionApproveDialog, {
+      props: {
+        modelValue: true,
+        pluginId: 'example-agent',
+        pluginName: 'Agent Core',
+        approvalMode: 'enable',
+        permissionDetails: [{
+          permission: 'cache:node_output:delete',
+          group: 'cache',
+          risk: 'medium',
+          required: true,
+          purpose: '访问缓存命名空间 node_output',
+          effect: '仅通过宿主逻辑命名空间读写',
+          warning: '允许插件访问逻辑缓存命名空间 node_output。',
+        }],
+      },
+      global: {
+        plugins: [vuetify],
+        stubs: {
+          'v-dialog': {
+            props: ['modelValue'],
+            template: '<div class="v-dialog-stub" v-if="modelValue"><slot /></div>',
+          },
+        },
+        mocks: {
+          $t: (key: string) => key,
+          $te: () => false,
+          $i18n: { locale: 'zh-CN' },
+        },
+      },
+    })
+
+    await (wrapper.vm as any).loadData()
+
+    const list = wrapper.find('.permission-list')
+    const item = wrapper.find('.permission-item')
+    const subtitle = wrapper.find('.permission-detail')
+    expect(list.exists()).toBe(true)
+    expect(list.classes()).toContain('sm-outlined-list')
+    expect(item.classes()).not.toContain('v-list-item--variant-outlined')
+    expect(subtitle.text()).toContain('访问缓存命名空间 node_output')
+    expect(subtitle.text()).toContain('仅通过宿主逻辑命名空间读写')
+    expect(subtitle.text()).toContain('允许插件访问逻辑缓存命名空间 node_output。')
+    wrapper.unmount()
   })
 })
