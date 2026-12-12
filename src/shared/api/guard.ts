@@ -125,6 +125,7 @@ export interface GuardConfirmationItem {
   created_at: string
   confirmed_at: string | null
   cooldown_until: string | null
+  can_cancel?: boolean
   result: Record<string, unknown>
   preview: { blocks: GuardPreviewBlock[] } | null
 }
@@ -405,6 +406,7 @@ export async function guardActInfo(ticket: string): Promise<{
   risk: GuardRisk
   strength: GuardConfirmStrength
   step_up_required: boolean
+  confirmation_phrase?: string
   preview: { blocks: GuardPreviewBlock[] } | null
   payload_hash: string
 }> {

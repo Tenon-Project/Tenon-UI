@@ -14,7 +14,7 @@
       {{ error }}
     </v-alert>
 
-    <v-tabs v-model="tab" color="primary" show-arrows @update:model-value="onTabChange">
+    <v-tabs v-model="tab" color="primary" show-arrows>
       <v-tab v-for="item in tabs" :key="item.value" :value="item.value">
         <v-icon start>{{ item.icon }}</v-icon>
         {{ t(item.labelKey) }}
@@ -79,6 +79,18 @@
               <v-chip size="small" :color="statusColor(item.status)" variant="tonal">{{ t(`guard.status.${item.status}`) }}</v-chip>
             </template>
             <template #[`item.created_at`]="{ item }">{{ formatTime(item.created_at) }}</template>
+            <template #[`item.actions`]="{ item }">
+              <v-btn
+                v-if="item.can_cancel"
+                variant="text"
+                size="small"
+                :loading="cancellingConfirmation === item.id"
+                :disabled="Boolean(cancellingConfirmation)"
+                @click="cancelConfirmation(item)"
+              >
+                {{ t('common.actions.cancel') }}
+              </v-btn>
+            </template>
           </v-data-table-server>
         </template>
 
@@ -347,12 +359,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef } from 'vue'
+import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { hasPermission, useSessionUserStore } from '@/shared/session/user'
 import {
   guardConfirmations,
+  guardCancelConfirmation,
   guardGrants,
   guardNudge,
   guardRequestDetail,
@@ -427,7 +440,9 @@ const total = ref(0)
 const page = ref(1)
 const pageSize = ref(20)
 const confirmations = ref<GuardConfirmationItem[]>([])
+const cancellingConfirmation = ref('')
 const grants = ref<GuardGrantItem[]>([])
+let initialTabResolved = false
 
 const detailOpen = ref(false)
 const detail = ref<GuardRequestItem | null>(null)
@@ -488,6 +503,7 @@ const confirmationHeaders = computed(() => [
   { title: t('guard.columns.summary'), key: 'summary', sortable: false },
   { title: t('guard.columns.status'), key: 'status', sortable: false },
   { title: t('guard.columns.createdAt'), key: 'created_at', sortable: false },
+  { title: '', key: 'actions', sortable: false, align: 'end' as const },
 ])
 
 const grantHeaders = computed(() => [
@@ -508,22 +524,13 @@ const grantLifetimeOptions = computed(() => [
 ])
 
 onMounted(async () => {
-  guardCenterMeta()
-    .then((meta) => {
-      preset.value = meta.preset
-      if (
-        meta.preset === 'personal'
-        && ['inbox', 'mine', 'done', 'review'].includes(tab.value)
-      ) {
-        tab.value = 'confirmations'
-      }
-    })
-    .catch(() => {
-      // 预设读取失败不影响审批中心本身；按非个人预设展示完整入口。
-    })
-  if (typeof route.query.confirmation === 'string') {
-    tab.value = 'confirmations'
-  }
+  const meta = await guardCenterMeta().catch(() => null)
+  if (meta) preset.value = meta.preset
+  if (
+    typeof route.query.confirmation === 'string'
+    || (preset.value === 'personal' && ['inbox', 'mine', 'done', 'review'].includes(tab.value))
+  ) tab.value = 'confirmations'
+  initialTabResolved = true
   await load()
   const requestId = typeof route.query.request === 'string' ? route.query.request : ''
   if (!requestId) return
@@ -551,9 +558,23 @@ function reload() {
   load()
 }
 
-function onTabChange() {
+watch(tab, () => {
+  if (!initialTabResolved) return
   page.value = 1
-  load()
+  void load()
+}, { flush: 'sync' })
+
+async function cancelConfirmation(item: GuardConfirmationItem) {
+  if (!item.can_cancel || cancellingConfirmation.value) return
+  cancellingConfirmation.value = item.id
+  try {
+    await guardCancelConfirmation(item.id)
+    await loadConfirmations()
+  } catch (err) {
+    notify(errorMessage(err), 'error')
+  } finally {
+    cancellingConfirmation.value = ''
+  }
 }
 
 async function loadRequests() {
