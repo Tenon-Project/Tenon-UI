@@ -21,7 +21,9 @@ async function gotoUsers(page: Page): Promise<void> {
   await waitForTableRows(page, 1)
 }
 
-/** 按用户名搜索（用户表为服务端搜索；回车触发）。 */
+/** 按用户名搜索（用户表为服务端搜索；v-model 变化 watch + debounce 触发，
+ *  无 Enter handler——同值 fill 不触发新查询，删除后的空态依赖删除成功时
+ *  列表组件 emit('update') 的带当前关键词重拉）。 */
 async function searchUser(page: Page, name: string): Promise<void> {
   const box = page.locator('#searchUser').first()
   await box.waitFor({ state: 'visible', timeout: 15_000 })
