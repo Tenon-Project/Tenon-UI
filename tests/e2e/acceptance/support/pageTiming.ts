@@ -40,7 +40,7 @@ export const test = base.extend({
         at: new Date().toISOString(),
       })
     }
-    const originalGoto = page.goto
+    const originalGoto = page.goto.bind(page)
     page.goto = ((url: string | URL, options?: { waitUntil?: string }) => {
       const started = Date.now()
       return originalGoto(url, options).then((response) => {
@@ -48,7 +48,7 @@ export const test = base.extend({
         return response
       })
     }) as Page['goto']
-    const originalReload = page.reload
+    const originalReload = page.reload.bind(page)
     page.reload = ((options?: { waitUntil?: string }) => {
       const started = Date.now()
       return originalReload(options).then((response) => {
