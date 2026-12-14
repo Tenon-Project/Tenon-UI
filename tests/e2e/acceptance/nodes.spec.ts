@@ -8,11 +8,16 @@ test.describe('@nodes 节点管理', () => {
   test('节点列表渲染且 CPU 节点在线', async ({ page }) => {
     await loginAs(page, 'admin')
     await page.goto('/node_manager/nodeList', { waitUntil: 'domcontentloaded' })
-    // 默认卡片视图（SimpleView）：节点名与在线状态胶囊可见
+    // 节点名与在线胶囊同源于一次 GET /api/nodes/（baseData.online）。
+    // 面板高负载时该请求可能超过 30s（axios 无前端超时，骨架屏常驻直到
+    // 响应到达）：两断言共用一个收敛窗口，且总时长留在每测试预算内
+    // （登录 ~20s + 窗口 90s < 宿主 base 120s）。
     const cpuName = pStr('node_cpu_name')
     const name = page.getByText(cpuName).first()
     const onlinePill = page.locator('.machine-status-pill--online').first()
-    await expect(name).toBeVisible({ timeout: 30_000 })
-    await expect(onlinePill).toBeVisible({ timeout: 30_000 })
+    await expect(async () => {
+      await expect(name).toBeVisible()
+      await expect(onlinePill).toBeVisible()
+    }).toPass({ timeout: 90_000 })
   })
 })
