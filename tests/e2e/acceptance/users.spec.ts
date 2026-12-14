@@ -37,6 +37,13 @@ async function searchUser(page: Page, name: string): Promise<void> {
 /** 新建对话框内按名称选权限组（角色选择是 radio 表格，非下拉）。 */
 async function pickRole(dialog: ReturnType<Page['locator']>, pattern: RegExp): Promise<string | null> {
   const rows = dialog.locator('table tbody tr')
+  // 角色列表由 permissionGroupTable 在 mounted 后异步拉取（API 返回前 0 行）：
+  // 必须等行出现再计数，否则打开对话框后的瞬间计数恒为 0（真实验收竞态）
+  try {
+    await rows.first().waitFor({ state: 'visible', timeout: 20_000 })
+  } catch {
+    return null
+  }
   const count = await rows.count()
   for (let i = 0; i < count; i++) {
     const row = rows.nth(i)

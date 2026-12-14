@@ -23,8 +23,10 @@ test.describe('@plugins 插件管理', () => {
 
   test('搜索过滤命中与无匹配空态', async ({ page }) => {
     const items = await gotoPlugins(page)
+    // title 元素包裹「名称 + 状态 chip」（innerText 含换行）：搜索关键词只取
+    // 首行名称，整段填入搜索框会因含状态文案而无匹配（真实验收失败根因）
     const name = (await items.first().locator('.v-list-item-title').first()
-      .innerText()).trim()
+      .innerText()).trim().split('\n')[0].trim()
     const box = page.getByPlaceholder(/搜索插件|Search plugins/i).first()
     await box.fill(name)
     await expect(items.filter({ hasText: name }).first()).toBeVisible()
@@ -41,7 +43,9 @@ test.describe('@plugins 插件管理', () => {
     }
     const target = enabled.first()
     const chipBefore = (await target.locator('.v-chip').first().innerText()).trim()
-    await target.getByRole('switch').click()
+    // Vuetify v-switch 无 role="switch"（内部为 input[type=checkbox]，可见轨道
+    // 是带 onClick 的 div.v-switch__track）：直接点击可见轨道，等价用户手势
+    await target.locator('.v-switch__track').first().click()
     const dialog = page.getByRole('dialog').last()
     await expect(dialog.getByText(/禁用插件|Disable plugin/i)).toBeVisible()
     await dialog.getByRole('button', { name: /取消|Cancel/i }).click()
