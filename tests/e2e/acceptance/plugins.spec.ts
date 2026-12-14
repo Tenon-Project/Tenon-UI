@@ -43,9 +43,11 @@ test.describe('@plugins 插件管理', () => {
     }
     const target = enabled.first()
     const chipBefore = (await target.locator('.v-chip').first().innerText()).trim()
-    // Vuetify v-switch 无 role="switch"（内部为 input[type=checkbox]，可见轨道
-    // 是带 onClick 的 div.v-switch__track）：直接点击可见轨道，等价用户手势
-    await target.locator('.v-switch__track').first().click()
+    // Vuetify v-switch 无 role="switch"；可见轨道 .v-switch__track 又被透明的
+    // input[type=checkbox]（.v-selection-control__input）盖住并拦截指针事件——
+    // 真实用户点击落点就是这个 input（点击后 change 触发开关），直接点
+    // track div 会被 input 挡住而 30s 超时（真实验收实证）
+    await target.locator('input[type="checkbox"]').first().click()
     const dialog = page.getByRole('dialog').last()
     await expect(dialog.getByText(/禁用插件|Disable plugin/i)).toBeVisible()
     await dialog.getByRole('button', { name: /取消|Cancel/i }).click()
