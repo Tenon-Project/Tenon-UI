@@ -2,7 +2,7 @@
 // 凭据一律来自验收参数桥；admin 若已绑定 2FA 则自动取 TOTP 码。
 // 登录页 2FA 面板为 .two-factor-panel（Vuetify v-otp-input 分段框，6 位）；
 // 高危操作的「操作验证」对话框与登录页共用同一分段框组件。
-import { type Page } from '@playwright/test'
+import { type Locator, type Page } from '@playwright/test'
 import { loadParams, pStr } from './params'
 import { totp } from './totp'
 
@@ -37,6 +37,23 @@ function submitButton(page: Page) {
 }
 
 /**
+ * 等待登录提交的终态：离开 /login（直接成功）或 2FA 面板出现。
+ * 统一 deadline 轮询两种终态——高负载下登录 POST 可达 20s+，固定探测
+ * 窗口会把「面板出现得晚」误判成「无 2FA」，使后续等待落空。
+ */
+async function waitForLoginOutcome(
+  page: Page, otpField: Locator, ms = 60_000,
+): Promise<'done' | 'otp'> {
+  const deadline = Date.now() + ms
+  while (Date.now() < deadline) {
+    if (!page.url().includes('/login')) return 'done'
+    if (await otpField.isVisible().catch(() => false)) return 'otp'
+    await page.waitForTimeout(500)
+  }
+  throw new Error(`登录未在 ${ms / 1000}s 内完成（仍停留 /login 且无 2FA 面板）`)
+}
+
+/**
  * 在真实登录页完成登录。
  * - 未绑定 2FA：提交后直接跳离 /login；
  * - 已绑定 2FA：登录页切 .two-factor-panel 双因子面板，
@@ -51,14 +68,11 @@ export async function loginAs(page: Page, role: AcceptanceRole): Promise<void> {
   await submitButton(page).click()
 
   const otpField = page.locator('.two-factor-panel .v-otp-input__field').first()
-  const needOtp = cred.probeTotp
-    ? await otpField.waitFor({ state: 'visible', timeout: 20_000 })
-        .then(() => true).catch(() => false)
-    : false
-  if (!needOtp) {
-    await page.waitForURL((u) => !String(u).includes('/login'), { timeout: 20_000 })
-    return
-  }
+  const outcome = cred.probeTotp
+    ? await waitForLoginOutcome(page, otpField)
+    : await page.waitForURL((u) => !String(u).includes('/login'), { timeout: 60_000 })
+        .then(() => 'done' as const)
+  if (outcome !== 'otp') return
   const code = totpCodeOrNull()
   if (!code) {
     throw new Error('面板要求 2FA 但验收参数缺 totp_secret（先执行 acceptance discover）')
@@ -67,7 +81,7 @@ export async function loginAs(page: Page, role: AcceptanceRole): Promise<void> {
   // 分段框 maxlength=1：整段 fill 会被截断，真实键入 + 组件按段自动前进
   await page.keyboard.type(code, { delay: 60 })
   await submitButton(page).click()
-  await page.waitForURL((u) => !String(u).includes('/login'), { timeout: 30_000 })
+  await page.waitForURL((u) => !String(u).includes('/login'), { timeout: 60_000 })
 }
 
 /** 登出（用户菜单 → 退出登录）。 */
