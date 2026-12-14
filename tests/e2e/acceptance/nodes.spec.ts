@@ -1,6 +1,7 @@
 // @nodes 节点管理验收：节点列表渲染且验收 CPU 节点在线。
 // 节点接线（nodeops attach）在套件运行前完成，此处只验证页面侧可见性。
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { test } from './support/pageTiming'
 import { loginAs } from './support/auth'
 import { pStr } from './support/params'
 

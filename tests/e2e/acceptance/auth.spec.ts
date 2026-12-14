@@ -1,5 +1,6 @@
 // @auth 登录与 2FA 验收：真实登录页表单 + 双因子面板，不绕过 UI。
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { test } from './support/pageTiming'
 import { loginAs } from './support/auth'
 import { pStr } from './support/params'
 

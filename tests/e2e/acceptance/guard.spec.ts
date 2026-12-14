@@ -1,5 +1,6 @@
 // @guard 确认中心（guard）验收：审批与确认页渲染、tab 完整性、设置页可达。
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { test } from './support/pageTiming'
 import { loginAs } from './support/auth'
 
 test.describe('@guard 确认中心', () => {

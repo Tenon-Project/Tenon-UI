@@ -1,7 +1,8 @@
 // @degradation 降级 UI（S3）验收：运行于 s3_degrade 运维阶段之后、s3_recover 之前。
 // 调研结论：前端无全局降级 banner；降级/恢复经域事件通知超管，页面侧可观测面为
 // 「面板仍可用 + 消息中心收到降级通知」。此处按该契约断言。
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { test } from './support/pageTiming'
 import { loginAs } from './support/auth'
 
 test.describe('@degradation 降级 UI（S3）', () => {

@@ -1,6 +1,7 @@
 // @users 用户管理 CRUD 验收：真实 UI 列表/搜索/新建/删除 + 角色账号供给 + 无权限 403。
 // 幂等语义：临时账号先清理再创建；dev1/viewer1 存在即跳过创建（密码取验收参数，跨轮稳定）。
-import { expect, test, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
+import { test } from './support/pageTiming'
 import { loginAs } from './support/auth'
 import { loadParams, pStr } from './support/params'
 import { tableRow, waitForTableRows } from './support/vuetify'

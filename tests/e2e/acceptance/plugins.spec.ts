@@ -1,7 +1,8 @@
 // @plugins 插件管理验收：列表渲染/搜索过滤/空态/禁用确认对话框（取消不改状态）。
 // 真实的启用/禁用状态机由栈准备阶段（enable_plugins 审批闭环）与插件域套件覆盖；
 // 此处验证管理页 UI 契约，取消操作保证无数据面副作用。
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { test } from './support/pageTiming'
 import { loginAs } from './support/auth'
 
 const ITEMS = '.plugin-list__item'
