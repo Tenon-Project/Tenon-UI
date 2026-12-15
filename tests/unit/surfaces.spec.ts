@@ -75,7 +75,9 @@ describe('公共表面样式契约', () => {
     document.body.append(panel)
     fixtures.push(panel)
     expect(getComputedStyle(panel).overflow).toBe('hidden')
-    expect(getComputedStyle(panel).transition).toContain('height 300ms')
+    const transition = getComputedStyle(panel).transition
+    expect(transition).toContain('opacity')
+    expect(transition).toContain('transform')
   })
   it('底部面板共享圆角、滚动边界和固定标题栏', () => {
     const sheet = document.createElement('div')

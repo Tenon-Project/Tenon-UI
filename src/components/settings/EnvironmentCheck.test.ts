@@ -26,12 +26,27 @@ const stubs = {
 describe('EnvironmentCheck', () => {
   afterEach(() => vi.useRealTimers())
 
+  it('distinguishes a failed check from an empty result and supports retry', async () => {
+    mocks.check.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({
+      data: { os: {}, is_root: false, components: [] },
+    })
+    const wrapper = mount(EnvironmentCheck, { global: { stubs, mocks: { $t: (key: string) => key } } })
+    await flushPromises()
+    expect(wrapper.find('.app-error-state').exists()).toBe(true)
+    expect(wrapper.find('.app-empty-state').exists()).toBe(false)
+    await wrapper.get('.app-error-state button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.app-error-state').exists()).toBe(false)
+    expect(wrapper.find('.app-empty-state').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('settles a pending poll without a post-unmount status request', async () => {
     vi.useFakeTimers()
     mocks.check.mockResolvedValue({ data: { os: {}, is_root: false, components: [] } })
     mocks.install.mockResolvedValue({ data: { task_id: 'task-1' } })
 
-    const wrapper = mount(EnvironmentCheck, { global: { stubs } })
+    const wrapper = mount(EnvironmentCheck, { global: { stubs, mocks: { $t: (key: string) => key } } })
     await flushPromises()
     const install = (wrapper.vm as any).handleInstall('uv')
     await flushPromises()

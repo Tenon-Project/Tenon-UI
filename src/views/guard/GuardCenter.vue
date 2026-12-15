@@ -28,14 +28,21 @@
             :headers="grantHeaders"
             :items="grants"
             :items-length="grants.length"
-            :loading="loading"
+            hide-no-data
             item-value="id"
             no-data-text=""
             :items-per-page="50"
             hide-default-footer
           >
-            <template #no-data>
-              <div class="text-center text-medium-emphasis pa-6">{{ t('guard.empty.grants') }}</div>
+            <template #thead="{ columns, items: visibleRows }">
+              <AppTableState
+                :columns="columns"
+                :empty="visibleRows.length === 0"
+                :loading="loading"
+                :rows="4"
+                icon="mdi-shield-check-outline"
+                :title="t('guard.empty.grants')"
+              />
             </template>
             <template #[`item.kind_id`]="{ item }">
               <span class="text-body-2">{{ kindLabel(item.kind_id) }}</span>
@@ -66,26 +73,49 @@
             :headers="confirmationHeaders"
             :items="confirmations"
             :items-length="confirmations.length"
-            :loading="loading"
+            hide-no-data
             item-value="id"
             no-data-text=""
             :items-per-page="50"
             hide-default-footer
           >
-            <template #no-data>
-              <div class="text-center text-medium-emphasis pa-6">{{ t('guard.empty.confirmations') }}</div>
+            <template #thead="{ columns, items: visibleRows }">
+              <AppTableState
+                :columns="columns"
+                :empty="visibleRows.length === 0"
+                :loading="loading"
+                :rows="4"
+                icon="mdi-check-decagram-outline"
+                :title="t('guard.empty.confirmations')"
+              />
             </template>
             <template #[`item.status`]="{ item }">
               <v-chip size="small" :color="statusColor(item.status)" variant="tonal">{{ t(`guard.status.${item.status}`) }}</v-chip>
             </template>
-            <template #[`item.created_at`]="{ item }">{{ formatTime(item.created_at) }}</template>
+            <template #[`item.created_at`]="{ item }">
+              {{ formatTime(item.created_at) }}
+              <div v-if="item.status === 'challenged' && item.challenge_expires_at" class="text-caption">
+                {{ t('guard.confirmBy', { time: formatTime(item.challenge_expires_at) }) }}
+              </div>
+            </template>
             <template #[`item.actions`]="{ item }">
+              <v-btn
+                v-if="item.can_reissue"
+                variant="text"
+                size="small"
+                color="primary"
+                :loading="reissuingConfirmation === item.id"
+                :disabled="Boolean(reissuingConfirmation || cancellingConfirmation)"
+                @click="reissueConfirmation(item)"
+              >
+                {{ t('guard.reissueLink') }}
+              </v-btn>
               <v-btn
                 v-if="item.can_cancel"
                 variant="text"
                 size="small"
                 :loading="cancellingConfirmation === item.id"
-                :disabled="Boolean(cancellingConfirmation)"
+                :disabled="Boolean(cancellingConfirmation || reissuingConfirmation)"
                 @click="cancelConfirmation(item)"
               >
                 {{ t('common.actions.cancel') }}
@@ -112,15 +142,22 @@
             :items="requests"
             :items-length="total"
             :hide-default-footer="total === 0"
-            :loading="loading"
+            hide-no-data
             item-value="id"
             show-select
             no-data-text=""
             :items-per-page-options="[10, 20, 50]"
             @update:options="loadRequests"
           >
-            <template #no-data>
-              <div class="text-center text-medium-emphasis pa-6">{{ t('guard.empty.requests') }}</div>
+            <template #thead="{ columns, items: visibleRows }">
+              <AppTableState
+                :columns="columns"
+                :empty="visibleRows.length === 0"
+                :loading="loading"
+                :rows="5"
+                icon="mdi-inbox-outline"
+                :title="t('guard.empty.requests')"
+              />
             </template>
             <template #[`item.summary`]="{ item }">
               <div class="d-flex flex-column">
@@ -164,59 +201,24 @@
       </v-window-item>
     </v-window>
 
-    <v-navigation-drawer v-model="detailOpen" location="right" temporary :width="560">
+    <v-navigation-drawer v-model="detailOpen" location="right" temporary :width="640">
       <div v-if="detail" class="pa-5">
-        <div class="d-flex align-start justify-space-between ga-3 mb-4">
-          <div>
-            <div class="text-h6">{{ detail.summary || detail.kind_id }}</div>
-            <div class="text-caption text-medium-emphasis">{{ kindLabel(detail.kind_id, detail.kind_labels) }}</div>
-          </div>
+        <div class="d-flex align-center justify-space-between ga-3 mb-2">
+          <div class="text-subtitle-1 font-weight-bold">{{ t('guard.detail.title') }}</div>
           <v-btn icon="mdi-close" variant="text" @click="detailOpen = false" />
         </div>
 
-        <div class="d-flex flex-wrap ga-2 mb-4">
-          <v-chip size="small" :color="riskColor(detail.risk)" variant="tonal">{{ riskLabel(detail.risk) }}</v-chip>
-          <v-chip size="small" :color="statusColor(detail.status)" variant="tonal">{{ t(`guard.status.${detail.status}`) }}</v-chip>
-          <v-chip size="small" variant="tonal">{{ t('guard.detail.revision', { revision: detail.revision }) }}</v-chip>
-        </div>
-
-        <GuardProgress
-          :status="detail.status"
-          :current-stage="detail.current_stage"
-          :stage-count="detail.stages.length"
+        <GuardApprovalDetail
+          :request="detail"
+          :kind-label="kindLabel(detail.kind_id, detail.kind_labels)"
+          class="mb-4"
         />
-        <GuardResourcePanel :payload="detail.payload || {}" />
-
-        <v-expansion-panels variant="accordion" class="mb-4">
-          <v-expansion-panel v-for="stage in detail.stages" :key="stage.index" :value="stage.index">
-            <v-expansion-panel-title>
-              <div class="d-flex align-center ga-2">
-                <v-icon :color="stage.status === 'active' ? 'primary' : undefined">mdi-account-multiple-check-outline</v-icon>
-                <span>{{ t('guard.detail.stage', { index: stage.index + 1 }) }}</span>
-                <v-chip size="x-small" variant="tonal">{{ t(`guard.stageStatus.${stage.status}`) }}</v-chip>
-                <span class="text-caption text-medium-emphasis">{{ stage.votes.filter(v => v.decision === 'approve').length }} / {{ stage.required }}</span>
-              </div>
-            </v-expansion-panel-title>
-            <v-expansion-panel-text>
-              <div class="text-body-2 mb-2">{{ t('guard.detail.candidates', { count: stage.candidates.length }) }}</div>
-              <v-list density="compact" lines="two">
-                <v-list-item v-for="voteItem in stage.votes" :key="voteItem.user_id">
-                  <v-list-item-title>{{ t('guard.detail.user', { id: voteItem.user_id }) }}</v-list-item-title>
-                  <v-list-item-subtitle>
-                    {{ t(`guard.decision.${voteItem.decision}`) }} · {{ formatTime(voteItem.created_at) }}
-                    <span v-if="voteItem.note"> · {{ voteItem.note }}</span>
-                  </v-list-item-subtitle>
-                </v-list-item>
-              </v-list>
-            </v-expansion-panel-text>
-          </v-expansion-panel>
-        </v-expansion-panels>
 
         <div v-if="detail.comments?.length" class="mb-4">
           <div class="text-subtitle-2 mb-2">{{ t('guard.detail.comments') }}</div>
           <v-list density="compact" lines="two">
             <v-list-item v-for="commentItem in detail.comments" :key="commentItem.id">
-              <v-list-item-title>{{ t('guard.detail.user', { id: commentItem.author_id }) }}</v-list-item-title>
+              <v-list-item-title>{{ commentItem.author_name || t('guard.detail.user', { id: commentItem.author_id }) }}</v-list-item-title>
               <v-list-item-subtitle>{{ commentItem.body }}</v-list-item-subtitle>
             </v-list-item>
           </v-list>
@@ -262,20 +264,20 @@
         <v-card-text>
           <v-alert v-if="voteError" type="error" variant="tonal" class="mb-3">{{ voteError }}</v-alert>
           <v-textarea v-model="voteNote" :label="t('guard.vote.note')" rows="2" auto-grow variant="outlined" />
-          <v-text-field
-            v-if="voteNeedsStepUp"
-            v-model="stepUpCode"
-            :label="t('guard.vote.stepUpCode')"
-            variant="outlined"
-            autocomplete="one-time-code"
-            class="mt-3"
-          />
           <v-select
             v-if="voteNeedsStepUp"
             v-model="stepUpMethod"
             :items="stepUpMethods"
             :label="t('guard.vote.stepUpMethod')"
             variant="outlined"
+            class="mt-3"
+          />
+          <v-text-field
+            v-if="voteNeedsStepUp"
+            v-model="stepUpCode"
+            :label="t('guard.vote.stepUpCode')"
+            variant="outlined"
+            autocomplete="one-time-code"
             class="mt-3"
           />
           <v-select
@@ -300,8 +302,8 @@
         <v-card-text>
           <v-alert v-if="voteError" type="error" variant="tonal" class="mb-3">{{ voteError }}</v-alert>
           <v-textarea v-model="breakGlassReason" :label="t('guard.breakGlass.reason')" rows="3" variant="outlined" />
-          <v-text-field v-model="stepUpCode" :label="t('guard.vote.stepUpCode')" variant="outlined" class="mt-3" />
           <v-select v-model="stepUpMethod" :items="stepUpMethods" :label="t('guard.vote.stepUpMethod')" variant="outlined" class="mt-3" />
+          <v-text-field v-model="stepUpCode" :label="t('guard.vote.stepUpCode')" variant="outlined" class="mt-3" />
         </v-card-text>
         <v-card-actions>
           <v-spacer />
@@ -359,13 +361,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { hasPermission, useSessionUserStore } from '@/shared/session/user'
+import AppTableState from '@/components/common/AppTableState.vue'
 import {
   guardConfirmations,
   guardCancelConfirmation,
+  guardReissueConfirmationLink,
   guardGrants,
   guardNudge,
   guardRequestDetail,
@@ -385,15 +389,16 @@ import {
   type GuardRequestItem,
 } from '@/shared/api/guard'
 import usersApi from '@/shared/api/users'
-import GuardProgress from '@/views/guard/components/GuardProgress.vue'
-import GuardResourcePanel from '@/views/guard/components/GuardResourcePanel.vue'
+import GuardApprovalDetail from '@/features/guard-cards/surfaces/GuardApprovalDetail.vue'
+import { resolveGuardKindLabel } from '@/features/guard-cards/core/kindLabel'
 import GuardValueEditor from '@/views/guard/components/GuardValueEditor.vue'
 import { useGuardRealtime } from '@/views/guard/composables/useGuardRealtime'
 
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue }
 
-const { t, locale } = useI18n()
+const { t, locale, te, tm, rt } = useI18n()
 const route = useRoute()
+const router = useRouter()
 
 const allTabs = [
   { value: 'inbox', labelKey: 'guard.tabs.inbox', icon: 'mdi-inbox-outline' },
@@ -441,8 +446,12 @@ const page = ref(1)
 const pageSize = ref(20)
 const confirmations = ref<GuardConfirmationItem[]>([])
 const cancellingConfirmation = ref('')
+const reissuingConfirmation = ref('')
 const grants = ref<GuardGrantItem[]>([])
 let initialTabResolved = false
+let disposed = false
+let listRequest: AbortController | undefined
+let detailRequest: AbortController | undefined
 
 const detailOpen = ref(false)
 const detail = ref<GuardRequestItem | null>(null)
@@ -523,23 +532,30 @@ const grantLifetimeOptions = computed(() => [
   { title: t('guard.grants.lifetime.forever'), value: 'forever' },
 ])
 
+async function openRequestFromQuery(rawRequest: unknown) {
+  const requestId = typeof rawRequest === 'string' ? rawRequest.trim() : ''
+  if (!requestId) return
+  const cached = requests.value.find((entry) => entry.id === requestId) ?? null
+  await loadDetail(requestId, cached)
+}
+
 onMounted(async () => {
   const meta = await guardCenterMeta().catch(() => null)
+  if (disposed) return
   if (meta) preset.value = meta.preset
   if (
     typeof route.query.confirmation === 'string'
+    || route.query.tab === 'confirmations'
     || (preset.value === 'personal' && ['inbox', 'mine', 'done', 'review'].includes(tab.value))
   ) tab.value = 'confirmations'
   initialTabResolved = true
   await load()
-  const requestId = typeof route.query.request === 'string' ? route.query.request : ''
-  if (!requestId) return
-  try {
-    detail.value = await guardRequestDetail(requestId)
-    detailOpen.value = true
-  } catch (err) {
-    notify(errorMessage(err), 'error')
-  }
+  await openRequestFromQuery(route.query.request)
+})
+
+watch(() => route.query.request, (nextRequest, prevRequest) => {
+  if (!initialTabResolved || nextRequest === prevRequest) return
+  void openRequestFromQuery(nextRequest)
 })
 
 async function load() {
@@ -561,6 +577,8 @@ function reload() {
 watch(tab, () => {
   if (!initialTabResolved) return
   page.value = 1
+  requests.value = []
+  total.value = 0
   void load()
 }, { flush: 'sync' })
 
@@ -577,59 +595,93 @@ async function cancelConfirmation(item: GuardConfirmationItem) {
   }
 }
 
-async function loadRequests() {
-  if (tab.value === 'grants' || tab.value === 'confirmations') return
+async function reissueConfirmation(item: GuardConfirmationItem) {
+  if (!item.can_reissue || reissuingConfirmation.value) return
+  reissuingConfirmation.value = item.id
+  try {
+    const result = await guardReissueConfirmationLink(item.id)
+    if (result?.url) {
+      await router.push(result.url)
+    } else {
+      notify(t('guard.reissueFailed'), 'error')
+    }
+  } catch (err) {
+    notify(errorMessage(err), 'error')
+  } finally {
+    reissuingConfirmation.value = ''
+  }
+}
+
+async function readList(read: (signal: AbortSignal) => Promise<() => void>) {
+  if (disposed) return
+  listRequest?.abort()
+  const controller = new AbortController()
+  listRequest = controller
   loading.value = true
   error.value = ''
   try {
-    const data = await guardRequests({
-      box: tab.value as 'inbox' | 'mine' | 'done' | 'review' | 'history',
-      page: page.value,
-      pageSize: pageSize.value,
-    })
-    requests.value = data.items
-    total.value = data.total
+    const apply = await read(controller.signal)
+    if (!controller.signal.aborted) apply()
   } catch (err) {
-    error.value = errorMessage(err)
+    if (!controller.signal.aborted) error.value = errorMessage(err)
   } finally {
-    loading.value = false
+    if (!controller.signal.aborted) loading.value = false
   }
+}
+
+async function loadRequests() {
+  const box = tab.value
+  if (box === 'grants' || box === 'confirmations') return
+  await readList(async signal => {
+    const data = await guardRequests({ box, page: page.value, pageSize: pageSize.value }, signal)
+    return () => {
+      requests.value = data.items
+      total.value = data.total
+    }
+  })
 }
 
 async function loadConfirmations() {
-  loading.value = true
-  error.value = ''
-  try {
-    const data = await guardConfirmations({ page: 1, pageSize: 100 })
-    confirmations.value = data.items
-  } catch (err) {
-    error.value = errorMessage(err)
-  } finally {
-    loading.value = false
-  }
+  if (tab.value !== 'confirmations') return
+  await readList(async signal => {
+    const data = await guardConfirmations({ page: 1, pageSize: 100 }, signal)
+    return () => { confirmations.value = data.items }
+  })
 }
 
 async function loadGrants() {
-  loading.value = true
-  error.value = ''
-  try {
-    grants.value = await guardGrants()
-  } catch (err) {
-    error.value = errorMessage(err)
-  } finally {
-    loading.value = false
-  }
+  if (tab.value !== 'grants') return
+  await readList(async signal => {
+    const data = await guardGrants(signal)
+    return () => { grants.value = data }
+  })
 }
 
 async function openDetail(item: GuardRequestItem) {
+  await loadDetail(item.id, item)
+}
+
+async function loadDetail(id: string, item: GuardRequestItem | null = null) {
+  if (disposed) return
+  detailRequest?.abort()
+  const controller = new AbortController()
+  detailRequest = controller
   detailOpen.value = true
   detail.value = item
   try {
-    detail.value = await guardRequestDetail(item.id)
+    const result = await guardRequestDetail(id, controller.signal)
+    if (!controller.signal.aborted) detail.value = result
   } catch (err) {
-    notify(errorMessage(err), 'error')
+    if (!controller.signal.aborted) notify(errorMessage(err), 'error')
   }
 }
+
+watch(detailOpen, opened => { if (!opened) detailRequest?.abort() }, { flush: 'sync' })
+onBeforeUnmount(() => {
+  disposed = true
+  listRequest?.abort()
+  detailRequest?.abort()
+})
 
 function canAct(item: GuardRequestItem) {
   if (item.status !== 'pending') return false
@@ -691,8 +743,8 @@ async function submitVote() {
     voteOpen.value = false
     notify(t('guard.feedback.voted'))
     await loadRequests()
-    if (!isBatch && detail.value?.id === voteTarget.value.id) {
-      detail.value = await guardRequestDetail(voteTarget.value.id)
+    if (!isBatch && detailOpen.value && detail.value?.id === voteTarget.value.id) {
+      await loadDetail(voteTarget.value.id, detail.value)
     }
   } catch (err) {
     voteError.value = errorMessage(err)
@@ -771,8 +823,8 @@ async function submitAssign() {
     }
     assignOpen.value = false
     await loadRequests()
-    if (detail.value?.id === assignTarget.value.id) {
-      detail.value = await guardRequestDetail(assignTarget.value.id)
+    if (detailOpen.value && detail.value?.id === assignTarget.value.id) {
+      await loadDetail(assignTarget.value.id, detail.value)
     }
   } catch (err) {
     voteError.value = errorMessage(err)
@@ -812,8 +864,8 @@ async function submitRevise() {
     notify(t('guard.feedback.revised'))
     reviseOpen.value = false
     await loadRequests()
-    if (detail.value?.id === reviseTarget.value.id) {
-      detail.value = await guardRequestDetail(reviseTarget.value.id)
+    if (detailOpen.value && detail.value?.id === reviseTarget.value.id) {
+      await loadDetail(reviseTarget.value.id, detail.value)
     }
   } catch (err) {
     voteError.value = errorMessage(err)
@@ -843,10 +895,13 @@ async function nudge(item: GuardRequestItem) {
 
 async function submitComment() {
   if (!detail.value) return
+  const id = detail.value.id
   try {
-    await guardComment(detail.value.id, commentBody.value)
-    commentBody.value = ''
-    detail.value = await guardRequestDetail(detail.value.id)
+    await guardComment(id, commentBody.value)
+    if (detailOpen.value && detail.value?.id === id) {
+      commentBody.value = ''
+      await loadDetail(id, detail.value)
+    }
     notify(t('guard.feedback.commented'))
   } catch (err) {
     notify(errorMessage(err), 'error')
@@ -901,12 +956,7 @@ function riskLabel(risk: number) {
 }
 
 function kindLabel(kindId: string, labels?: Record<string, string>) {
-  if (labels && Object.keys(labels).length > 0) {
-    const active = String(locale.value)
-    return labels[active] || labels['zh-CN'] || labels.en || kindId
-  }
-  const key = `guard.kindLabels.${kindId}`
-  return t(key) === key ? kindId : t(key)
+  return resolveGuardKindLabel(kindId, labels, { t, locale, te, tm, rt })
 }
 
 function riskColor(risk: number) {

@@ -2,6 +2,7 @@
 import { ref, computed, onBeforeMount } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import AppMotion from '@/components/common/AppMotion.vue'
 
 const route = useRoute()
 const { t } = useI18n()
@@ -61,7 +62,8 @@ onBeforeMount(() => {
 
 <template>
   <div class="error-container">
-    <div class="error-content">
+    <AppMotion preset="fade" appear>
+      <div class="error-content">
       
       <div class="icon-wrapper">
         <v-icon :icon="errorIcon" class="error-icon" :color="errorColor" />
@@ -86,7 +88,8 @@ onBeforeMount(() => {
         返回首页
       </v-btn>
       
-    </div>
+      </div>
+    </AppMotion>
   </div>
 </template>
 

@@ -85,9 +85,9 @@ export interface AssistantHost {
   queueEdit: (id: string, payload: AgentQueuedMessagePayload) => void
   answer: (requestId: string, answers: Record<string, string>) => Promise<QuestionReceipt>
   respondUi:(data:UiResponseInput)=>Promise<UiResponseReceipt>
-  approve: (event: ApprovalRequestEvent, otp: string) => void
+  approve: (event: ApprovalRequestEvent, otp: string, trustSeconds?: number) => void
   reject: (event: ApprovalRequestEvent) => void
-  allowSession: (event: ApprovalRequestEvent, otp: string) => void
+  allowSession: (event: ApprovalRequestEvent, otp: string, grantLifetime?: 'session' | 'until' | 'forever', trustSeconds?: number) => void
   toolAction: (payload: ToolCardActionEvent) => void
   findTool: (id: string) => ToolCallEvent | undefined
   findApproval: (id: string) => ApprovalRequestEvent | undefined

@@ -136,7 +136,9 @@ watch(() => props.open, n => {
   width: 100%;
   height: 0;
   overflow: hidden;
-  transition: height .24s ease;
+  transition:
+    opacity var(--tenon-motion-duration-short, 160ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1)),
+    transform var(--tenon-motion-duration-short, 160ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .many-card {

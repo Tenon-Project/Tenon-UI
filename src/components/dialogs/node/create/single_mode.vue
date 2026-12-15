@@ -477,7 +477,7 @@ defineExpose({ submit })
   border: 1px solid rgba(var(--v-border-color), 0.14);
   border-radius: 10px;
   background: rgba(var(--v-theme-on-surface), 0.02);
-  transition: border-color 0.18s ease, background-color 0.18s ease;
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .single-node-toggle-card--active {

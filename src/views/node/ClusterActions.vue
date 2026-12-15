@@ -279,7 +279,7 @@ import {
   type ClusterActionExecuteResult,
 } from '@/shared/api/cluster_actions'
 import type { GuardPreflightResult, GuardReceipt } from '@/shared/api/guard'
-import GuardConfirmDialog from '@/views/guard/components/GuardConfirmDialog.vue'
+import GuardConfirmDialog from '@/features/guard-cards/surfaces/GuardConfirmDialog.vue'
 import { getProgressApi } from '@/shared/api/cluster_run'
 import ClusterCommand from '@/components/cluster/form/ClusterCommand.vue'
 import ExecutionStrategyPanel, {
@@ -724,7 +724,7 @@ onMounted(async () => {
   color: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease;
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .action-item:hover {

@@ -300,6 +300,7 @@ export function createPluginHttpClient(options: PluginHttpClientOptions = {}): P
         withCredentials: config.withCredentials,
         timeout: config.timeout,
         validateStatus: config.validateStatus,
+        suppressErrorToast: config.suppressErrorToast,
       })
       const normalized = normalizeHostResult(result)
       return buildPluginResponse(normalized.data, normalized.status, normalized.ok)

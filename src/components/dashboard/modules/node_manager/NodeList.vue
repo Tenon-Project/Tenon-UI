@@ -178,7 +178,7 @@ export default defineComponent({
   gap: 2px;
   padding: 2px 4px;
   border-radius: 4px;
-  transition: background-color 0.15s ease;
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .node-health-list__all-btn:hover {
@@ -222,7 +222,7 @@ export default defineComponent({
   border-bottom: 1px solid rgba(var(--v-border-color), 0.08);
   border-radius: 6px;
   cursor: pointer;
-  transition: background-color 0.15s ease, transform 0.15s ease;
+  transition: transform var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1)), opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
   font-size: 12px;
 }
 
@@ -281,7 +281,7 @@ export default defineComponent({
   justify-content: center;
   color: rgba(var(--v-theme-on-surface), 0.7);
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: transform var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1)), opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .node-health-item__action-btn:hover {

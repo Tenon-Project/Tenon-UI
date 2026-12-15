@@ -1,14 +1,17 @@
 <template>
-  <div class="screen-empty-state">
-    <v-icon size="28" color="cyan-accent-3">{{ icon }}</v-icon>
-    <div class="screen-empty-title">{{ displayTitle }}</div>
-    <div v-if="text" class="screen-empty-text">{{ text }}</div>
-  </div>
+  <AppMotion preset="fade-slide" appear>
+    <div class="screen-empty-state">
+      <v-icon size="28" color="cyan-accent-3">{{ icon }}</v-icon>
+      <div class="screen-empty-title">{{ displayTitle }}</div>
+      <div v-if="text" class="screen-empty-text">{{ text }}</div>
+    </div>
+  </AppMotion>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import AppMotion from '@/components/common/AppMotion.vue'
 
 const { t } = useI18n()
 

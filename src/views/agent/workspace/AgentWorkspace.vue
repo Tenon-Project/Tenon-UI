@@ -509,6 +509,7 @@ function handleAllowSession(payload: {
   otpCode: string
   trustSeconds?: number
   remember?: boolean
+  grantLifetime?: 'session' | 'until' | 'forever'
 }) {
   if (!store.activeSessionId) return
   // 记忆落到**后端**（Redis）：此前只写本地内存，后端门控根本不读它，
@@ -517,7 +518,11 @@ function handleAllowSession(payload: {
   approvalMemory.allowForSession(store.activeSessionId, payload.event.toolName, payload.event.args)
   agentWs.sendConfirmation(
     payload.event.approvalId, payload.event.toolCallId, true,
-    payload.otpCode, { trustSeconds: payload.trustSeconds, remember: Boolean(payload.remember) },
+    payload.otpCode, {
+      trustSeconds: payload.trustSeconds,
+      remember: payload.remember ?? true,
+      grantLifetime: payload.grantLifetime,
+    },
   )
 }
 
@@ -908,17 +913,13 @@ watch(isMobile, (mobile) => {
   display: grid;
   grid-template-rows: 0fr;
   visibility: hidden;
-  transition:
-    grid-template-rows var(--agent-motion-base, 200ms) var(--agent-motion-ease, ease-out),
-    visibility 0s linear var(--agent-motion-base, 200ms);
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 :global(.agent-collapse.is-open) {
   grid-template-rows: 1fr;
   visibility: visible;
-  transition:
-    grid-template-rows var(--agent-motion-base, 200ms) var(--agent-motion-ease, ease-out),
-    visibility 0s;
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 :global(.agent-collapse > *) {
@@ -1058,8 +1059,8 @@ watch(isMobile, (mobile) => {
 }
 
 @keyframes tenon-help-pulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(var(--v-theme-warning), 0); }
-  50% { box-shadow: 0 0 0 8px rgba(var(--v-theme-warning), 0.22); }
+  0%, 100% { opacity: 0.72; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.03); }
 }
 
 @media (prefers-reduced-motion: reduce) {

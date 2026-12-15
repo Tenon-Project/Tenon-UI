@@ -1,9 +1,11 @@
 <script lang="ts">
 // @ts-nocheck
 import { defineComponent } from 'vue'
+import AppAnimatedNumber from '@/components/common/AppAnimatedNumber.vue'
 
 export default defineComponent({
   name: 'ClusterAvailability',
+  components: { AppAnimatedNumber },
   props: {
     dashboardLayout: { type: Object, required: true },
     dashboardModule: { type: Object, required: true },
@@ -30,18 +32,18 @@ export default defineComponent({
     <div class="cluster-availability__summary">
       <div class="cluster-availability__overall">
         <span>整体可用性</span>
-        <strong>{{ Number(summary.overall_availability || 0).toFixed(1) }}%</strong>
+        <strong><AppAnimatedNumber :value="Number(summary.overall_availability || 0)" :decimals="1" suffix="%" /></strong>
       </div>
       <div class="cluster-availability__counts">
         <div class="cluster-availability__count cluster-availability__count--online">
           <i />
           <span>在线</span>
-          <strong>{{ summary.total_online || 0 }}</strong>
+          <strong><AppAnimatedNumber :value="summary.total_online || 0" /></strong>
         </div>
         <div class="cluster-availability__count cluster-availability__count--offline">
           <i />
           <span>离线</span>
-          <strong>{{ summary.total_offline || 0 }}</strong>
+          <strong><AppAnimatedNumber :value="summary.total_offline || 0" /></strong>
         </div>
       </div>
     </div>
@@ -145,7 +147,7 @@ export default defineComponent({
   padding: 8px 6px;
   border-radius: 6px;
   border-bottom: 1px solid rgba(var(--v-border-color), 0.12);
-  transition: background-color 0.14s ease;
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .cluster-availability__row:hover {
@@ -194,12 +196,14 @@ export default defineComponent({
 
 .cluster-availability__bar span {
   background: #35ad38;
-  transition: width 0.25s ease;
+  transform-origin: left center;
+  transition: transform var(--tenon-motion-duration-enter, 260ms) var(--tenon-motion-ease-enter, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 .cluster-availability__bar i {
   background: #f04435;
-  transition: width 0.25s ease;
+  transform-origin: left center;
+  transition: transform var(--tenon-motion-duration-enter, 260ms) var(--tenon-motion-ease-enter, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 @container (max-width: 340px) {

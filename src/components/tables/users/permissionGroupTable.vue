@@ -1,11 +1,14 @@
 <script lang="ts">
 // @ts-nocheck
-import { defineComponent } from 'vue'
+import { defineComponent, useId } from 'vue'
 import permission from "@/shared/api/permission";
 
 export default defineComponent({
   name: "permissionGroupTable",
   emits: ['update'],
+  setup() {
+    return { roleInputPrefix: useId() }
+  },
   props: {
     select: {
       type: [Number, String],
@@ -95,14 +98,15 @@ export default defineComponent({
     >
       <td>
         <input
+          :id="`${roleInputPrefix}-${item.id}`"
           type="radio"
-          name="editUserPermission"
+          :name="roleInputPrefix"
           :value="item.id"
           @input="$emit('update', Number($event.target.value))"
           v-model="select_copy">
       </td>
       <td>{{ item.id }}</td>
-      <td>{{ item.name }}</td>
+      <td><label :for="`${roleInputPrefix}-${item.id}`" class="d-block py-3 cursor-pointer">{{ item.name }}</label></td>
     </tr>
     </tbody>
   </v-table>

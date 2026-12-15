@@ -55,8 +55,9 @@ export default defineComponent({
       return this.node || {}
     },
     configText() {
-      if (!this.nodeData?.token) return ''
+      if (!this.nodeData?.token || !this.targetNodeUuid) return ''
       return buildNodeConfig(this.nodeData.server_host, {
+        node_uuid: this.targetNodeUuid,
         node_name: this.nodeData.node_name,
         node_token: this.nodeData.token
       }, this.safeConfig, this.$t)
@@ -102,6 +103,7 @@ export default defineComponent({
     downloadConfig() {
       if (!this.configText) return
       downloadNodeConfigFile(this.nodeData.server_host, {
+        node_uuid: this.targetNodeUuid,
         node_name: this.nodeData.node_name,
         node_token: this.nodeData.token
       }, this.safeConfig, this.$t)
@@ -138,8 +140,9 @@ export default defineComponent({
         })
         const list = Array.isArray(res.data?.list) ? res.data.list : []
         const found = list.find((item: any) => (
-          (this.nodeData.node_uuid && item.uuid === this.nodeData.node_uuid) ||
-          item.name === this.nodeData.node_name
+          this.nodeData.node_uuid
+            ? item.uuid === this.nodeData.node_uuid
+            : item.name === this.nodeData.node_name
         ))
         if (found?.uuid) this.detectedNodeUuid = found.uuid
         if (found?.baseData?.online) {

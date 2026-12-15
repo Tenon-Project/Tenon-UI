@@ -120,9 +120,9 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{
-  approve: [payload: { event: ApprovalRequestEvent; otpCode: string }]
+  approve: [payload: { event: ApprovalRequestEvent; otpCode: string; trustSeconds?: number }]
   reject: [event: ApprovalRequestEvent]
-  'allow-session': [payload: { event: ApprovalRequestEvent; otpCode: string }]
+  'allow-session': [payload: { event: ApprovalRequestEvent; otpCode: string; trustSeconds?: number; remember?: boolean; grantLifetime?: 'session' | 'until' | 'forever' }]
   'tool-action': [payload: ToolCardActionEvent]
   'message-action': [payload: MessageActionEvent]
 }>()

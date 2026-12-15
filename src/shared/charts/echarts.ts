@@ -5,7 +5,7 @@
  * 只注册实际用到的图表与组件，控制打包体积。
  */
 import * as echarts from 'echarts/core'
-import { BarChart, GaugeChart, LineChart, ParallelChart, PieChart } from 'echarts/charts'
+import { BarChart, GaugeChart, LineChart, ParallelChart, PieChart, ScatterChart } from 'echarts/charts'
 import {
   AriaComponent,
   DataZoomComponent,
@@ -16,6 +16,7 @@ import {
   ParallelComponent,
   TitleComponent,
   TooltipComponent,
+  VisualMapComponent,
 } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 
@@ -28,6 +29,7 @@ echarts.use([
   PieChart,
   GaugeChart,
   ParallelChart,
+  ScatterChart,
   GridComponent,
   TooltipComponent,
   LegendComponent,
@@ -37,6 +39,7 @@ echarts.use([
   GraphicComponent,
   AriaComponent,
   ParallelComponent,
+  VisualMapComponent,
   CanvasRenderer,
 ])
 

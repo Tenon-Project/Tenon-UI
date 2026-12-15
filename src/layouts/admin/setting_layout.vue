@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { hasPermission } from "@/shared/session/user"
 import message from "@/scripts/utils/message.js"
 import dialogs from "@/scripts/utils/dialogs"
+import { isSettingOtpChallenge } from '@/shared/api/settingChallenge'
 import {
   editSettingApi,
   getSettingApi,
@@ -683,13 +684,22 @@ function loadData() {
 }
 
 function save() {
-  if (saving.value) return
+  if (saving.value || !settings.value || !originalSettings.value) return
+  const snapshot = JSON.stringify(settings.value)
+  const payload = buildSavePayload(JSON.parse(snapshot))
+  if (!Object.keys(payload).length) return
   saving.value = true
   fieldErrors.value = {}
-  editSettingApi(buildSavePayload())
+  editSettingApi(payload)
+    .catch(async (error: unknown) => {
+      if (!isRecord(error) || !isRecord(error.response) || !isSettingOtpChallenge(error.response.status, error.response.data)) throw error
+      const code = await dialogs.showVerifyTwoFactorDialog({ collectOnly: true })
+      if (!code) throw 'close'
+      return editSettingApi({ ...payload, code })
+    })
     .then(() => {
       message.showSuccess(null, t('settings.messages.saved'))
-      originalSettings.value = JSON.stringify(settings.value)
+      originalSettings.value = snapshot
       // 保存后刷新远程选项缓存（如 LLM 连接器列表），使配置状态立即生效
       remoteOptions.value = {}
       currentRemoteSelectKeys.value.forEach((fieldKey) => {
@@ -698,6 +708,7 @@ function save() {
       })
     })
     .catch((err: unknown) => {
+      if (err === 'close') return
       const validationErrors = getValidationErrors(err)
       if (validationErrors) {
         const newErrors: Record<string, string[]> = {}
@@ -723,9 +734,10 @@ function save() {
     .finally(() => { saving.value = false })
 }
 
-function buildSavePayload(): Record<string, unknown> {
+function buildSavePayload(snapshot: SettingsState): Record<string, unknown> {
   const payload: Record<string, unknown> = {}
-  Object.entries(settings.value || {}).forEach(([sectionKey, sectionValues]) => {
+  const original = JSON.parse(originalSettings.value || '{}') as SettingsState
+  Object.entries(snapshot).forEach(([sectionKey, sectionValues]) => {
     if (!isRecord(sectionValues)) return
     const sectionSchema = schema.value?.[sectionKey] || {}
     const sectionPayload: Record<string, unknown> = {}
@@ -733,6 +745,7 @@ function buildSavePayload(): Record<string, unknown> {
       const fieldSchema = sectionSchema[fieldKey]
       if (!fieldSchema) return
       if (fieldSchema?.ui?.readonly) return
+      if (JSON.stringify(toRecord(original[sectionKey])[fieldKey]) === JSON.stringify(value)) return
       sectionPayload[fieldKey] = normalizeSettingValueForField(fieldSchema, value)
     })
     if (Object.keys(sectionPayload).length > 0) payload[sectionKey] = sectionPayload
@@ -2461,7 +2474,7 @@ onBeforeUnmount(() => { cleanupBeforeUnload?.() })
   border: 1px solid rgba(var(--v-border-color), 0.16);
   border-radius: var(--sm-radius);
   background-color: rgba(var(--v-theme-on-surface), 0.04);
-  transition: border-color 140ms ease, background-color 140ms ease;
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 .custom-input :deep(.v-field--focused) {
   border-color: rgb(var(--v-theme-primary));

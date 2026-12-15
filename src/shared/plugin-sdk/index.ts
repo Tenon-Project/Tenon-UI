@@ -38,10 +38,19 @@ import {
 } from '../realtime/PluginStreamClient'
 import { apiPluginsPath } from '../api/paths'
 import { formatBrowserDateTime } from '../time/datetime'
+import { isReducedMotion } from '../motion/preference'
+import { MOTION_DISTANCE, MOTION_DURATION, MOTION_EASING } from '../motion/tokens'
 import { createPluginHttpClient, type HostHttpClient, type PluginHttpClient } from './pluginHttpClient'
 
 export { PluginStreamClient }
 export type { PluginStreamClientStatus, StreamEvent, StreamTicket }
+export { mountGuardCardBridge } from './guardCardSdk'
+export type {
+  GuardCardReadyMessage,
+  GuardCardRenderMessage,
+  GuardCardResizeMessage,
+  MountGuardCardBridgeOptions,
+} from './guardCardSdk'
 
 export type NotifyType = 'success' | 'error' | 'warning' | 'info'
 
@@ -666,9 +675,38 @@ export function usePluginTime() {
   }
 }
 
+export const PLUGIN_MOTION_CSS_TOKENS = Object.freeze({
+  easeStandard: 'var(--tenon-motion-ease-standard)',
+  easeEnter: 'var(--tenon-motion-ease-enter)',
+  easeExit: 'var(--tenon-motion-ease-exit)',
+  durationMicro: 'var(--tenon-motion-duration-micro)',
+  durationShort: 'var(--tenon-motion-duration-short)',
+  durationEnter: 'var(--tenon-motion-duration-enter)',
+  durationExit: 'var(--tenon-motion-duration-exit)',
+  distanceSm: 'var(--tenon-motion-distance-sm)',
+})
+
+export function prefersReducedMotion(): boolean {
+  return isReducedMotion()
+}
+
+export function usePluginMotion() {
+  return {
+    prefersReducedMotion,
+    cssTokens: PLUGIN_MOTION_CSS_TOKENS,
+    easing: MOTION_EASING,
+    duration: MOTION_DURATION,
+    distance: MOTION_DISTANCE,
+  }
+}
+
 export function usePluginTheme() {
   const dark = ref(globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false)
-  return { dark, tokens: reactive({ density: 'default', radius: 8 }) }
+  return {
+    dark,
+    tokens: reactive({ density: 'default', radius: 8 }),
+    motion: PLUGIN_MOTION_CSS_TOKENS,
+  }
 }
 
 export function usePluginDebug() {

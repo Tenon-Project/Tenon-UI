@@ -137,9 +137,7 @@ const suggestions = computed(() => [
   font-size: 13px;
   line-height: 1.5;
   text-align: left;
-  transition:
-    background var(--agent-motion-fast) var(--agent-motion-ease),
-    border-color var(--agent-motion-fast) var(--agent-motion-ease);
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .agent-welcome__suggestion:hover {

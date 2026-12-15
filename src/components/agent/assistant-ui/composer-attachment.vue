@@ -57,7 +57,7 @@ async function retry():Promise<void> {
 .aui-composer-attachment:hover .aui-composer-attachment__remove,.aui-composer-attachment:focus-within .aui-composer-attachment__remove,.aui-composer-attachment.is-error .aui-composer-attachment__remove { opacity:1; }
 .aui-composer-attachment.is-error .aui-composer-attachment__preview { border-color:var(--aui-destructive); }
 .aui-composer-attachment__progress { position:absolute; inset:auto 0 0; height:3px; overflow:hidden; border-radius:0 0 7px 7px; background:var(--aui-border); }
-.aui-composer-attachment__progress > span { display:block; height:100%; background:var(--aui-ring); transition:width 100ms linear; }
+.aui-composer-attachment__progress > span { display:block; height:100%; background:var(--aui-ring); transform-origin:left center; transition:transform var(--tenon-motion-duration-micro, 110ms) linear; }
 .aui-composer-attachment__status { position:absolute; inset:7px 7px auto; display:flex; align-items:center; justify-content:space-between; gap:6px; padding:3px 6px; border:1px solid var(--aui-border); border-radius:5px; background:var(--aui-background); color:var(--aui-muted-foreground); font-size:10px; }
 .aui-composer-attachment__status .aui-text-button { padding:0; font-size:11px; }
 .aui-composer-attachment__error { padding-top:3px; color:var(--aui-destructive); font-size:11px; line-height:1.5; overflow-wrap:anywhere; }

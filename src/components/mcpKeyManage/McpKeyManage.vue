@@ -14,6 +14,8 @@
  * 与服务端分页冲突的假排序观感。
  */
 import { computed, onMounted, ref } from 'vue'
+import AppSkeleton from '@/components/common/AppSkeleton.vue'
+import { buildSkeletonColumnWidths } from '@/shared/motion/skeletonColumns'
 import { useI18n } from 'vue-i18n'
 import {
     createMcpKeyApi,
@@ -538,11 +540,14 @@ onMounted(() => {
                 :headers="headers"
                 :items="items"
                 :items-length="total"
-                :loading="loading"
+                :loading="loading && items.length === 0"
                 :hide-default-footer="true"
                 show-expand
                 item-value="id"
             >
+                <template #loading>
+                    <AppSkeleton variant="table-rows" :rows="5" :columns="headers.length + 1" :column-widths="buildSkeletonColumnWidths(headers, { expandable: true })" />
+                </template>
                 <template #top>
                     <div class="mcp-key-manage__pagedata text-body-2 text-medium-emphasis">
                         {{ t('mcp.openapiKey.messages.totalRows', { total: total }) }}

@@ -1,6 +1,7 @@
 import axios, { AxiosRequestConfig, AxiosResponse, AxiosError, InternalAxiosRequestConfig, CanceledError } from 'axios'
 import message from '@/scripts/utils/message'
 import { getStoredLocale } from '@/i18n'
+import { isSettingOtpChallenge } from './settingChallenge'
 import { getApiMessage } from '@/scripts/utils/apiMessage'
 import { apiAuthPath } from '@/shared/api/paths'
 import { isPluginActionContinuationResponse } from '@/shared/api/pluginActionResponse'
@@ -14,7 +15,7 @@ let isRefreshing = false
 let refreshingSession: string | null = null
 let refreshingRevision = -1
 const refreshControllers = new Map<string, { session: string | null; revision: number; controller: AbortController }>()
-type SessionRequestConfig = InternalAxiosRequestConfig & { _authenticationSession?: string | null; _authenticationRevision?: number; _retry?: boolean }
+type SessionRequestConfig = InternalAxiosRequestConfig & { _authenticationSession?: string | null; _authenticationRevision?: number; _retry?: boolean; suppressErrorToast?: boolean }
 type RefreshSubscriber = {
   session: string | null
   revision: number
@@ -135,14 +136,17 @@ const responseError = (err: AxiosError) => {
     return Promise.reject(err)
   }
 
+  if (err.config?.url === '/api/settings/' && isSettingOtpChallenge(status, resData)) return Promise.reject(err)
+
   if (status === 403) {
     const isLoginPage = window.location.pathname === '/login'
+    const suppressErrorToast = (err.config as SessionRequestConfig | undefined)?.suppressErrorToast === true
     if (isAuthError(resData)) {
       if (!isLoginPage) {
         clearAuthSession()
         window.location.href = getLoginHref()
       }
-    } else {
+    } else if (!suppressErrorToast) {
       message.showApiErrorMsg(null, getApiMessage(resData, 'common.feedback.permissionDenied'), status)
     }
   }

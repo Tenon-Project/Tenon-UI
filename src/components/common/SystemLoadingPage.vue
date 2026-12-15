@@ -333,8 +333,8 @@ onUnmounted(() => {
 }
 
 @keyframes blink {
-  from, to { background-color: transparent }
-  50% { background-color: rgb(var(--v-theme-primary)) }
+  from, to { opacity: 0; }
+  50% { opacity: 1; }
 }
 
 /* visually hidden utility */

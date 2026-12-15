@@ -1,6 +1,7 @@
 <template>
   <div class="login-page auth-page">
     <div class="auth-topbar__tools" data-test="auth-topbar-tools">
+      <MotionPreferenceToggle />
       <ThemeToggle />
       <LanguageToggle />
     </div>
@@ -59,6 +60,7 @@
 import { computed, getCurrentInstance, provide, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ThemeToggle from '@/components/header/ThemeToggle.vue'
+import MotionPreferenceToggle from '@/components/header/MotionPreferenceToggle.vue'
 import LanguageToggle from '@/components/header/LanguageToggle.vue'
 import { useWebsiteSettingStore } from '@/store/webSiteSetting'
 import pinia from '@/plugins/pinia'

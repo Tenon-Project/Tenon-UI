@@ -1,4 +1,4 @@
-import { computed, defineComponent, h, ref, type CSSProperties, type PropType } from 'vue'
+import { computed, defineComponent, h, ref, Transition, type CSSProperties, type PropType } from 'vue'
 import { resolveAvatarImage } from '../users/avatar'
 export { PluginSheetHandle, PluginExpandableTitle } from './sheet-controls'
 
@@ -428,5 +428,136 @@ export const TwoFactorVerifier = defineComponent({
   emits: ['update:modelValue'],
   setup(props, { emit }) {
     return () => h('input', { class: cls('two-factor-verifier'), autocomplete: 'one-time-code', value: props.modelValue, onInput: (event: Event) => emit('update:modelValue', (event.target as HTMLInputElement).value) })
+  },
+})
+
+/**
+ * 插件统一态容器（loading / empty / error / ready）：
+ * 直接复用宿主 `--tenon-motion-*` CSS Tokens，仅使用 transform / opacity，自动响应减弱动效。
+ */
+export const PluginStateView = defineComponent({
+  name: 'PluginStateView',
+  props: {
+    state: {
+      type: String as PropType<'loading' | 'empty' | 'error' | 'ready'>,
+      default: 'ready',
+    },
+    title: { type: String, default: '' },
+    description: { type: String, default: '' },
+    retryText: { type: String, default: '重试' },
+    skeletonRows: { type: Number, default: 3 },
+    skeletonVariant: {
+      type: String as PropType<'list' | 'table-rows' | 'cards' | 'detail'>,
+      default: 'list',
+    },
+    columns: { type: Number, default: 4 },
+  },
+  emits: ['retry'],
+  setup(props, { emit, slots }) {
+    const renderLoading = () => {
+      const rowCount = Math.max(1, props.skeletonRows)
+      if (props.skeletonVariant === 'table-rows') {
+        const colCount = Math.max(1, props.columns)
+        return h(
+          'div',
+          {
+            key: 'loading',
+            class: cls('state-view', 'tenon-plugin-state-view--loading'),
+            role: 'status',
+            'aria-busy': 'true',
+          },
+          Array.from({ length: rowCount }, (_, rIdx) =>
+            h(
+              'div',
+              {
+                key: rIdx,
+                style: {
+                  display: 'grid',
+                  gridTemplateColumns: `repeat(${colCount}, minmax(64px, 1fr))`,
+                  gap: '12px',
+                  padding: '8px 4px',
+                },
+              },
+              Array.from({ length: colCount }, (__, cIdx) =>
+                h('div', {
+                  key: cIdx,
+                  class: 'tenon-skeleton-block',
+                  style: { height: '13px', width: cIdx === 0 ? '80%' : '62%' },
+                }),
+              ),
+            ),
+          ),
+        )
+      }
+      if (props.skeletonVariant === 'cards') {
+        return h(
+          'div',
+          {
+            key: 'loading',
+            class: cls('state-view', 'tenon-plugin-state-view--loading'),
+            role: 'status',
+            'aria-busy': 'true',
+            style: {
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
+              gap: '12px',
+            },
+          },
+          Array.from({ length: rowCount }, (_, idx) =>
+            h('div', {
+              key: idx,
+              class: 'tenon-skeleton-block',
+              style: { height: '92px', width: '100%', borderRadius: '8px' },
+            }),
+          ),
+        )
+      }
+      return h(
+        'div',
+        {
+          key: 'loading',
+          class: cls('state-view', 'tenon-plugin-state-view--loading'),
+          role: 'status',
+          'aria-busy': 'true',
+        },
+        Array.from({ length: rowCount }, (_, idx) =>
+          h('div', {
+            key: idx,
+            class: 'tenon-skeleton-block',
+            style: { height: '14px', width: idx === 0 ? '56%' : '100%' },
+          }),
+        ),
+      )
+    }
+
+    const renderBody = () => {
+      if (props.state === 'loading') {
+        return renderLoading()
+      }
+      if (props.state === 'empty') {
+        return h('div', { key: 'empty', class: cls('state-view', 'tenon-plugin-state-view--empty'), role: 'status' }, [
+          props.title ? h('h4', { class: cls('state-title') }, props.title) : null,
+          props.description ? h('p', { class: cls('state-desc') }, props.description) : null,
+          slots.empty?.(),
+        ])
+      }
+      if (props.state === 'error') {
+        return h('div', { key: 'error', class: cls('state-view', 'tenon-plugin-state-view--error'), role: 'alert' }, [
+          props.title ? h('h4', { class: cls('state-title') }, props.title) : null,
+          props.description ? h('p', { class: cls('state-desc') }, props.description) : null,
+          slots.error?.() ?? h('button', {
+            type: 'button',
+            class: cls('state-retry'),
+            onClick: () => emit('retry'),
+          }, props.retryText),
+        ])
+      }
+      return h('div', { key: 'ready', class: cls('state-view', 'tenon-plugin-state-view--ready') }, slots.default?.())
+    }
+    return () => h(
+      'div',
+      { class: 'tenon-crossfade-container' },
+      [h(Transition, { name: 'tenon-crossfade' }, { default: renderBody })],
+    )
   },
 })

@@ -16,49 +16,84 @@
       </div>
     </header>
 
-    <v-alert v-if="errorMessage" type="error" variant="tonal" density="compact" class="mb-4">
-      {{ errorMessage }}
-    </v-alert>
+    <div class="tenon-crossfade-container">
+      <Transition name="tenon-crossfade">
+        <AppErrorState
+          v-if="errorMessage && !overview"
+          key="err-state"
+          :description="errorMessage"
+          compact
+          class="mb-4"
+          @retry="loadOverview"
+        />
+        <v-alert v-else-if="errorMessage" key="err-alert" type="error" variant="tonal" density="compact" class="mb-4">
+          {{ errorMessage }}
+        </v-alert>
+      </Transition>
+    </div>
 
-    <div class="scheduler-summary-grid" aria-live="polite">
-      <div class="scheduler-summary-tile" :class="{ 'scheduler-summary-tile--success': overview?.runner_active }">
-        <v-icon :icon="overview?.runner_active ? 'mdi-play-circle' : 'mdi-pause-circle'" />
-        <div>
-          <span>{{ $t('scheduler.jobs.fields.runnerStatus') }}</span>
-          <strong>{{ overview?.runner_active ? $t('scheduler.jobs.fields.running') : $t('scheduler.jobs.fields.stopped') }}</strong>
+    <div v-if="overview || loading" class="tenon-crossfade-container mb-4">
+      <Transition name="tenon-crossfade">
+        <div v-if="!overview" key="summary-skeleton" class="scheduler-summary-grid" aria-busy="true">
+          <div v-for="index in 4" :key="index" class="scheduler-summary-tile" aria-hidden="true">
+            <span class="tenon-skeleton-block scheduler-summary-icon" />
+            <div>
+              <span class="tenon-skeleton-block scheduler-summary-label" />
+              <span class="tenon-skeleton-block scheduler-summary-value" />
+            </div>
+          </div>
         </div>
-      </div>
-      <div class="scheduler-summary-tile">
-        <v-icon icon="mdi-format-list-bulleted" />
-        <div>
-          <span>{{ $t('scheduler.jobs.fields.totalJobs') }}</span>
-          <strong>{{ overview?.total ?? 0 }}</strong>
+        <div v-else key="summary-grid" class="scheduler-summary-grid" aria-live="polite">
+          <div class="scheduler-summary-tile" :class="{ 'scheduler-summary-tile--success': overview?.runner_active }">
+            <v-icon :icon="overview?.runner_active ? 'mdi-play-circle' : 'mdi-pause-circle'" />
+            <div>
+              <span>{{ $t('scheduler.jobs.fields.runnerStatus') }}</span>
+              <strong>{{ overview?.runner_active ? $t('scheduler.jobs.fields.running') : $t('scheduler.jobs.fields.stopped') }}</strong>
+            </div>
+          </div>
+          <div class="scheduler-summary-tile">
+            <v-icon icon="mdi-format-list-bulleted" />
+            <div>
+              <span>{{ $t('scheduler.jobs.fields.totalJobs') }}</span>
+              <strong><AppAnimatedNumber :value="overview?.total ?? 0" /></strong>
+            </div>
+          </div>
+          <div class="scheduler-summary-tile">
+            <v-icon icon="mdi-clock-check" />
+            <div>
+              <span>{{ $t('scheduler.jobs.fields.runningJobs') }}</span>
+              <strong><AppAnimatedNumber :value="overview?.running ?? 0" /></strong>
+            </div>
+          </div>
+          <div class="scheduler-summary-tile">
+            <v-icon icon="mdi-puzzle" />
+            <div>
+              <span>{{ $t('scheduler.jobs.fields.pluginJobs') }}</span>
+              <strong><AppAnimatedNumber :value="overview?.plugin_count ?? 0" /></strong>
+            </div>
+          </div>
         </div>
-      </div>
-      <div class="scheduler-summary-tile">
-        <v-icon icon="mdi-clock-check" />
-        <div>
-          <span>{{ $t('scheduler.jobs.fields.runningJobs') }}</span>
-          <strong>{{ overview?.running ?? 0 }}</strong>
-        </div>
-      </div>
-      <div class="scheduler-summary-tile">
-        <v-icon icon="mdi-puzzle" />
-        <div>
-          <span>{{ $t('scheduler.jobs.fields.pluginJobs') }}</span>
-          <strong>{{ overview?.plugin_count ?? 0 }}</strong>
-        </div>
-      </div>
+      </Transition>
     </div>
 
     <v-data-table
+      v-if="overview || loading"
       :headers="headers"
       :items="jobs"
-      :loading="loading"
+      hide-no-data
       item-value="job_id"
       density="comfortable"
       class="scheduler-jobs-table"
     >
+      <template #thead="{ columns, items: visibleRows }">
+        <AppTableState
+          :columns="columns"
+          :empty="visibleRows.length === 0"
+          :loading="!overview"
+          :rows="5"
+          icon="mdi-calendar-blank-outline"
+        />
+      </template>
       <template #item.source="{ item }">
         <span>
           {{ item.source === 'plugin' ? $t('scheduler.jobs.fields.pluginSource') : $t('scheduler.jobs.fields.builtinSource') }}
@@ -99,9 +134,12 @@ import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import message from '@/scripts/utils/message'
 import { getSchedulerOverviewApi, type SchedulerJob, type SchedulerOverviewResponse } from '@/shared/api/scheduler'
+import AppTableState from '@/components/common/AppTableState.vue'
+import AppErrorState from '@/components/common/AppErrorState.vue'
+import AppAnimatedNumber from '@/components/common/AppAnimatedNumber.vue'
 
 const { t } = useI18n()
-const loading = ref(false)
+const loading = ref(true)
 const errorMessage = ref('')
 const overview = ref<SchedulerOverviewResponse | null>(null)
 
@@ -147,7 +185,24 @@ onMounted(loadOverview)
 .scheduler-summary-grid {
   display: grid;
   gap: 16px;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+}
+
+.scheduler-summary-icon {
+  width: 24px;
+  height: 24px;
+}
+
+.scheduler-summary-label {
+  width: 86px;
+  height: 12px;
+  margin-block: 3px;
+}
+
+.scheduler-summary-value {
+  width: 48px;
+  height: 20px;
+  margin-block: 5px;
 }
 
 .scheduler-summary-tile {

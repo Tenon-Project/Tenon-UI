@@ -1,17 +1,14 @@
 <template>
-  <section class="timeline-approval-card" :class="`risk-${event.riskLevel}`" data-test="agent-approval-card">
-    <header class="timeline-approval-card__header">
-      <v-icon class="timeline-approval-card__icon" icon="mdi-shield-key-outline" size="34" />
-      <div class="timeline-approval-card__heading">
-        <strong>{{ displayTitle }}</strong>
-        <span>{{ riskLabel }} · {{ expiresLabel }} · {{ event.toolName }}</span>
-      </div>
-    </header>
-
-    <p v-if="event.warning" class="timeline-approval-card__warning">
-      <v-icon icon="mdi-alert-circle-outline" size="20" />
-      <span>{{ event.warning }}</span>
-    </p>
+  <GuardInlineCard
+    class="timeline-approval-card"
+    :class="`risk-${event.riskLevel}`"
+    :risk="guardRiskLevel"
+    icon="mdi-shield-key-outline"
+    :subtitle="`${riskLabel} · ${expiresLabel} · ${event.toolName}`"
+    :warning="event.warning"
+    data-test="agent-approval-card"
+  >
+    <template #title>{{ displayTitle }}</template>
 
     <dl v-if="displayTarget || displayDetail" class="timeline-approval-card__summary">
       <div v-if="displayTarget">
@@ -23,13 +20,14 @@
         <dd>{{ displayDetail }}</dd>
       </div>
     </dl>
-    <details v-if="hasArgs" class="timeline-approval-card__args">
-      <summary>
-        <v-icon icon="mdi-chevron-down" size="18" />
-        <span>{{ t('agent.workspace.approval.viewArgs') }}</span>
-      </summary>
-      <pre class="agent-code-block"><code>{{ argsPreview }}</code></pre>
-    </details>
+
+    <ToolArgsBlock
+      v-if="hasArgs"
+      :block="toolArgsBlock"
+      :default-expanded="false"
+      :toggle-label="t('agent.workspace.approval.viewArgs')"
+      class="timeline-approval-card__args"
+    />
 
     <div
       v-if="event.needsOtp"
@@ -91,60 +89,108 @@
       {{ twoFactorError }}
     </v-alert>
 
-    <footer class="timeline-approval-card__actions">
-      <v-tooltip :disabled="canAllowSession" :text="t('agent.workspace.approval.allowSessionDisabled')">
-        <template #activator="{ props: tooltipProps }">
-          <span v-bind="tooltipProps">
-            <v-btn
-              variant="tonal"
-              color="primary"
-              size="small"
-              prepend-icon="mdi-check-decagram-outline"
-              :disabled="!canAllowSession || verifying || verificationUnavailable"
-              :loading="verifyingAction === 'allow-session'"
-              @click="allowSession"
+    <template #actions>
+      <div class="timeline-approval-card__actions">
+        <div ref="grantMenuRef" class="timeline-approval-card__grant-wrap">
+          <v-tooltip :disabled="canAllowSession" :text="t('agent.workspace.approval.allowSessionDisabled')">
+            <template #activator="{ props: tooltipProps }">
+              <span v-bind="tooltipProps">
+                <v-btn
+                  variant="tonal"
+                  color="primary"
+                  size="small"
+                  prepend-icon="mdi-check-decagram-outline"
+                  append-icon="mdi-chevron-down"
+                  :disabled="!canAllowSession || verifying || verificationUnavailable"
+                  :loading="verifyingAction === 'allow-session'"
+                  :aria-expanded="grantMenuOpen"
+                  aria-haspopup="menu"
+                  data-test="allow-always-btn"
+                  @click="toggleGrantMenu"
+                >
+                  {{ t('agent.workspace.approval.allowAlways') }}
+                </v-btn>
+              </span>
+            </template>
+          </v-tooltip>
+
+          <div
+            v-if="grantMenuOpen && canAllowSession"
+            class="timeline-approval-card__grant-menu"
+            role="menu"
+            data-test="allow-always-menu"
+          >
+            <button
+              v-for="option in grantLifetimeOptions"
+              :key="option.value"
+              type="button"
+              class="timeline-approval-card__grant-item"
+              role="menuitem"
+              :data-test="`grant-option-${option.value}`"
+              @click="allowWithLifetime(option.value)"
             >
-              {{ t('agent.workspace.approval.allowSession') }}
-            </v-btn>
-          </span>
-        </template>
-      </v-tooltip>
-      <v-btn
-        variant="flat"
-        color="success"
-        size="small"
-        prepend-icon="mdi-check"
-        :disabled="verifying || verificationUnavailable"
-        :loading="verifyingAction === 'approve'"
-        @click="approveOnce"
-      >
-        {{ t('agent.workspace.approval.allowOnce') }}
-      </v-btn>
-      <v-btn variant="text" color="error" size="small" prepend-icon="mdi-close" :disabled="verifying" @click="$emit('reject', event)">
-        {{ t('agent.workspace.approval.reject') }}
-      </v-btn>
-    </footer>
-  </section>
+              {{ option.label }}
+            </button>
+          </div>
+        </div>
+
+        <v-btn
+          variant="flat"
+          color="success"
+          size="small"
+          prepend-icon="mdi-check"
+          :disabled="verifying || verificationUnavailable"
+          :loading="verifyingAction === 'approve'"
+          @click="approveOnce"
+        >
+          {{ t('agent.workspace.approval.allowOnce') }}
+        </v-btn>
+        <v-btn
+          variant="text"
+          color="error"
+          size="small"
+          prepend-icon="mdi-close"
+          :disabled="verifying"
+          @click="$emit('reject', event)"
+        >
+          {{ t('agent.workspace.approval.reject') }}
+        </v-btn>
+      </div>
+    </template>
+  </GuardInlineCard>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { getActivePinia } from 'pinia'
 import type { ApprovalRequestEvent } from '../../../types/events.ts'
 import TwoFactorVerifier from '@/shared/two-factor/TwoFactorVerifier.vue'
 import { getTwoFactorMethodsFromState, type TwoFactorMethod } from '@/shared/two-factor/model'
+import type { GuardPreviewBlock, GuardRisk } from '@/shared/api/guard'
+import GuardInlineCard from '@/features/guard-cards/surfaces/GuardInlineCard.vue'
+import ToolArgsBlock from '@/features/guard-cards/core/blocks/ToolArgsBlock.vue'
+
+export type AgentGrantLifetime = 'session' | 'until' | 'forever'
 
 const props = defineProps<{
   event: ApprovalRequestEvent
   verifyTwoFactor?: () => Promise<string>
   twoFactorState?: Record<string, any> | null
   verifyTwoFactorCode?: (code: string, method: string) => Promise<unknown>
+  allowForever?: boolean
 }>()
 
 const emit = defineEmits<{
   approve: [payload: { event: ApprovalRequestEvent; otpCode: string; trustSeconds?: number }]
   reject: [event: ApprovalRequestEvent]
-  'allow-session': [payload: { event: ApprovalRequestEvent; otpCode: string; trustSeconds?: number; remember: boolean }]
+  'allow-session': [payload: {
+    event: ApprovalRequestEvent
+    otpCode: string
+    trustSeconds?: number
+    remember: boolean
+    grantLifetime: AgentGrantLifetime
+  }]
 }>()
 
 const { t } = useI18n()
@@ -154,6 +200,8 @@ const twoFactorError = ref('')
 const twoFactorCode = ref('')
 const twoFactorState = ref<Record<string, any>>({})
 const selectedMethod = ref('')
+const grantMenuOpen = ref(false)
+const grantMenuRef = ref<HTMLElement | null>(null)
 
 //: 免重复验证窗口（秒）。0 = 仅本次；1024 系列与后端档位一致
 //: （10 分钟 / 1 小时 / 4 小时），后端还会按安全设置上限二次收敛。
@@ -168,7 +216,7 @@ const trustOptions = computed(() => TRUST_CHOICES.map((item) => ({
   value: item.value,
   title: t(`agent.workspace.approval.${item.labelKey}`),
 })))
-const argsPreview = computed(() => JSON.stringify(props.event.args || {}, null, 2))
+
 const hasArgs = computed(() => Object.keys(props.event.args || {}).length > 0)
 const display = computed(() => props.event.display || {})
 const displayTitle = computed(() => String(display.value.title || t('agent.workspace.approval.title')))
@@ -183,6 +231,64 @@ const currentMethod = computed<TwoFactorMethod | null>(() => {
 const verificationUnavailable = computed(() => {
   return Boolean(props.event.needsOtp && !twoFactorLoading.value && !currentMethod.value && !props.verifyTwoFactor)
 })
+
+const guardRiskLevel = computed<GuardRisk>(() => {
+  const map: Record<string, GuardRisk> = {
+    read: 1,
+    write: 2,
+    danger: 3,
+    system: 4,
+  }
+  return map[props.event.riskLevel] ?? 2
+})
+
+const toolArgsBlock = computed<Extract<GuardPreviewBlock, { type: 'tool_args' }>>(() => {
+  const args = Object.entries(props.event.args || {}).map(([key, value]) => {
+    const serialized = typeof value === 'string' ? value : JSON.stringify(value)
+    return {
+      key,
+      value: serialized,
+      ...(serialized === '***REDACTED***' || serialized === '••••' ? { redacted: true } : {}),
+    }
+  })
+  return {
+    type: 'tool_args',
+    tool_name: props.event.toolName,
+    tool_title: displayTitle.value,
+    args,
+  }
+})
+
+function checkAdminFromUser(user: {
+  isSuperuser?: boolean
+} | undefined | null): boolean {
+  return Boolean(user?.isSuperuser)
+}
+
+const lazyStoreAdmin = ref(false)
+const isAdminOrSuperuser = computed(() => {
+  if (props.allowForever !== undefined) return Boolean(props.allowForever)
+  const pinia = getActivePinia()
+  const userState = pinia?.state.value?.UserInfo as {
+    isSuperuser?: boolean
+    groups?: Array<{ key?: string }>
+    roleName?: string | null
+  } | undefined
+  if (userState) return checkAdminFromUser(userState)
+  return lazyStoreAdmin.value
+})
+
+const grantLifetimeOptions = computed<Array<{ value: AgentGrantLifetime; label: string }>>(() => {
+  const options: Array<{ value: AgentGrantLifetime; label: string }> = [
+    { value: 'session', label: t('agent.workspace.approval.grantSession') },
+    { value: 'until', label: t('agent.workspace.approval.grant24h') },
+  ]
+  if (isAdminOrSuperuser.value) {
+    options.push({ value: 'forever', label: t('agent.workspace.approval.grantForever') })
+  }
+  return options
+})
+
 const riskLabel = computed(() => {
   const keys: Record<string, string> = {
     read: 'riskRead',
@@ -229,25 +335,75 @@ async function loadTwoFactorState() {
     const { default: twoFactorApi } = await import('@/shared/api/two_factor')
     const res: any = await twoFactorApi.state()
     applyTwoFactorState(res?.data || {})
-  } catch (error) {
+  } catch {
     twoFactorError.value = t('agent.workspace.approval.twoFactorLoadFailed')
   } finally {
     twoFactorLoading.value = false
   }
 }
 
+function toggleGrantMenu() {
+  if (!canAllowSession.value || verifying.value || verificationUnavailable.value) return
+  grantMenuOpen.value = !grantMenuOpen.value
+}
+
+function handleDocumentClick(event: MouseEvent) {
+  if (!grantMenuOpen.value) return
+  const target = event.target as Node | null
+  if (grantMenuRef.value && target && !grantMenuRef.value.contains(target)) {
+    grantMenuOpen.value = false
+  }
+}
+
+function handleDocumentKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && grantMenuOpen.value) {
+    grantMenuOpen.value = false
+  }
+}
+
+onMounted(() => {
+  if (typeof document !== 'undefined') {
+    document.addEventListener('click', handleDocumentClick)
+    document.addEventListener('keydown', handleDocumentKeydown)
+  }
+  const pinia = getActivePinia()
+  if (props.allowForever === undefined && pinia && !pinia.state.value?.UserInfo) {
+    void import('@/store/userInfo')
+      .then(({ useUserStore }) => {
+        lazyStoreAdmin.value = checkAdminFromUser(useUserStore(pinia))
+      })
+      .catch(() => {})
+  }
+})
+
+onBeforeUnmount(() => {
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('click', handleDocumentClick)
+    document.removeEventListener('keydown', handleDocumentKeydown)
+  }
+})
+
 async function approveOnce() {
+  grantMenuOpen.value = false
   const otpCode = resolveOtpCode()
   if (otpCode === null) return
   emit('approve', { event: props.event, otpCode, trustSeconds: trustSeconds.value })
 }
 
-async function allowSession() {
+async function allowWithLifetime(grantLifetime: AgentGrantLifetime = 'session') {
+  grantMenuOpen.value = false
   if (!canAllowSession.value) return
+  if (grantLifetime === 'forever' && !isAdminOrSuperuser.value) return
   const otpCode = resolveOtpCode()
   if (otpCode === null) return
-  // "本会话内允许"同时登记会话记忆：后续同工具同参数的调用不再弹框。
-  emit('allow-session', { event: props.event, otpCode, trustSeconds: trustSeconds.value, remember: true })
+  // "始终允许"同时登记记忆/预授权：按选择的 lifetime 透传给服务端。
+  emit('allow-session', {
+    event: props.event,
+    otpCode,
+    trustSeconds: trustSeconds.value,
+    remember: true,
+    grantLifetime,
+  })
 }
 
 /**
@@ -283,79 +439,8 @@ function resolveOtpCode(): string | null {
 
 <style scoped>
 .timeline-approval-card {
-  display: grid;
-  gap: 16px;
   width: min(860px, 100%);
   max-width: 860px;
-  overflow: hidden;
-  padding: 24px 24px 20px;
-  border: 1px solid color-mix(in srgb, var(--agent-accent) 34%, transparent);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--agent-bg-raised) 94%, var(--agent-accent) 6%);
-  box-shadow: 0 16px 36px rgba(24, 24, 27, 0.1);
-}
-
-.timeline-approval-card.risk-danger,
-.timeline-approval-card.risk-system {
-  border-color: color-mix(in srgb, var(--agent-warning) 72%, transparent);
-  background: color-mix(in srgb, var(--agent-bg-raised) 91%, var(--agent-warning) 9%);
-}
-
-.timeline-approval-card__header {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr);
-  gap: 12px;
-  align-items: start;
-}
-
-.timeline-approval-card__icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  margin-top: 2px;
-  color: var(--agent-accent);
-}
-
-.timeline-approval-card.risk-danger .timeline-approval-card__icon,
-.timeline-approval-card.risk-system .timeline-approval-card__icon {
-  color: var(--agent-warning);
-}
-
-.timeline-approval-card__heading {
-  display: grid;
-  min-width: 0;
-  gap: 8px;
-}
-
-.timeline-approval-card__heading strong,
-.timeline-approval-card__heading span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.timeline-approval-card__heading strong {
-  color: var(--agent-text);
-  font-size: 20px;
-  line-height: 1.35;
-}
-
-.timeline-approval-card__heading span,
-.timeline-approval-card__warning {
-  color: var(--agent-muted);
-  font-size: 14px;
-}
-
-.timeline-approval-card__warning {
-  display: inline-flex;
-  gap: 10px;
-  align-items: center;
-  margin: 0;
-  color: var(--agent-warning);
-  font-weight: 700;
-  overflow-wrap: anywhere;
 }
 
 .timeline-approval-card__summary {
@@ -371,7 +456,7 @@ function resolveOtpCode(): string | null {
   grid-template-columns: 112px minmax(0, 1fr);
   gap: 16px;
   align-items: baseline;
-  padding: 12px 16px;
+  padding: 10px 14px;
 }
 
 .timeline-approval-card__summary div + div {
@@ -380,7 +465,7 @@ function resolveOtpCode(): string | null {
 
 .timeline-approval-card__summary dt {
   color: var(--agent-muted);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
 }
 
@@ -388,18 +473,8 @@ function resolveOtpCode(): string | null {
   min-width: 0;
   margin: 0;
   color: var(--agent-text);
-  font-size: 15px;
-  overflow-wrap: anywhere;
-}
-
-.timeline-approval-card__args summary {
-  display: inline-flex;
-  gap: 8px;
-  align-items: center;
-  width: fit-content;
-  cursor: pointer;
-  color: var(--agent-muted);
   font-size: 14px;
+  overflow-wrap: anywhere;
 }
 
 .timeline-approval-card__two-factor {
@@ -443,53 +518,55 @@ function resolveOtpCode(): string | null {
   max-width: 360px;
 }
 
-.agent-code-block {
-  overflow: auto;
-  max-height: 220px;
-  margin: 8px 0 0;
-  padding: 10px;
-  border: 1px solid var(--agent-border);
-  border-radius: 8px;
-  background: var(--agent-pre-bg);
-  color: var(--agent-text);
-  font-size: 12px;
-  line-height: 1.55;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 .timeline-approval-card__actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 10px;
   justify-content: flex-end;
-  margin: 4px -24px -20px;
-  padding: 18px 24px 20px;
-  border-top: 1px solid var(--agent-border);
-  background: color-mix(in srgb, var(--agent-bg-raised) 64%, transparent);
+  align-items: center;
+  width: 100%;
+}
+
+.timeline-approval-card__grant-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.timeline-approval-card__grant-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 20;
+  min-width: 140px;
+  padding: 4px;
+  border: 1px solid var(--agent-border);
+  border-radius: 8px;
+  background: var(--agent-bg-raised);
+  box-shadow: 0 12px 28px rgba(24, 24, 27, 0.16);
+  display: grid;
+  gap: 2px;
+}
+
+.timeline-approval-card__grant-item {
+  border: 0;
+  border-radius: 6px;
+  padding: 7px 10px;
+  background: transparent;
+  color: var(--agent-text);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.timeline-approval-card__grant-item:hover {
+  background: var(--agent-panel);
 }
 
 @media (max-width: 640px) {
-  .timeline-approval-card {
-    padding: 18px 16px 16px;
-  }
-
-  .timeline-approval-card__header {
-    grid-template-columns: 36px minmax(0, 1fr);
-  }
-
-  .timeline-approval-card__heading strong {
-    font-size: 18px;
-  }
-
   .timeline-approval-card__summary div {
     grid-template-columns: 64px minmax(0, 1fr);
     padding: 10px 12px;
-  }
-
-  .timeline-approval-card__actions {
-    margin: 2px -16px -16px;
-    padding: 14px 16px 16px;
   }
 }
 </style>

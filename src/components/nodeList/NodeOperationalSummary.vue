@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import AppAnimatedNumber from '@/components/common/AppAnimatedNumber.vue'
 
 interface NodeSummary {
   total?: number
@@ -38,7 +39,9 @@ const items = computed(() => [
         <v-icon :icon="item.icon" size="17" />
       </span>
       <span class="node-operational-summary__label">{{ $t(item.label) }}</span>
-      <strong class="node-operational-summary__value">{{ item.value }}</strong>
+      <strong class="node-operational-summary__value">
+        <AppAnimatedNumber :value="item.value" />
+      </strong>
     </button>
   </section>
 </template>
@@ -65,7 +68,9 @@ const items = computed(() => [
   color: rgb(var(--v-theme-on-surface));
   text-align: left;
   box-shadow: var(--sm-shadow);
-  transition: border-color 0.16s ease, transform 0.16s ease, background-color 0.16s ease;
+  transition:
+    transform var(--tenon-motion-duration-short, 160ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1)),
+    opacity var(--tenon-motion-duration-short, 160ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .node-operational-summary__item:disabled {

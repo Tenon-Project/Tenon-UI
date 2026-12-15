@@ -597,7 +597,7 @@ defineExpose({
   cursor: pointer;
   font-family: monospace;
   font-size: 12px;
-  transition: all 0.15s ease;
+  transition: transform var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1)), opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .var-chip:hover {

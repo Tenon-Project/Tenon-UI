@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
 import { nextTick } from 'vue'
+import dialogs from '@/scripts/utils/dialogs'
 
 const mocks = vi.hoisted(() => ({
   getSettingApi: vi.fn(),
@@ -424,21 +425,49 @@ describe('setting_layout', () => {
     expect(wrapper.text()).toContain('settings.messages.containerRegistryMissing')
   })
 
+  it.each(['verified', 'cancelled', 'denied'])('handles a settings challenge when %s', async outcome => {
+    const verify = vi.spyOn(dialogs, 'showVerifyTwoFactorDialog')
+    if (outcome === 'cancelled') verify.mockRejectedValueOnce('close')
+    else verify.mockResolvedValueOnce('123456')
+    const key = outcome === 'denied' ? 'permissionDenied' : 'api.setting.otpRequired'
+    mocks.editSettingApi.mockRejectedValueOnce({ response: { status: 403, data: { message: { key } } } })
+    const wrapper = mountLayout()
+    await settle()
+    const vm = wrapper.vm as any
+    vm.settings.base.website_name = 'Updated'
+    vm.save()
+    vm.settings.base.website_name = 'Next'
+    await settle()
+    expect(verify).toHaveBeenCalledTimes(outcome === 'denied' ? 0 : 1)
+    expect(mocks.editSettingApi).toHaveBeenCalledTimes(outcome === 'verified' ? 2 : 1)
+    expect(mocks.editSettingApi.mock.calls[0][0]).toEqual({ base: { website_name: 'Updated' } })
+    if (outcome === 'verified') {
+      expect(mocks.editSettingApi.mock.calls[1][0]).toEqual({ base: { website_name: 'Updated' }, code: '123456' })
+    } else {
+      expect(mocks.showSuccess).not.toHaveBeenCalled()
+    }
+    expect(vm.isDirty).toBe(true)
+    verify.mockRestore()
+    wrapper.unmount()
+  })
+
   it('does not submit values for fields missing from the schema', async () => {
     const wrapper = mountLayout()
     await settle()
 
+    const settings = (wrapper.vm as any).settings
+    settings.base.website_name = 'Updated'
+    settings.container_registry.host = 'registry.example'
+    settings.container_registry.service_url = 'ignored'
     ;(wrapper.vm as any).save()
     await settle()
 
     const payload = mocks.editSettingApi.mock.calls[0][0]
     expect(payload.base).toEqual({
-      website_name: 'Tenon',
-      website_url: '',
+      website_name: 'Updated',
     })
     expect(payload.container_registry).toEqual({
-      host: 'localhost:5000',
-      username: '',
+      host: 'registry.example',
     })
     expect(payload.container_registry).not.toHaveProperty('password')
     expect(payload.container_registry).not.toHaveProperty('service_url')
@@ -614,7 +643,7 @@ describe('setting_layout', () => {
     ;(wrapper.vm as any).save()
     await settle()
     const payload = mocks.editSettingApi.mock.calls[0][0]
-    expect(payload.editor_assist).toEqual({ enable: true, connector: 'p2', model: '' })
+    expect(payload.editor_assist).toEqual({ connector: 'p2', model: '' })
   })
 
   it('renders slider-declared numeric fields with a range control', async () => {
@@ -837,12 +866,14 @@ describe('setting_layout', () => {
     const wrapper = mountLayout()
     await settle()
 
-    await wrapper.find('.setting-actions button').trigger('click')
+    expect((wrapper.vm as any).settings['plugin.example-agent'].llm_model).toBe('Qwen3.6-27B-Q8-MTP')
+    ;(wrapper.vm as any).settings['plugin.example-agent'].llm_model = { title: 'Model B', value: 'model-b' }
+    ;(wrapper.vm as any).save()
     await settle()
 
     expect(mocks.editSettingApi).toHaveBeenCalledWith({
       'plugin.example-agent': {
-        llm_model: 'Qwen3.6-27B-Q8-MTP',
+        llm_model: 'model-b',
       },
     })
   })

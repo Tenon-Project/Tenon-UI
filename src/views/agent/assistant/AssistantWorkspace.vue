@@ -27,8 +27,8 @@ const emit = defineEmits<{
   'permission-mode-change':[mode:AgentPermissionMode];
   'toggle-sidebar': []; 'toggle-context': []; 'open-workflow':[]; 'open-settings':[]; minimize: []; 'toggle-fullscreen': []; close: [];
   'drag-start': [event: PointerEvent];
-  approve: [payload: { event: ApprovalRequestEvent; otpCode: string }]; reject: [event: ApprovalRequestEvent];
-  'allow-session': [payload: { event: ApprovalRequestEvent; otpCode: string }];
+  approve: [payload: { event: ApprovalRequestEvent; otpCode: string; trustSeconds?: number }]; reject: [event: ApprovalRequestEvent];
+  'allow-session': [payload: { event: ApprovalRequestEvent; otpCode: string; trustSeconds?: number; remember?: boolean; grantLifetime?: 'session' | 'until' | 'forever' }];
   'tool-action': [payload: ToolCardActionEvent];
   'queued-send': [id: string]; 'queued-remove': [id: string]; 'queued-move': [payload: { id: string; targetIndex: number }];
   'queued-edit': [payload: { id: string; message: AgentQueuedMessagePayload }]; compact: [];
@@ -65,8 +65,8 @@ const host: AssistantHost = {
   queueSend: (id) => emit('queued-send', id), queueEdit: (id, message) => emit('queued-edit', { id, message }),
   answer: (requestId, answers) => props.answerQuestion(requestId, answers),
   respondUi:(data)=>props.submitUiResponse(data),
-  approve: (event, otpCode) => emit('approve', { event, otpCode }), reject: (event) => emit('reject', event),
-  allowSession: (event, otpCode) => emit('allow-session', { event, otpCode }), toolAction: (payload) => emit('tool-action', payload),
+  approve: (event, otpCode, trustSeconds) => emit('approve', { event, otpCode, trustSeconds }), reject: (event) => emit('reject', event),
+  allowSession: (event, otpCode, grantLifetime, trustSeconds) => emit('allow-session', { event, otpCode, trustSeconds, remember: true, grantLifetime }), toolAction: (payload) => emit('tool-action', payload),
   findTool: (id) => props.events.find((event): event is ToolCallEvent => event.kind === 'tool_call' && event.toolCallId === id),
   findApproval: (id) => props.events.find((event): event is ApprovalRequestEvent => event.kind === 'approval_request' && event.toolCallId === id),
 }

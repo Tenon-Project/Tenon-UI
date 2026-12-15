@@ -104,7 +104,12 @@
 .sm-expand-content.expand-transition-enter-active,
 .sm-expand-content.expand-transition-leave-active { transition-duration: 300ms; }
 
-.sm-expand-content--measured { overflow: hidden; transition: height 300ms cubic-bezier(.4, 0, .2, 1); }
+.sm-expand-content--measured {
+  overflow: hidden;
+  transition:
+    opacity var(--tenon-motion-duration-enter, 260ms) var(--tenon-motion-ease-enter, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform var(--tenon-motion-duration-enter, 260ms) var(--tenon-motion-ease-enter, cubic-bezier(0.22, 1, 0.36, 1));
+}
 
 .sm-page-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 16px; align-items: start; }
 .sm-page-header__row { display: flex; align-items: start; gap: 10px; min-width: 0; }

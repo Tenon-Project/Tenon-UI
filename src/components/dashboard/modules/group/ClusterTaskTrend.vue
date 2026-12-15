@@ -3,10 +3,11 @@
 import { defineComponent } from 'vue'
 import EChart from '@/shared/charts/EChart.vue'
 import { buildComboOption } from '@/shared/charts/echarts'
+import AppAnimatedNumber from '@/components/common/AppAnimatedNumber.vue'
 
 export default defineComponent({
   name: 'ClusterTaskTrend',
-  components: { EChart },
+  components: { EChart, AppAnimatedNumber },
   props: {
     dashboardLayout: { type: Object, required: true },
     dashboardModule: { type: Object, required: true },
@@ -72,15 +73,15 @@ export default defineComponent({
     <div class="dashboard-module-kpis" style="--dashboard-kpi-columns: 3">
       <div class="dashboard-module-kpi dashboard-module-kpi--primary">
         <span class="dashboard-module-kpi__label">总执行</span>
-        <strong class="dashboard-module-kpi__value">{{ totalRuns }}</strong>
+        <strong class="dashboard-module-kpi__value"><AppAnimatedNumber :value="totalRuns" /></strong>
       </div>
       <div class="dashboard-module-kpi dashboard-module-kpi--success">
         <span class="dashboard-module-kpi__label">成功</span>
-        <strong class="dashboard-module-kpi__value">{{ totalOk }}</strong>
+        <strong class="dashboard-module-kpi__value"><AppAnimatedNumber :value="totalOk" /></strong>
       </div>
       <div class="dashboard-module-kpi dashboard-module-kpi--error">
         <span class="dashboard-module-kpi__label">失败</span>
-        <strong class="dashboard-module-kpi__value">{{ totalFail }}</strong>
+        <strong class="dashboard-module-kpi__value"><AppAnimatedNumber :value="totalFail" /></strong>
       </div>
     </div>
 

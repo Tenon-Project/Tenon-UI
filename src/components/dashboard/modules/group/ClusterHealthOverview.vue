@@ -1,9 +1,11 @@
 <script lang="ts">
 // @ts-nocheck
 import { defineComponent } from 'vue'
+import AppAnimatedNumber from '@/components/common/AppAnimatedNumber.vue'
 
 export default defineComponent({
   name: 'ClusterHealthOverview',
+  components: { AppAnimatedNumber },
   props: {
     dashboardLayout: { type: Object, required: true },
     dashboardModule: { type: Object, required: true },
@@ -36,15 +38,15 @@ export default defineComponent({
     <div class="dashboard-module-kpis" style="--dashboard-kpi-columns: 3">
       <div class="dashboard-module-kpi dashboard-module-kpi--success">
         <span class="dashboard-module-kpi__label">健康评分</span>
-        <strong class="dashboard-module-kpi__value">{{ Math.round(summary.overall_health_score || 0) }}</strong>
+        <strong class="dashboard-module-kpi__value"><AppAnimatedNumber :value="Math.round(summary.overall_health_score || 0)" /></strong>
       </div>
       <div class="dashboard-module-kpi">
         <span class="dashboard-module-kpi__label">节点</span>
-        <strong class="dashboard-module-kpi__value">{{ summary.total_nodes || 0 }}</strong>
+        <strong class="dashboard-module-kpi__value"><AppAnimatedNumber :value="summary.total_nodes || 0" /></strong>
       </div>
       <div class="dashboard-module-kpi">
         <span class="dashboard-module-kpi__label">在线</span>
-        <strong class="dashboard-module-kpi__value">{{ summary.total_online || 0 }}</strong>
+        <strong class="dashboard-module-kpi__value"><AppAnimatedNumber :value="summary.total_online || 0" /></strong>
       </div>
     </div>
 
@@ -107,7 +109,7 @@ export default defineComponent({
   padding: 6px 8px;
   border-radius: 6px;
   border-bottom: 1px solid rgba(var(--v-border-color), 0.12);
-  transition: background-color 0.14s ease;
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .cluster-health__row:hover {

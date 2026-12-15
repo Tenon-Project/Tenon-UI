@@ -179,18 +179,22 @@ watch(
 }
 @keyframes aui-collapsible-down {
   from {
-    height: 0;
+    opacity: 0;
+    transform: translate3d(0, -4px, 0);
   }
   to {
-    height: var(--reka-collapsible-content-height);
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 @keyframes aui-collapsible-up {
   from {
-    height: var(--reka-collapsible-content-height);
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
   to {
-    height: 0;
+    opacity: 0;
+    transform: translate3d(0, -4px, 0);
   }
 }
 </style>

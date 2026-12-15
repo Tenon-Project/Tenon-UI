@@ -214,17 +214,11 @@ watch(currentPage, (newVal) => { getEventList(newVal) })
 }
 
 @keyframes blink {
-  0% {
-    background-color: #42A5F5;
-    color: white
+  0%, 100% {
+    opacity: 1;
   }
   50% {
-    background-color: unset;
-    color: rgb(var(--v-theme-on-surface))
-  }
-  100% {
-    background-color: #42A5F5;
-    color: white
+    opacity: 0.45;
   }
 }
 

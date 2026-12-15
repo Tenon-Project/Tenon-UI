@@ -155,7 +155,7 @@ const threadId=useAuiState((state)=>state.threads.mainThreadId);
 .aui-history-button { min-height:36px; padding:6px 12px; border:1px solid var(--aui-border); border-radius:8px; background:var(--aui-background); }
 .aui-history-button:disabled { opacity:.5; }.aui-history-button:focus-visible { outline:2px solid var(--aui-ring); outline-offset:2px; }
 @media(pointer:coarse) { .aui-history-button { min-height:48px; } }
-.aui-composer-shell { position:relative; display:flex; flex-direction:column; width:100%; gap:6px; padding:12px 12px 9px; border:1px solid var(--aui-border); border-radius:22px; background:var(--aui-composer-background); box-shadow:0 3px 12px #00000006,0 1px 3px #00000005; transition:border-color 120ms ease; }
+.aui-composer-shell { position:relative; display:flex; flex-direction:column; width:100%; gap:6px; padding:12px 12px 9px; border:1px solid var(--aui-border); border-radius:22px; background:var(--aui-composer-background); box-shadow:0 3px 12px #00000006,0 1px 3px #00000005; transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1)); }
 .aui-composer-shell:focus-within { border-color:color-mix(in srgb,var(--aui-border),var(--aui-muted-foreground) 22%); }
 .aui-composer-shell[data-dragging=true] { border-color:var(--aui-ring); border-style:dashed; }
 .aui-composer-attachments { display:flex; gap:8px; overflow-x:auto; padding:6px 6px 8px; margin:-4px -6px 0; scrollbar-width:thin; }

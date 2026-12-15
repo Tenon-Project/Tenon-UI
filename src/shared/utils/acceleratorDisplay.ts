@@ -9,6 +9,13 @@
 /** 无可用数据时展示的占位符，与页面其余资源列保持一致。 */
 const PLACEHOLDER = '—'
 
+export function acceleratorMemoryPercent(memory?: { used?: number; total?: number }): number | null {
+  const { used, total } = memory ?? {}
+  if (typeof used !== 'number' || !Number.isFinite(used) || used < 0 ||
+      typeof total !== 'number' || !Number.isFinite(total) || total <= 0 || used > total) return null
+  return Math.round(used / total * 1000) / 10
+}
+
 /** 单条加速器原始记录中可能出现的展示字段。 */
 interface AcceleratorRecord {
   name?: unknown

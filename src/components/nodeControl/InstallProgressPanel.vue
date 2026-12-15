@@ -1004,7 +1004,7 @@ onBeforeUnmount(() => {
   border: 1.5px solid rgba(var(--v-border-color), 0.28);
   color: rgba(var(--v-theme-on-surface), 0.5);
   background: rgb(var(--v-theme-surface));
-  transition: all 0.2s ease;
+  transition: transform var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1)), opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .install-progress__stage--done .install-progress__stage-node {
@@ -1036,7 +1036,7 @@ onBeforeUnmount(() => {
   height: 2px;
   border-radius: 2px;
   background: rgba(var(--v-border-color), 0.16);
-  transition: background-color 0.2s ease;
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .install-progress__stage-line--filled {

@@ -601,7 +601,7 @@ onBeforeUnmount(() => {
 <style lang="scss" scoped>
 .forgot-password__step-viewport {
   position: relative;
-  transition: height 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity var(--tenon-motion-duration-enter, 260ms) var(--tenon-motion-ease-enter, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 .forgot-password__captcha-panel {
@@ -660,7 +660,7 @@ onBeforeUnmount(() => {
   object-fit: cover;
 }
 
-:global(.v-application.v-theme--dark) .forgot-password__captcha-image-button img {
+:global(.v-application.v-theme--dark .forgot-password__captcha-image-button img) {
   filter: brightness(0.86) contrast(1.06);
 }
 
@@ -697,7 +697,7 @@ onBeforeUnmount(() => {
   font-weight: 500;
   line-height: 1.35;
   cursor: pointer;
-  transition: color 0.15s ease;
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .forgot-password__mode-link:hover:not(:disabled) {

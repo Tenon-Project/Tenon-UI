@@ -8,6 +8,7 @@ import RuntimeHostForm from './RuntimeHostForm.vue'
 import RuntimeHostTable from './RuntimeHostTable.vue'
 import RuntimePoolForm from './RuntimePoolForm.vue'
 import RuntimePoolTable from './RuntimePoolTable.vue'
+import AppErrorState from '@/components/common/AppErrorState.vue'
 
 const { t } = useI18n()
 const inventory = useWorkspaceRuntimeInventory()
@@ -53,9 +54,17 @@ onMounted(inventory.refresh)
         <v-btn v-else color="primary" prepend-icon="mdi-plus" @click="openPool()">{{ t('workspaceRuntime.actions.addPool') }}</v-btn>
       </div>
     </div>
-    <v-alert v-if="inventory.errorMessage.value" type="error" density="compact" variant="tonal">{{ inventory.errorMessage.value }}</v-alert>
-    <RuntimeHostTable v-if="activeTab === 'hosts'" :hosts="inventory.hosts.value" :loading="inventory.loading.value" @edit="openHost" @drain="inventory.setHostDrain" @enroll="issueEnrollment" @revoke="revokeHost" />
-    <RuntimePoolTable v-else :pools="inventory.pools.value" :loading="inventory.loading.value" @edit="openPool" @drain="inventory.setPoolDrain" />
+    <AppErrorState
+      v-if="inventory.errorMessage.value && !inventory.loading.value && inventory.hosts.value.length === 0 && inventory.pools.value.length === 0"
+      :description="inventory.errorMessage.value"
+      compact
+      @retry="inventory.refresh"
+    />
+    <v-alert v-else-if="inventory.errorMessage.value" type="error" density="compact" variant="tonal">{{ inventory.errorMessage.value }}</v-alert>
+    <Transition name="tenon-fade-slide" mode="out-in">
+      <RuntimeHostTable v-if="activeTab === 'hosts'" key="hosts" :hosts="inventory.hosts.value" :loading="inventory.loading.value" @edit="openHost" @drain="inventory.setHostDrain" @enroll="issueEnrollment" @revoke="revokeHost" />
+      <RuntimePoolTable v-else key="pools" :pools="inventory.pools.value" :loading="inventory.loading.value" @edit="openPool" @drain="inventory.setPoolDrain" />
+    </Transition>
 
     <RuntimeHostForm v-model="hostFormOpen" :host="selectedHost" :targets="inventory.targets.value" :submitting="inventory.submitting.value" @submit="saveHost" />
     <RuntimePoolForm v-model="poolFormOpen" :pool="selectedPool" :hosts="inventory.hosts.value" :pools="inventory.pools.value" :targets="inventory.targets.value" :ready-images="inventory.readyImages.value" :submitting="inventory.submitting.value" @submit="savePool" />

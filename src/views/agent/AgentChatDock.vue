@@ -153,12 +153,7 @@ function closeDock() {
   border-radius: var(--agent-radius-lg, 12px);
   background: var(--agent-bg, #ffffff);
   box-shadow: 0 18px 44px rgba(24, 24, 27, 0.18);
-  transition:
-    width var(--agent-motion-base, 200ms) var(--agent-motion-ease, ease-out),
-    height var(--agent-motion-base, 200ms) var(--agent-motion-ease, ease-out),
-    left var(--agent-motion-base, 200ms) var(--agent-motion-ease, ease-out),
-    top var(--agent-motion-base, 200ms) var(--agent-motion-ease, ease-out),
-    border-radius var(--agent-motion-base, 200ms) var(--agent-motion-ease, ease-out);
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 /* 拖拽与缩放期间必须跟随指针即时变化，不能加尺寸过渡。 */

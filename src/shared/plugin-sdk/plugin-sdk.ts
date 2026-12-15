@@ -61,8 +61,16 @@ export type {
   WebSocketConfig,
 } from './index'
 export * from './plugin-ui'
-export { PluginStreamClient } from '@/shared/plugin-sdk/index'
-export type { StreamEvent, StreamTicket, PluginStreamClientStatus } from '@/shared/plugin-sdk/index'
+export { PluginStreamClient, mountGuardCardBridge } from '@/shared/plugin-sdk/index'
+export type {
+  StreamEvent,
+  StreamTicket,
+  PluginStreamClientStatus,
+  GuardCardReadyMessage,
+  GuardCardRenderMessage,
+  GuardCardResizeMessage,
+  MountGuardCardBridgeOptions,
+} from '@/shared/plugin-sdk/index'
 export {
   loadPluginVueComponent,
   listPluginFrontendComponents,

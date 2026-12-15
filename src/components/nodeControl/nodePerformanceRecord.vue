@@ -7,6 +7,7 @@ import calculate from "@/scripts/utils/calculate"
 import disk_io_performance_record from "@/components/charts/node/performance_record/disk_io_performance_record.vue"
 import loadavg_performance_record from "@/components/charts/node/performance_record/loadavg_performance_record.vue"
 import format from "@/scripts/utils/format"
+import { acceleratorMemoryPercent } from '@/shared/utils/acceleratorDisplay'
 import { formatBrowserDateTimeInput } from "@/shared/time/datetime"
 import network_performance_record from "@/components/charts/node/performance_record/network_performance_record.vue"
 import message from "@/scripts/utils/message"
@@ -160,7 +161,7 @@ function build_accelerator_datasets(usage_data: UsageEntry[]): ChartDataset[] {
   const result: ChartDataset[] = []
   for (const key of device_keys) {
     result.push({ label: t('node.control.performance.labels.deviceUsage', { name: device_names[key] }), data: usage_data.map((entry) => { const item = (entry.accelerator_usage || []).find((d) => (d.id || accelerator_label(d)) === key); return item?.usage ?? null }), area: true, pointRadius: 0, smooth: true })
-    result.push({ label: t('node.control.performance.labels.deviceMemory', { name: device_names[key] }), data: usage_data.map((entry) => { const item = (entry.accelerator_usage || []).find((d) => (d.id || accelerator_label(d)) === key); return item?.memory?.usage ?? null }), area: false, hidden: true, pointRadius: 0, smooth: true })
+    result.push({ label: t('node.control.performance.labels.deviceMemory', { name: device_names[key] }), data: usage_data.map((entry) => { const item = (entry.accelerator_usage || []).find((d) => (d.id || accelerator_label(d)) === key); return acceleratorMemoryPercent(item?.memory) }), area: false, hidden: true, pointRadius: 0, smooth: true })
   }
   return result
 }
@@ -659,7 +660,7 @@ watch(select_network_port, () => { load_network_port_data() })
   font-variant-numeric: tabular-nums;
   line-height: 26px;
   outline: none;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .perf-range__input:hover {

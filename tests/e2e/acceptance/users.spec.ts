@@ -1,7 +1,7 @@
 // @users 用户管理 CRUD 验收：真实 UI 列表/搜索/新建/删除 + 角色账号供给 + 无权限 403。
 // 幂等语义：临时账号先清理再创建；dev1/viewer1 存在即跳过创建（密码取验收参数，跨轮稳定）。
 import { expect, type Page } from '@playwright/test'
-import { test } from './support/pageTiming'
+import { test } from './support/pointResult'
 import { loginAs } from './support/auth'
 import { loadParams, pStr } from './support/params'
 import { tableRow, waitForTableRows } from './support/vuetify'
@@ -13,8 +13,6 @@ const TEMP_USER = `acctmp${runName.replace(/-/g, '').slice(0, 8)}`
 
 /** 非管理员权限组（用于构建受限角色账号）。 */
 const NON_ADMIN_ROLE = /普通|只读|viewer|member|user/i
-/** viewer1 实际落到的权限组是否为非管理员组（决定 403 用例可否执行）。 */
-let viewer1NonAdmin = true
 
 async function gotoUsers(page: Page): Promise<void> {
   await loginAs(page, 'admin')
@@ -124,12 +122,7 @@ test.describe('@users 用户管理', () => {
       const username = pStr(`${role}_username`)
       await searchUser(page, username)
       if ((await tableRow(page, username).count()) === 0) {
-        const picked = await createUser(page, username, pStr(`${role}_password`),
-                                        username, NON_ADMIN_ROLE)
-        if (role === 'viewer1' && !NON_ADMIN_ROLE.test(picked)) {
-          // 环境只有管理员组：viewer1 拿到的是管理员权限，403 用例无法构造
-          viewer1NonAdmin = false
-        }
+        await createUser(page, username, pStr(`${role}_password`), username, NON_ADMIN_ROLE)
         await searchUser(page, username)
         await expect(tableRow(page, username)).toBeVisible()
       }
@@ -142,13 +135,24 @@ test.describe('@users 用户管理', () => {
   })
 
   test('无 user.manage 权限的用户访问用户管理得 403', async ({ page }) => {
-    if (!viewer1NonAdmin) {
-      test.skip(true, '环境无非管理员权限组，viewer1 为管理员权限，无法构造无权限角色')
-    }
+    // 自包含判定：直接观察 viewer1 真实导航后的路由守卫行为，不依赖跨用例
+    // 状态（逐点独立执行下上一用例未运行时旧判定恒为「可构造」会误报）。
+    // 环境无非管理员权限组时 viewer1 持有管理员权限，本用例设计内跳过。
     await loginAs(page, 'viewer1')
     await page.goto('/admin/users', { waitUntil: 'domcontentloaded' })
+    const userTable = page.locator('table tbody tr')
+    const deadline = Date.now() + 20_000
+    while (Date.now() < deadline) {
+      if (/\/error\/403$/.test(page.url())) {
+        break
+      }
+      if (await userTable.first().isVisible().catch(() => false)) {
+        test.skip(true, 'viewer1 持有 user.manage（环境无非管理员权限组），无法构造无权限角色')
+      }
+      await page.waitForTimeout(300)
+    }
     // 路由守卫按权限重定向到 /error/403
-    await expect(page).toHaveURL(/\/error\/403$/, { timeout: 20_000 })
+    await expect(page).toHaveURL(/\/error\/403$/, { timeout: 5_000 })
     await expect(page.getByText(/无权访问此页面|Forbidden/i)).toBeVisible()
   })
 })

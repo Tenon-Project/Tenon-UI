@@ -7,6 +7,9 @@
  */
 import { defineComponent, ref, onBeforeUnmount, onMounted } from 'vue'
 import { checkEnvironment, installEnvironment, getInstallStatus } from '@/shared/api/setting'
+import AppSkeleton from '@/components/common/AppSkeleton.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
+import AppErrorState from '@/components/common/AppErrorState.vue'
 
 interface EnvComponent {
   name: string
@@ -48,8 +51,11 @@ const COMPONENT_LABELS: Record<string, string> = {
 
 export default defineComponent({
   name: 'EnvironmentCheck',
+  components: { AppSkeleton, AppEmptyState, AppErrorState },
   setup() {
     const loading = ref(true)
+    const loadFailed = ref(false)
+    let requestId = 0
     const osInfo = ref<EnvOS | null>(null)
     const isRoot = ref(false)
     const components = ref<EnvComponent[]>([])
@@ -73,18 +79,20 @@ export default defineComponent({
 
     const loadEnvironment = async () => {
       if (disposed) return
+      const id = ++requestId
+      loadFailed.value = false
       loading.value = true
       try {
         const res = await checkEnvironment()
-        if (disposed) return
+        if (disposed || id !== requestId) return
         const data = res.data
         osInfo.value = data.os
         isRoot.value = data.is_root
         components.value = data.components || []
-      } catch (e) {
-        console.error('环境检查失败', e)
+      } catch {
+        if (!disposed && id === requestId) loadFailed.value = true
       } finally {
-        if (!disposed) loading.value = false
+        if (!disposed && id === requestId) loading.value = false
       }
     }
 
@@ -167,6 +175,7 @@ export default defineComponent({
 
     return {
       loading,
+      loadFailed,
       osInfo,
       isRoot,
       components,
@@ -208,18 +217,25 @@ export default defineComponent({
       </div>
     </header>
 
-    <section class="sm-panel">
-      <div v-if="loading" class="text-center pa-8">
-        <v-progress-circular indeterminate size="40" color="primary" />
-        <p class="mt-4 text-body-2 text-medium-emphasis">正在检测环境...</p>
-      </div>
+    <v-alert v-if="loadFailed && components.length" type="warning" density="compact" variant="tonal">
+      重新检测失败，当前显示上次检测结果。
+    </v-alert>
+    <section class="sm-panel tenon-crossfade-container">
+      <Transition name="tenon-crossfade">
+        <div v-if="loading && !components.length" key="loading" class="pa-4">
+          <AppSkeleton variant="table" :rows="5" :columns="6" />
+        </div>
+        <AppErrorState v-else-if="loadFailed && !components.length" key="error" compact @retry="loadEnvironment" />
 
-      <div v-else-if="!components.length" class="environment-check__empty">
-        <v-icon icon="mdi-package-variant-closed" size="36" class="text-medium-emphasis mb-2" />
-        <p class="text-body-2 text-medium-emphasis mb-0">暂无可显示的组件检查结果</p>
-      </div>
+        <AppEmptyState
+          v-else-if="!components.length"
+          key="empty"
+          icon="mdi-package-variant-closed"
+          title="暂无可显示的组件检查结果"
+          compact
+        />
 
-      <v-table v-else class="sm-list-table">
+        <v-table v-else key="table" class="sm-list-table">
         <thead>
           <tr>
             <th>组件</th>
@@ -308,6 +324,7 @@ export default defineComponent({
           </tr>
         </tbody>
       </v-table>
+      </Transition>
     </section>
   </section>
 </template>

@@ -38,7 +38,10 @@ describe('nodeConfig', () => {
     expect(DEFAULT_SAFE_CONFIG.system_operation).toBe(false)
     expect(createDefaultSafeConfig().system_operation).toBe(false)
     expect(SAFE_CONFIG_GROUPS.find((group) => group.key === 'system')?.options.map((item) => item.key)).toContain('system_operation')
-    expect(buildNodeConfig('https://panel.example.test', { node_name: 'node-a', node_token: 'token' }, {
+    const node = { node_uuid: 'bcc158a4-7bd2-4512-bae1-58d084a99325', node_name: 'node-a', node_token: 'token' }
+    expect(buildNodeConfig('https://panel.example.test', node)).toContain('node_uuid = "' + node.node_uuid + '"')
+    expect(() => buildNodeConfig('https://panel.example.test', { ...node, node_uuid: '' })).toThrow()
+    expect(buildNodeConfig('https://panel.example.test', node, {
       system_operation: true,
     })).toContain('system_operation = true')
   })

@@ -834,7 +834,8 @@ async function copyString(key: string, text: string) {
 
 .llm-share-bar__seg {
   height: 100%;
-  transition: width 180ms ease;
+  transform-origin: left center;
+  transition: transform var(--tenon-motion-duration-short, 160ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .llm-share-bar__seg.is-ttft,

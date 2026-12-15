@@ -142,7 +142,7 @@ function formatDuration(ms: number): string {
   background: transparent;
   color: inherit;
   text-align: left;
-  transition: color var(--agent-motion-fast) var(--agent-motion-ease);
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .timeline-process-group__summary:hover {

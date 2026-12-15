@@ -175,7 +175,7 @@ export default defineComponent({
   gap: 8px;
   cursor: pointer;
   text-align: left;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: transform var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1)), opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
   color: rgb(var(--v-theme-on-surface));
   min-width: 0;
 }
@@ -200,7 +200,7 @@ export default defineComponent({
   justify-content: center;
   flex-shrink: 0;
   background: rgba(var(--v-theme-surface), 0.9);
-  transition: background-color 0.2s ease, transform 0.2s ease;
+  transition: transform var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1)), opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .quick-shortcuts__tile:hover .quick-shortcuts__icon-wrap {

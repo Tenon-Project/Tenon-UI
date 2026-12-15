@@ -1,13 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { reactive } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createVuetify } from 'vuetify'
 
-const routeState = { query: {} as Record<string, unknown> }
+const routeState = reactive({ query: {} as Record<string, unknown> })
 let presetResult: { preset: string } | 'reject' = { preset: 'personal' }
 let confirmationsResult: Array<Record<string, unknown>> = []
 
+const routerPush = vi.fn()
+
 vi.mock('vue-router', () => ({
   useRoute: () => routeState,
+  useRouter: () => ({ push: routerPush }),
 }))
 
 vi.mock('vue-i18n', () => ({
@@ -35,6 +39,7 @@ vi.mock('@/shared/api/guard', () => ({
   guardConfirmations: vi.fn(async () => ({ items: confirmationsResult, total: confirmationsResult.length, page: 1, page_size: 100 })),
   guardRequests: vi.fn(async () => ({ items: [], total: 0, page: 1, page_size: 20 })),
   guardCancelConfirmation: vi.fn(async () => undefined),
+  guardReissueConfirmationLink: vi.fn(async () => ({ ticket: 'tok-123', url: '/guard/act/tok-123', expires_in_seconds: 900 })),
   guardGrants: vi.fn(async () => []),
   guardNudge: vi.fn(),
   guardRequestDetail: vi.fn(),
@@ -47,24 +52,27 @@ vi.mock('@/shared/api/guard', () => ({
   guardWithdraw: vi.fn(),
   guardComment: vi.fn(),
   guardBreakGlass: vi.fn(),
+  guardPluginCardUi: vi.fn(),
 }))
 
 import GuardCenter from '@/views/guard/GuardCenter.vue'
 import {
   guardCancelConfirmation,
+  guardReissueConfirmationLink,
   guardCenterMeta,
   guardConfirmations,
+  guardRequestDetail,
   guardRequests,
 } from '@/shared/api/guard'
 
 const confirmationRow = (overrides: Record<string, unknown> = {}) => ({
   id: 'c-1',
-  kind_id: 'plugin:training-core/dataset_delete',
+  kind_id: 'demo.action',
   status: 'challenged',
   risk: 4,
   strength: 'type_phrase',
   mode: 'async',
-  summary: '删除数据集：demo',
+  summary: '删除示例资源',
   payload_hash: 'h',
   created_at: '2026-12-12T01:37:08Z',
   confirmed_at: null,
@@ -73,6 +81,7 @@ const confirmationRow = (overrides: Record<string, unknown> = {}) => ({
   undo_status: '',
   preview: { blocks: [] },
   can_cancel: true,
+  can_reissue: true,
   ...overrides,
 })
 
@@ -80,6 +89,7 @@ function mountCenter() {
   return mount(GuardCenter, {
     global: {
       plugins: [createVuetify()],
+      mocks: { $t: (key: string) => key },
       stubs: { GuardProgress: true, GuardResourcePanel: true, GuardValueEditor: true, VNavigationDrawer: true },
     },
   })
@@ -102,8 +112,8 @@ describe('审批中心首次加载（E42 回归）', () => {
     expect(guardCenterMeta).toHaveBeenCalledTimes(1)
     // 旧实现是 fire-and-forget 的 .then：meta 未返回时首个 load() 按 inbox 分派，
     // 之后 tab 切换又被 initialTabResolved 守卫吞掉，确认记录永不加载。
-    expect(guardConfirmations).toHaveBeenCalledWith({ page: 1, pageSize: 100 })
-    expect(wrapper.text()).toContain('删除数据集：demo')
+    expect(guardConfirmations).toHaveBeenCalledWith({ page: 1, pageSize: 100 }, expect.any(AbortSignal))
+    expect(wrapper.text()).toContain('删除示例资源')
   })
 
   it('personal 预设隐藏团队审批 tab', async () => {
@@ -125,9 +135,31 @@ describe('审批中心首次加载（E42 回归）', () => {
 
     expect(guardRequests).toHaveBeenCalledWith(
       expect.objectContaining({ box: 'inbox' }),
+      expect.any(AbortSignal),
     )
     expect(guardConfirmations).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('guard.tabs.inbox')
+  })
+
+  it('切换标签后不显示前一个列表请求的晚到错误', async () => {
+    presetResult = { preset: 'team' }
+    let rejectOld!: (reason: Error) => void
+    vi.mocked(guardRequests).mockImplementationOnce(() => new Promise((_, reject) => {
+      rejectOld = reject
+    }))
+    const wrapper = mountCenter()
+    await flushPromises()
+    const signal = vi.mocked(guardRequests).mock.calls[0][1]
+    const mine = wrapper.findAll('[role="tab"]').find(tab => tab.text().includes('guard.tabs.mine'))!
+    await mine.trigger('click')
+    await flushPromises()
+
+    expect(guardRequests).toHaveBeenLastCalledWith(expect.objectContaining({ box: 'mine' }), expect.any(AbortSignal))
+    expect(signal?.aborted).toBe(true)
+    rejectOld(new Error('上一标签加载失败'))
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('上一标签加载失败')
+    wrapper.unmount()
   })
 
   it('route.query.confirmation 存在时直接进入确认记录（与预设无关）', async () => {
@@ -137,7 +169,7 @@ describe('审批中心首次加载（E42 回归）', () => {
     await flushPromises()
     await flushPromises()
 
-    expect(guardConfirmations).toHaveBeenCalledWith({ page: 1, pageSize: 100 })
+    expect(guardConfirmations).toHaveBeenCalledWith({ page: 1, pageSize: 100 }, expect.any(AbortSignal))
   })
 
   it('center-meta 失败时按非个人预设降级展示', async () => {
@@ -149,6 +181,7 @@ describe('审批中心首次加载（E42 回归）', () => {
     expect(wrapper.text()).toContain('guard.tabs.inbox')
     expect(guardRequests).toHaveBeenCalledWith(
       expect.objectContaining({ box: 'inbox' }),
+      expect.any(AbortSignal),
     )
   })
 })
@@ -159,6 +192,18 @@ describe('确认记录取消', () => {
     routeState.query = {}
     presetResult = { preset: 'personal' }
     confirmationsResult = [confirmationRow()]
+  })
+
+  it('仅待确认记录显示确认截止时间', async () => {
+    confirmationsResult = [
+      confirmationRow({ challenge_expires_at: '2026-12-12T01:52:08Z' }),
+      confirmationRow({ id: 'c-2', status: 'cancelled', challenge_expires_at: '2026-12-12T01:53:08Z' }),
+    ]
+    const wrapper = mountCenter()
+    await flushPromises()
+    await flushPromises()
+    expect(wrapper.text().match(/guard\.confirmBy/g)).toHaveLength(1)
+    wrapper.unmount()
   })
 
   it('can_cancel 的行渲染取消按钮，点击后调用取消接口', async () => {
@@ -182,5 +227,56 @@ describe('确认记录取消', () => {
 
     const buttons = wrapper.findAll('button').filter((b) => b.text().includes('common.actions.cancel'))
     expect(buttons.length).toBe(0)
+  })
+
+  it('route.query.request 存在或变更时自动调用 guardRequestDetail 加载详情', async () => {
+    presetResult = { preset: 'team' }
+    routeState.query = { request: 'req-init-1' }
+    vi.mocked(guardRequestDetail).mockResolvedValue({
+      id: 'req-init-1',
+      kind_id: 'cluster.command.execute',
+      requester_user_id: 2,
+      scope_kind: 'group',
+      scope_id: '1',
+      risk: 2,
+      revision: 1,
+      payload_hash: 'h1',
+      status: 'pending',
+      current_stage: 0,
+      summary: '初始请求',
+      created_at: '2026-12-13T08:00:00Z',
+      updated_at: '2026-12-13T08:00:00Z',
+      decided_at: null,
+      stages: [],
+    })
+
+    const wrapper = mountCenter()
+    await flushPromises()
+    await flushPromises()
+
+    expect(guardRequestDetail).toHaveBeenCalledWith('req-init-1', expect.any(AbortSignal))
+
+    routeState.query = { request: 'req-next-2' }
+    await flushPromises()
+    await flushPromises()
+
+    expect(guardRequestDetail).toHaveBeenCalledWith('req-next-2', expect.any(AbortSignal))
+    wrapper.unmount()
+  })
+
+  it('can_reissue=true 的待确认记录支持点击重签离线链接并跳转（U-13）', async () => {
+    confirmationsResult = [confirmationRow({ id: 'c-reissue', can_reissue: true })]
+    const wrapper = mountCenter()
+    await flushPromises()
+    await flushPromises()
+
+    const btn = wrapper.findAll('button').find(item => item.text().includes('guard.reissueLink'))
+    expect(btn).toBeTruthy()
+    await btn!.trigger('click')
+    await flushPromises()
+
+    expect(guardReissueConfirmationLink).toHaveBeenCalledWith('c-reissue')
+    expect(routerPush).toHaveBeenCalledWith('/guard/act/tok-123')
+    wrapper.unmount()
   })
 })

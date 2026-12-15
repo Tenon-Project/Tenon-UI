@@ -323,54 +323,63 @@ export default defineComponent({
       </div>
     </div>
 
-    <div
-      v-if="!definition || moduleData?.unavailable"
-      class="dashboard-module-frame__content dashboard-module-frame__content--fallback"
-    >
-      <dashboard-fallback
-        :title="title"
-        :module-type="moduleType"
-        :show-title="false"
-        message="该模块不存在、已禁用或加载失败。"
+    <div class="dashboard-module-frame__body tenon-crossfade-container">
+    <Transition name="tenon-crossfade">
+      <div
+        v-if="!definition || moduleData?.unavailable"
+        key="fallback"
+        class="dashboard-module-frame__content dashboard-module-frame__content--fallback"
+      >
+        <dashboard-fallback
+          :title="title"
+          :module-type="moduleType"
+          :show-title="false"
+          message="该模块不存在、已禁用或加载失败。"
+          :editable="editable"
+          @remove="$emit('remove')"
+        />
+      </div>
+      <div
+        v-else-if="$slots.preview"
+        key="preview"
+        class="dashboard-module-frame__content"
+      >
+        <slot name="preview" />
+      </div>
+      <plugin-module-renderer
+        v-else-if="definition.component === 'plugin'"
+        key="plugin"
+        class="dashboard-module-frame__content"
+        :item="item"
+        :definition="definition"
+        :module-data="moduleData"
         :editable="editable"
         @remove="$emit('remove')"
       />
+      <custom-module-renderer
+        v-else-if="definition.component === 'custom'"
+        key="custom"
+        class="dashboard-module-frame__content"
+        :item="item"
+        :definition="definition"
+        :module-data="moduleData"
+        :editable="editable"
+        @remove="$emit('remove')"
+      />
+      <metadata-renderer
+        v-else
+        key="metadata"
+        class="dashboard-module-frame__content"
+        :item="item"
+        :definition="definition"
+        :data-source="dataSource || undefined"
+        :module-data="moduleData"
+        :paused="dragging"
+        :density="density"
+        :time-range="selectedTimeRange"
+      />
+    </Transition>
     </div>
-    <div
-      v-else-if="$slots.preview"
-      class="dashboard-module-frame__content"
-    >
-      <slot name="preview" />
-    </div>
-    <plugin-module-renderer
-      v-else-if="definition.component === 'plugin'"
-      class="dashboard-module-frame__content"
-      :item="item"
-      :definition="definition"
-      :module-data="moduleData"
-      :editable="editable"
-      @remove="$emit('remove')"
-    />
-    <custom-module-renderer
-      v-else-if="definition.component === 'custom'"
-      class="dashboard-module-frame__content"
-      :item="item"
-      :definition="definition"
-      :module-data="moduleData"
-      :editable="editable"
-      @remove="$emit('remove')"
-    />
-    <metadata-renderer
-      v-else
-      class="dashboard-module-frame__content"
-      :item="item"
-      :definition="definition"
-      :data-source="dataSource || undefined"
-      :module-data="moduleData"
-      :paused="dragging"
-      :density="density"
-      :time-range="selectedTimeRange"
-    />
 
     <button
       v-if="editable"
@@ -410,7 +419,9 @@ export default defineComponent({
   border-radius: 8px;
   background: rgb(var(--v-theme-surface));
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
-  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+  transition:
+    transform var(--tenon-motion-duration-short, 160ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1)),
+    opacity var(--tenon-motion-duration-short, 160ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
   container-type: size;
   --dashboard-module-color: var(--v-theme-primary);
   --dashboard-frame-padding: 16px;
@@ -546,6 +557,14 @@ export default defineComponent({
   background: transparent;
 }
 
+.dashboard-module-frame__body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
 .dashboard-module-frame__content {
   flex: 1 1 auto;
   min-height: 0;
@@ -564,7 +583,7 @@ export default defineComponent({
   background: rgba(var(--v-theme-surface-variant), 0.5);
   color: rgba(var(--v-theme-on-surface), 0.6);
   cursor: grab;
-  transition: background 0.15s ease;
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .dashboard-module-frame__drag:hover {
@@ -584,7 +603,7 @@ export default defineComponent({
   color: rgb(var(--v-theme-primary));
   flex: 0 0 24px;
   overflow: hidden;
-  transition: all 0.2s ease;
+  transition: transform var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1)), opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .dashboard-module-frame--secondary .dashboard-module-frame__icon {
@@ -668,7 +687,7 @@ export default defineComponent({
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
-  transition: background-color 0.15s ease, color 0.15s ease;
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .dashboard-module-frame__action--button {
@@ -774,7 +793,7 @@ export default defineComponent({
   background: rgba(var(--v-theme-primary), 0.1);
   color: rgb(var(--v-theme-primary));
   cursor: nwse-resize;
-  transition: background 0.15s ease;
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .dashboard-module-frame__resize--se {
@@ -816,7 +835,7 @@ export default defineComponent({
   color: rgba(var(--v-theme-on-surface), 0.65);
   cursor: pointer;
   opacity: 0;
-  transition: opacity 0.15s ease, background 0.15s ease, color 0.15s ease;
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .dashboard-module-frame__configure:hover {

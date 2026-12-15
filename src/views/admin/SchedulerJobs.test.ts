@@ -101,6 +101,30 @@ describe('SchedulerJobs', () => {
     const wrapper = await mountPage()
     const alert = wrapper.find('[role="alert"]')
     expect(alert.text()).toContain('boom')
+    expect(wrapper.find('.scheduler-summary-grid').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="jobs-table"]').exists()).toBe(false)
+    mocks.getSchedulerOverviewApi.mockResolvedValue({ data: sampleOverview })
+    await wrapper.find('button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.find('.scheduler-summary-grid').text()).toContain('scheduler.jobs.fields.running')
+  })
+
+  it('reserves summary tiles on first load and keeps rows during refresh', async () => {
+    let complete!: () => void
+    mocks.getSchedulerOverviewApi.mockImplementation(() => new Promise(resolve => {
+      complete = () => resolve({ data: sampleOverview })
+    }))
+    const wrapper = await mountPage()
+    expect(wrapper.findAll('[aria-busy="true"] .scheduler-summary-tile')).toHaveLength(4)
+    expect(wrapper.text()).not.toContain('scheduler.jobs.fields.stopped')
+    complete()
+    await flushPromises()
+    await wrapper.find('button').trigger('click')
+    expect(wrapper.find('.scheduler-summary-grid').attributes('aria-busy')).toBeUndefined()
+    expect(wrapper.text()).toContain('node_manager.alarm_trends')
+    complete()
+    await flushPromises()
   })
 
   it('refreshes on button click', async () => {

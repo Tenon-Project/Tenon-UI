@@ -698,7 +698,7 @@ export default defineComponent({
   --statistics-red: #ff4b32;
 }
 
-:global(.v-theme--dark) .metadata-statistics {
+:global(.v-theme--dark .metadata-statistics) {
   --statistics-amber: #fbbf24;
   --statistics-green: #34d399;
 }
@@ -773,7 +773,7 @@ export default defineComponent({
 .metadata-recent-tasks__row {
   padding: 8px 4px;
   border-bottom: 1px solid rgba(var(--v-border-color), 0.08);
-  transition: background-color 0.14s ease;
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .metadata-recent-tasks__row:hover {
@@ -935,7 +935,7 @@ export default defineComponent({
   border-radius: 8px;
   border-bottom: 1px solid rgba(var(--v-border-color), 0.08);
   font-size: 13px;
-  transition: background-color 0.14s ease;
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .metadata-event-stream__row:hover {

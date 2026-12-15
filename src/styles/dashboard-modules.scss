@@ -17,7 +17,7 @@
   border-color: rgba(255, 255, 255, 0.08);
   background: #181d26;
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.22);
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: transform var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1)), opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .v-theme--dark .dashboard-module-frame:hover {
@@ -29,7 +29,7 @@
   border-color: rgba(0, 0, 0, 0.08);
   background: #ffffff;
   box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: transform var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1)), opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .v-theme--light .dashboard-module-frame:hover {
@@ -103,7 +103,7 @@
   background: transparent;
   border: 0;
   text-align: center;
-  transition: background-color 0.15s ease;
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .dashboard-module-kpi + .dashboard-module-kpi::before {
@@ -223,7 +223,7 @@
   border-radius: 0;
   border-bottom: 1px solid rgba(var(--v-border-color), 0.08);
   font-size: 13px;
-  transition: background-color 0.14s ease;
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .dashboard-module-row:hover {
@@ -372,7 +372,8 @@
   height: 100%;
   border-radius: inherit;
   background: var(--dashboard-progress-color, rgb(var(--v-theme-primary)));
-  transition: width 0.25s ease;
+  transform-origin: left center;
+  transition: transform var(--tenon-motion-duration-enter, 260ms) var(--tenon-motion-ease-enter, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 /* iKuai-style clean open empty state (no dashed box) */

@@ -43,6 +43,8 @@ export interface DockerSafeConfigOption {
   requires?: BooleanNodeSafeConfigKey
 }
 interface NodeData {
+  node_uuid?: string
+  uuid?: string
   node_name?: string
   nodeName?: string
   name?: string
@@ -51,6 +53,7 @@ interface NodeData {
   token?: string
 }
 interface NormalizedNodeData {
+  node_uuid: string
   node_name: string
   node_token: string
 }
@@ -299,6 +302,7 @@ function tomlValue(value: unknown) {
 
 function normalizeNodeData(nodeData: NodeData = {}): NormalizedNodeData {
   return {
+    node_uuid: nodeData.node_uuid || nodeData.uuid || '',
     node_name: nodeData.node_name || nodeData.nodeName || nodeData.name || '',
     node_token: nodeData.node_token || nodeData.nodeToken || nodeData.token || ''
   }
@@ -330,6 +334,7 @@ export function buildNodeConfig(
 ) {
   const server = resolveNodeServerConnection(serverHost)
   const node = normalizeNodeData(nodeData)
+  if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(node.node_uuid)) throw new Error("Invalid node UUID")
   const safe = normalizeSafeConfig(safeConfig)
   const comment = (key: string) => translateConfigComment(t, key)
 
@@ -340,6 +345,7 @@ server_host = ${tomlString(server.server_host)}
 server_port = ${tomlValue(server.server_port)}
 # ${comment('enableSsl')}
 enable_SSL = ${tomlValue(server.enable_SSL)}
+node_uuid = ${tomlString(node.node_uuid)}
 # ${comment('clientName')}
 client_name = ${tomlString(node.node_name)}
 # ${comment('clientToken')}

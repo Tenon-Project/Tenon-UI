@@ -277,7 +277,7 @@ function toggleItem(index: number, enabled: boolean | null) {
   border: 1px solid rgba(var(--v-border-color), 0.14);
   border-radius: 6px;
   background: rgb(var(--v-theme-surface));
-  transition: border-color 120ms ease, background-color 120ms ease, opacity 120ms ease;
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .setting-sortable__item--dragging {

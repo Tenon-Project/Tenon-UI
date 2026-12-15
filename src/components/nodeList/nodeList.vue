@@ -1,58 +1,73 @@
 <template>
-  <div v-if="loading" class="node-list-loading">
-    <v-progress-circular indeterminate color="primary" size="32"/>
-  </div>
-  <simple-view
-    :node-list="nodeList"
-    v-else-if="displayMode !== 'AdvancedView' && nodeList.length > 0"
-    @action:reset_token="args => $emit('action:reset_token', args)"
-    @action:del_node="args => $emit('action:del_node', args)"
-    @action:click_tag="args => $emit('action:click_tag', args)"
-    @action:click_status="args => $emit('action:click_status', args)"
-    @action:edit="args => $emit('action:edit', args)"
-    @action:quick_detail="args => $emit('action:quick_detail', args)"
-  />
-  <advanced-view
-    :node-list="nodeList"
-    v-else-if="displayMode === 'AdvancedView' && nodeList.length > 0"
-    @action:reset_token="args => $emit('action:reset_token', args)"
-    @action:del_node="args => $emit('action:del_node', args)"
-    @action:click_tag="args => $emit('action:click_tag', args)"
-    @action:click_status="args => $emit('action:click_status', args)"
-    @action:edit="args => $emit('action:edit', args)"
-    @action:quick_detail="args => $emit('action:quick_detail', args)"
-  />
-  <div v-else class="node-list-empty">
-    <div class="node-list-empty__icon">
-      <v-icon :icon="hasActiveFilters ? 'mdi-filter-remove-outline' : 'mdi-server-plus-outline'" size="34" />
-    </div>
-    <h2>
-      {{ $t(hasActiveFilters ? 'node.list.empty.filteredTitle' : 'node.list.empty.noNodesTitle') }}
-    </h2>
-    <p>
-      {{ $t(hasActiveFilters ? 'node.list.empty.filteredText' : 'node.list.empty.noNodesText') }}
-    </p>
-    <div class="node-list-empty__actions">
-      <v-btn
-        v-if="hasActiveFilters"
-        color="primary"
-        prepend-icon="mdi-filter-remove-outline"
-        variant="tonal"
-        @click="$emit('action:clear_filters')"
-      >
-        {{ $t('node.list.empty.clearFilters') }}
-      </v-btn>
-      <v-btn
+  <div class="tenon-crossfade-container">
+    <Transition name="tenon-crossfade">
+      <div v-if="loading && nodeList.length === 0" key="loading" class="node-list-loading">
+        <AppSkeleton
+          v-if="displayMode === 'AdvancedView'"
+          variant="table"
+          :rows="6"
+          :columns="12"
+          :column-widths="advancedColumnWidths"
+          selectable
+        />
+        <AppSkeleton
+          v-else
+          variant="node-cards"
+          :rows="6"
+        />
+      </div>
+      <simple-view
+        v-else-if="displayMode !== 'AdvancedView' && nodeList.length > 0"
+        key="simple"
+        :node-list="nodeList"
+        @action:reset_token="args => $emit('action:reset_token', args)"
+        @action:del_node="args => $emit('action:del_node', args)"
+        @action:click_tag="args => $emit('action:click_tag', args)"
+        @action:click_status="args => $emit('action:click_status', args)"
+        @action:edit="args => $emit('action:edit', args)"
+        @action:quick_detail="args => $emit('action:quick_detail', args)"
+      />
+      <advanced-view
+        v-else-if="displayMode === 'AdvancedView' && nodeList.length > 0"
+        key="advanced"
+        :node-list="nodeList"
+        @action:reset_token="args => $emit('action:reset_token', args)"
+        @action:del_node="args => $emit('action:del_node', args)"
+        @action:click_tag="args => $emit('action:click_tag', args)"
+        @action:click_status="args => $emit('action:click_status', args)"
+        @action:edit="args => $emit('action:edit', args)"
+        @action:quick_detail="args => $emit('action:quick_detail', args)"
+      />
+      <AppEmptyState
         v-else
-        v-permission="'node.edit'"
-        color="primary"
-        prepend-icon="mdi-plus"
-        variant="flat"
-        @click="$emit('action:add_node')"
+        key="empty"
+        :icon="hasActiveFilters ? 'mdi-filter-remove-outline' : 'mdi-server-plus-outline'"
+        :title="$t(hasActiveFilters ? 'node.list.empty.filteredTitle' : 'node.list.empty.noNodesTitle')"
+        :description="$t(hasActiveFilters ? 'node.list.empty.filteredText' : 'node.list.empty.noNodesText')"
       >
-        {{ $t('node.list.add') }}
-      </v-btn>
-    </div>
+        <template #actions>
+          <v-btn
+            v-if="hasActiveFilters"
+            color="primary"
+            prepend-icon="mdi-filter-remove-outline"
+            variant="tonal"
+            @click="$emit('action:clear_filters')"
+          >
+            {{ $t('node.list.empty.clearFilters') }}
+          </v-btn>
+          <v-btn
+            v-else
+            v-permission="'node.edit'"
+            color="primary"
+            prepend-icon="mdi-plus"
+            variant="flat"
+            @click="$emit('action:add_node')"
+          >
+            {{ $t('node.list.add') }}
+          </v-btn>
+        </template>
+      </AppEmptyState>
+    </Transition>
   </div>
 </template>
 
@@ -61,10 +76,29 @@ import { defineComponent } from 'vue'
 
 import SimpleView from "@/components/nodeList/viewMode/simpleView.vue";
 import AdvancedView from "@/components/nodeList/viewMode/advancedView.vue";
+import AppSkeleton from "@/components/common/AppSkeleton.vue";
+import AppEmptyState from "@/components/common/AppEmptyState.vue";
 
 export default defineComponent({
   name: 'NodeList',
-  components: {AdvancedView, SimpleView},
+  components: {AdvancedView, SimpleView, AppSkeleton, AppEmptyState},
+  data: () => ({
+    // 与 advancedView.vue 12 列实际列宽（选择框、名称、状态、分组、主机名、平台、CPU、内存、GPU、标签、更新、操作）对齐
+    advancedColumnWidths: [
+      '48px',
+      'minmax(150px, 1.5fr)',
+      '96px',
+      '110px',
+      '120px',
+      '110px',
+      '84px',
+      '84px',
+      '96px',
+      '110px',
+      '110px',
+      '120px',
+    ],
+  }),
   props: {
     nodeList: {
       type: Array,

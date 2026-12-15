@@ -1,16 +1,12 @@
 <script setup lang="ts">
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 </script>
 
 <template>
-  <v-sheet height="200px">
-    <v-empty-state
-      icon="mdi-magnify"
-      :text="$t('common.feedback.noRelatedData')"
-      :title="$t('common.feedback.noData')"
-    ></v-empty-state>
-  </v-sheet>
+  <AppEmptyState
+    icon="mdi-magnify"
+    :title="$t('common.feedback.noData')"
+    :description="$t('common.feedback.noRelatedData')"
+    compact
+  />
 </template>
-
-<style scoped>
-
-</style>

@@ -19,6 +19,7 @@
           />
         </template>
       </v-tooltip>
+      <motion-preference-toggle v-if="showSidebar || $route.meta.pass_login"/>
       <theme-toggle v-if="showSidebar || $route.meta.pass_login"/>
       <language-toggle/>
       <router-view name="appBarBtn"></router-view>
@@ -38,6 +39,7 @@ import { useRoute } from 'vue-router'
 import { useDisplay } from 'vuetify'
 import header_sidebar from "@/components/header/sidebar.vue"
 import ThemeToggle from "@/components/header/ThemeToggle.vue"
+import MotionPreferenceToggle from "@/components/header/MotionPreferenceToggle.vue"
 import LanguageToggle from "@/components/header/LanguageToggle.vue"
 import PluginAppBarWidgets from "@/components/header/PluginAppBarWidgets.vue"
 

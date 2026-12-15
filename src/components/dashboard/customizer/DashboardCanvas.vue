@@ -16,6 +16,7 @@ import {
 } from '@/modules/dashboard/layout'
 import { buildDashboardSampleData, isDashboardModuleDataEmpty } from '@/modules/dashboard/sampleData'
 import { captureFlipRects, playFlipAnimation } from '@/shared/ui/gridFlip'
+import { staggerCardsEnter } from '@/shared/motion/animePresets'
 import DashboardModuleFrame from './DashboardModuleFrame.vue'
 import { visibleDashboardModules } from '@/modules/dashboard/visibleLayout'
 
@@ -68,7 +69,11 @@ export default defineComponent({
       syncingRenderLayout: false,
       dropPreview: null,
       sampleCache: {},
+      initialStaggerPlayed: false,
     }
+  },
+  mounted() {
+    this.playInitialCardEntrance()
   },
   watch: {
     layout: {
@@ -156,6 +161,17 @@ export default defineComponent({
     this.detachInteraction()
   },
   methods: {
+    playInitialCardEntrance() {
+      if (this.initialStaggerPlayed || this.editMode) return
+      this.$nextTick(() => {
+        const container = this.$refs.canvasRef
+        if (!(container instanceof HTMLElement)) return
+        const cells = container.querySelectorAll('.dashboard-canvas__cell')
+        if (cells.length === 0) return
+        this.initialStaggerPlayed = true
+        staggerCardsEnter(cells)
+      })
+    },
     definitionFor(item) {
       return this.moduleMap[item.moduleType] || null
     },
@@ -655,12 +671,10 @@ export default defineComponent({
 
 @keyframes dashboard-ghost-pulse {
   0%, 100% {
-    background: rgba(var(--v-theme-primary), 0.08);
-    border-color: rgba(var(--v-theme-primary), 0.48);
+    opacity: 0.65;
   }
   50% {
-    background: rgba(var(--v-theme-primary), 0.15);
-    border-color: rgba(var(--v-theme-primary), 0.78);
+    opacity: 1;
   }
 }
 

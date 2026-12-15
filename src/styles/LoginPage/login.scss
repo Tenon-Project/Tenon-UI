@@ -228,7 +228,7 @@
   display: flex;
   flex-direction: column;
   background: var(--auth-shell-bg);
-  transition: height 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity var(--tenon-motion-duration-enter, 260ms) var(--tenon-motion-ease-enter, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 .login-card {
@@ -354,7 +354,7 @@
 .auth-field :deep(.v-field) {
   border-radius: 8px;
   background: var(--auth-field-bg);
-  transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  transition: opacity var(--tenon-motion-duration-short, 160ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .auth-field :deep(.v-field:hover) {
@@ -375,7 +375,9 @@
   font-weight: 700;
   letter-spacing: 0.01em;
   box-shadow: 0 10px 24px rgba(var(--v-theme-primary), 0.24) !important;
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  transition:
+    transform var(--tenon-motion-duration-micro, 110ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1)),
+    opacity var(--tenon-motion-duration-micro, 110ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .auth-submit:hover:not(:disabled) {

@@ -30,6 +30,7 @@
     "@tailwindcss/vite": "4.3.5",
     "@tanstack/vue-virtual": "^3.13.52",
     "@xterm/xterm": "^5.5.0",
+    "animejs": "^5.0.1",
     "axios": "^1.19.0",
     "clipboard": "^2.0.11",
     "core-js": "^3.29.0",

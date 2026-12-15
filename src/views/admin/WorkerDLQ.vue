@@ -163,11 +163,20 @@
     <v-data-table
       :headers="headers"
       :items="items"
-      :loading="loading"
+      hide-no-data
       item-value="task_id"
       density="comfortable"
       class="worker-dlq-table"
     >
+      <template #thead="{ columns, items: visibleRows }">
+        <AppTableState
+          :columns="columns"
+          :empty="visibleRows.length === 0"
+          :loading="loading"
+          :rows="5"
+          icon="mdi-tray-remove"
+        />
+      </template>
       <template #item.task_type="{ item }">
         <span :title="item.task_type">{{ taskTypeLabel(item.task_type) }}</span>
       </template>
@@ -223,6 +232,7 @@ import { useI18n } from 'vue-i18n'
 import { displayBrowserDateTime } from '@/shared/time/datetime'
 import message from '@/scripts/utils/message'
 import { getApiErrorMessage } from '@/scripts/utils/apiError'
+import AppTableState from '@/components/common/AppTableState.vue'
 import {
   ackWorkerDLQApi,
   getWorkerStatsApi,

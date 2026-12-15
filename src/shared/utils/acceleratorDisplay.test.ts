@@ -1,12 +1,21 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  acceleratorMemoryPercent,
   acceleratorBackendLabel,
   acceleratorLabel,
   acceleratorSeriesKey,
   acceleratorSummaryLabel,
   acceleratorVendorSummary,
 } from './acceleratorDisplay'
+
+it('uses resident bytes for memory occupancy and distinguishes zero from unknown', () => {
+  const memory = { total: 1024, used: 944, usage: 0 }
+  expect(acceleratorMemoryPercent(memory)).toBe(92.2)
+  expect(acceleratorMemoryPercent({ total: 1024, used: 0 })).toBe(0)
+  expect(acceleratorMemoryPercent({ total: 0, used: 0 })).toBeNull()
+  expect(acceleratorMemoryPercent({ total: 1024 })).toBeNull()
+})
 
 describe('acceleratorSeriesKey', () => {
   it('prefers the backend uuid so same-model cards stay apart', () => {

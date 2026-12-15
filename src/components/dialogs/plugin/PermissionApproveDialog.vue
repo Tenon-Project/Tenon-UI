@@ -325,25 +325,35 @@ export default defineComponent({
       </v-card-text>
 
       <v-card-text v-else class="permission-dialog__body">
-        <v-alert :type="isEnableApproval ? 'warning' : 'info'" variant="tonal" class="mb-4" density="compact">
+        <v-alert
+          v-if="isEnableApproval || isUpgradeApproval"
+          :type="isEnableApproval ? 'warning' : 'info'"
+          variant="tonal"
+          class="permission-dialog__notice mb-4"
+          density="compact"
+          rounded="lg"
+        >
           {{ instruction }}
         </v-alert>
+        <p v-else class="permission-dialog__intro">
+          {{ instruction }}
+        </p>
 
         <div v-for="group in approvalGroups" :key="group.pluginId" class="permission-group mb-5">
           <div v-if="approvalGroups.length > 1" class="permission-group__plugin-title mb-3">
             <span>{{ group.pluginName }}</span>
             <span class="text-caption text-medium-emphasis">({{ group.pluginId }})</span>
           </div>
-          <div v-for="category in permissionGroupsFor(group)" :key="`${group.pluginId}:${category.id}`" class="permission-category mb-4">
+          <div v-for="category in permissionGroupsFor(group)" :key="`${group.pluginId}:${category.id}`" class="permission-category mb-5">
             <div class="permission-category__title">{{ category.label }}</div>
             <div v-for="(details, risk) in category.risks" :key="`${group.pluginId}:${category.id}:${risk}`" class="permission-risk mb-4">
               <div class="permission-risk__header">
-                <v-chip :color="getRiskColor(risk)" size="small" variant="tonal" rounded="lg">
-                  {{ getRiskLabel(risk) }}
-                </v-chip>
+                <span class="permission-risk__dot" :class="`permission-risk__dot--${risk}`" aria-hidden="true"/>
+                <span class="permission-risk__label">{{ getRiskLabel(risk) }}</span>
+                <span class="permission-risk__sep" aria-hidden="true">·</span>
                 <span class="permission-risk__count">{{ $t('plugin.permission.count', {count: details.length}) }}</span>
               </div>
-              <v-list density="comfortable" class="sm-outlined-list permission-list">
+              <v-list density="comfortable" class="permission-list">
                 <template v-for="detail in details" :key="detail.permission">
                   <v-list-item
                     class="permission-item"
@@ -363,25 +373,31 @@ export default defineComponent({
                     </template>
                     <v-list-item-title class="permission-item__title">
                       <span class="permission-item__code">{{ detail.permission }}</span>
-                      <v-chip size="x-small" :color="detail.required === false ? 'grey' : 'primary'" variant="tonal" rounded="lg">
+                      <span
+                        class="permission-item__badge"
+                        :class="detail.required === false ? 'permission-item__badge--optional' : 'permission-item__badge--required'"
+                      >
                         {{ detail.required === false ? $t('plugin.permission.optional') : $t('plugin.permission.required') }}
-                      </v-chip>
+                      </span>
                     </v-list-item-title>
                     <v-list-item-subtitle class="permission-detail">
-                      <div v-if="localizeText(detail.purpose)" class="permission-detail__row">
-                        <span class="permission-detail__label">{{ $t('plugin.permission.purpose') }}:</span>
-                        <span class="permission-detail__value">{{ localizeText(detail.purpose) }}</span>
+                      <div v-if="localizeText(detail.purpose)" class="permission-detail__purpose">
+                        {{ localizeText(detail.purpose) }}
                       </div>
-                      <div v-if="localizeText(detail.effect)" class="permission-detail__row">
-                        <span class="permission-detail__label">{{ $t('plugin.permission.effect') }}:</span>
-                        <span class="permission-detail__value">{{ localizeText(detail.effect) }}</span>
+                      <div v-if="localizeText(detail.effect)" class="permission-detail__meta">
+                        <span class="permission-detail__meta-label">{{ $t('plugin.permission.effect') }}：</span>{{ localizeText(detail.effect) }}
                       </div>
-                      <div v-if="detail.warning" class="permission-detail__warning">
-                        <v-icon size="14" color="warning" class="permission-detail__warning-icon">mdi-alert-outline</v-icon>
-                        <div class="permission-detail__warning-text">
-                          <span class="permission-detail__label">{{ $t('plugin.permission.systemWarning') }}:</span>
-                          <span class="permission-detail__value">{{ detail.warning }}</span>
-                        </div>
+                      <div
+                        v-if="detail.warning"
+                        class="permission-detail__note"
+                        :class="`permission-detail__note--${detail.risk || 'low'}`"
+                      >
+                        <v-icon size="14" class="permission-detail__note-icon">
+                          {{ detail.risk === 'high' || detail.risk === 'critical' ? 'mdi-shield-alert-outline' : 'mdi-information-outline' }}
+                        </v-icon>
+                        <span class="permission-detail__note-text">
+                          <span class="permission-sr-only">{{ $t('plugin.permission.systemWarning') }}: </span>{{ detail.warning }}
+                        </span>
                       </div>
                     </v-list-item-subtitle>
                   </v-list-item>
@@ -396,6 +412,7 @@ export default defineComponent({
           type="error"
           variant="tonal"
           density="compact"
+          rounded="lg"
         >
           {{ permissionError || $t('plugin.permission.requiredMissing') }}
         </v-alert>
@@ -433,6 +450,13 @@ export default defineComponent({
   margin-inline-start: auto;
 }
 
+.permission-dialog__intro {
+  margin: 0 0 18px;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  color: var(--sm-muted);
+}
+
 .permission-group__plugin-title {
   display: flex;
   align-items: baseline;
@@ -444,29 +468,93 @@ export default defineComponent({
 
 .permission-category__title {
   margin-bottom: 8px;
-  font-size: 0.875rem;
+  padding-inline-start: 2px;
+  font-size: 0.8125rem;
   font-weight: 600;
-  color: rgb(var(--v-theme-on-surface));
+  letter-spacing: 0.01em;
+  color: rgb(var(--v-theme-primary));
 }
 
 .permission-risk__header {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   margin-bottom: 8px;
+  padding-inline-start: 2px;
+  font-size: 0.78rem;
 }
 
+.permission-risk__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex: 0 0 auto;
+  background: rgba(var(--v-theme-on-surface), 0.45);
+}
+
+.permission-risk__dot--low {
+  background: rgb(var(--v-theme-success));
+}
+
+.permission-risk__dot--medium {
+  background: rgb(var(--v-theme-warning));
+}
+
+.permission-risk__dot--high,
+.permission-risk__dot--critical {
+  background: rgb(var(--v-theme-error));
+}
+
+.permission-risk__label {
+  font-weight: 600;
+  color: rgba(var(--v-theme-on-surface), 0.82);
+}
+
+.permission-risk__sep,
 .permission-risk__count {
-  font-size: 0.78rem;
   color: var(--sm-muted);
 }
 
+/* Material 3 Expressive 分段卡片列表：柔和服务区表面，无刺眼线框与嵌套告警条 */
+.permission-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0;
+  background: transparent;
+  overflow: visible;
+}
+
+.permission-item {
+  min-width: 0;
+  align-items: flex-start;
+  padding: 13px 16px !important;
+  border: 0;
+  border-radius: 4px !important;
+  background: rgba(var(--v-theme-on-surface), 0.042);
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
+}
+
+.permission-item:first-child {
+  border-start-start-radius: 14px !important;
+  border-start-end-radius: 14px !important;
+}
+
+.permission-item:last-child {
+  border-end-start-radius: 14px !important;
+  border-end-end-radius: 14px !important;
+}
+
 .permission-item:hover {
-  background: rgba(var(--v-theme-on-surface), 0.03);
+  background: rgba(var(--v-theme-on-surface), 0.068);
 }
 
 .permission-item--locked {
   cursor: default;
+}
+
+.permission-item--locked:hover {
+  background: rgba(var(--v-theme-on-surface), 0.042);
 }
 
 .permission-item :deep(.v-list-item__prepend) {
@@ -478,6 +566,11 @@ export default defineComponent({
   width: 10px;
 }
 
+.permission-item :deep(.v-list-item__content) {
+  min-width: 0;
+  overflow: visible;
+}
+
 .permission-item__checkbox {
   margin-top: -6px;
   margin-bottom: -6px;
@@ -486,15 +579,20 @@ export default defineComponent({
 
 .permission-item__title {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
+  justify-content: space-between;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 6px;
-  font-size: 0.875rem;
-  font-weight: 500;
+  gap: 6px 10px;
+  min-width: 0;
+  margin-bottom: 5px;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.4;
 }
 
 .permission-item__code {
+  flex: 1 1 auto;
   min-inline-size: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
   font-size: 0.84rem;
@@ -504,10 +602,32 @@ export default defineComponent({
   word-break: break-word;
 }
 
+.permission-item__badge {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.permission-item__badge--required {
+  background: rgba(var(--v-theme-primary), 0.14);
+  color: rgb(var(--v-theme-primary));
+}
+
+.permission-item__badge--optional {
+  background: rgba(var(--v-theme-on-surface), 0.08);
+  color: var(--sm-muted);
+}
+
 .permission-detail {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
   min-inline-size: 0;
   max-width: 100%;
   -webkit-line-clamp: unset;
@@ -517,57 +637,76 @@ export default defineComponent({
   white-space: normal;
   overflow-wrap: anywhere;
   word-break: break-word;
-  font-size: 0.78rem;
   line-height: 1.5;
   opacity: 1;
 }
 
-.permission-detail__row {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 2px 6px;
-  min-inline-size: 0;
-}
-
-.permission-detail__label {
-  font-weight: 600;
-  color: var(--sm-muted);
-  flex: 0 0 auto;
-}
-
-.permission-detail__value {
-  min-inline-size: 0;
+.permission-detail__purpose {
+  font-size: 0.82rem;
+  font-weight: 400;
   color: rgba(var(--v-theme-on-surface), 0.86);
   overflow-wrap: anywhere;
   word-break: break-word;
 }
 
-.permission-detail__warning {
+.permission-detail__meta {
+  font-size: 0.75rem;
+  color: var(--sm-muted);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.permission-detail__meta-label {
+  color: rgba(var(--v-theme-on-surface), 0.52);
+}
+
+.permission-detail__note {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
-  margin-top: 2px;
-  padding: 5px 8px;
-  border-radius: 6px;
-  border-inline-start: 2px solid rgba(var(--v-theme-warning), 0.72);
-  background: rgba(var(--v-theme-warning), 0.08);
+  gap: 5px;
+  min-inline-size: 0;
+  font-size: 0.75rem;
+  color: var(--sm-muted);
 }
 
-.permission-detail__warning-icon {
+.permission-detail__note-icon {
   flex: 0 0 auto;
   margin-top: 2px;
+  opacity: 0.78;
 }
 
-.permission-detail__warning-text {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 2px 6px;
+.permission-detail__note--high .permission-detail__note-icon,
+.permission-detail__note--critical .permission-detail__note-icon {
+  color: rgb(var(--v-theme-warning));
+  opacity: 0.95;
+}
+
+.permission-detail__note--high .permission-detail__note-text,
+.permission-detail__note--critical .permission-detail__note-text {
+  color: rgba(var(--v-theme-on-surface), 0.84);
+}
+
+.permission-detail__note-text {
+  flex: 1 1 auto;
   min-inline-size: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.permission-sr-only {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 @media screen and (max-width: 600px) {
+  .permission-item {
+    padding: 12px 12px !important;
+  }
+
   .permission-item :deep(.v-list-item__spacer) {
     width: 6px;
   }

@@ -25,6 +25,7 @@ export default defineComponent({
   props: {
     close: { type: Function, default: () => {} },
     confirm: { type: Function, default: () => {} },
+    collectOnly: { type: Boolean, default: false },
     previewState: { type: Object, default: null },
     previewVerify: { type: Function, default: null },
   },
@@ -85,6 +86,10 @@ export default defineComponent({
       }
       const code = this.useRecoveryCode ? this.recoveryCode : String(completedCode || this.twoFactorCode)
       if (!code) return
+      if (this.collectOnly) {
+        this.confirm(code)
+        return
+      }
       this.verifying = true
       this.errorMessage = ""
       const method = this.useRecoveryCode ? 'recovery' : this.currentMethod.id

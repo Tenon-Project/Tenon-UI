@@ -441,7 +441,7 @@ function updateThinkingMode(mode: AgentThinkingMode) {
   border: 1px solid var(--agent-border);
   border-radius: var(--agent-radius-lg);
   background: var(--agent-bg-raised);
-  transition: border-color var(--agent-motion-fast) var(--agent-motion-ease);
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .chat-composer__drop:focus-within {

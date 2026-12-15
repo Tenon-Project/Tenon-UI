@@ -24,18 +24,14 @@ export interface FlipPlayOptions {
   idAttribute?: string
 }
 
-const DEFAULT_DURATION = 260
-const DEFAULT_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)'
+import { isReducedMotion } from '@/shared/motion/preference'
+import { MOTION_DURATION, MOTION_EASING } from '@/shared/motion/tokens'
+
+const DEFAULT_DURATION = MOTION_DURATION.enter
+const DEFAULT_EASING = MOTION_EASING.enter
 
 export function prefersReducedMotion(): boolean {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-    return false
-  }
-  try {
-    return window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  } catch {
-    return false
-  }
+  return isReducedMotion()
 }
 
 /**

@@ -150,7 +150,7 @@ import message from "@/scripts/utils/message";
 import {createClusterExecutionStreamClient, ClusterExecutionStreamClient} from "@/shared/realtime/clusterExecutionStream";
 import type {ClusterExecutionStreamEvent} from "@/shared/realtime/clusterExecutionStream";
 import { PollingClient } from '@/shared/polling/PollingClient'
-import GuardConfirmDialog from '@/views/guard/components/GuardConfirmDialog.vue'
+import GuardConfirmDialog from '@/features/guard-cards/surfaces/GuardConfirmDialog.vue'
 import type { GuardPreflightResult, GuardReceipt } from '@/shared/api/guard'
 
 /**

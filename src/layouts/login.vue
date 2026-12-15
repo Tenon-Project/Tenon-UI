@@ -10,6 +10,7 @@
   >
     <v-alert
       v-if="formAlert"
+      ref="loginAlertRef"
       class="auth-feedback-alert login-alert"
       :type="formAlert.type"
       :icon="formAlert.type === 'warning' ? 'mdi-alert-outline' : 'mdi-alert-circle-outline'"
@@ -246,7 +247,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
+import { shakeElement } from '@/shared/motion/animePresets'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AuthWorkbenchShell from '@/components/auth/AuthWorkbenchShell.vue'
@@ -363,6 +365,18 @@ const passwordError = ref<string>('')
 const twoFactorError = ref<string>('')
 const captchaError = ref<string>('')
 const formAlert = ref<FormAlertState | null>(null)
+const loginAlertRef = ref<{ $el?: HTMLElement } | HTMLElement | null>(null)
+
+watch(formAlert, (nextAlert) => {
+  if (nextAlert?.type !== 'error') return
+  void nextTick(() => {
+    const raw = loginAlertRef.value
+    const el = raw instanceof HTMLElement ? raw : raw?.$el
+    if (el instanceof HTMLElement) {
+      shakeElement(el)
+    }
+  })
+})
 
 const cardTitle = computed<string>(() => (
   oauth2TwoFactorTicket.value || twoFactorRequired.value ? t('twoFactor.check.title') : t('login.title')
@@ -916,7 +930,7 @@ onBeforeUnmount(() => {
   width: 100%;
 }
 
-:global(.v-application.v-theme--dark) .captcha-image-button img {
+:global(.v-application.v-theme--dark .captcha-image-button img) {
   filter: brightness(0.86) contrast(1.06);
 }
 

@@ -38,11 +38,11 @@ function submitButton(page: Page) {
 
 /**
  * 等待登录提交的终态：离开 /login（直接成功）或 2FA 面板出现。
- * 统一 deadline 轮询两种终态——高负载下登录 POST 可达 20s+，固定探测
- * 窗口会把「面板出现得晚」误判成「无 2FA」，使后续等待落空。
+ * 统一 deadline 轮询两种终态——高负载下登录 POST 实测可超 60s，固定探测
+ * 窗口过短会把「面板出现得晚/登录慢」误判成失败，使后续等待落空。
  */
 async function waitForLoginOutcome(
-  page: Page, otpField: Locator, ms = 60_000,
+  page: Page, otpField: Locator, ms = 120_000,
 ): Promise<'done' | 'otp'> {
   const deadline = Date.now() + ms
   while (Date.now() < deadline) {
@@ -58,7 +58,8 @@ async function waitForLoginOutcome(
  * - 未绑定 2FA：提交后直接跳离 /login；
  * - 已绑定 2FA：登录页切 .two-factor-panel 双因子面板，
  *   按分段框真实键入 TOTP 码后再次点击提交（文案已变为「验证」）。
- * 高负载下验证 POST 可达 10s+，等待窗口与验收会话实测口径一致。
+ * 高负载（宿主 load 30+）下登录 POST 实测可超 60s，两个终态等待
+ * 窗口统一放宽到 120s；点的总预算由套件 timeout_ms 兜底。
  */
 export async function loginAs(page: Page, role: AcceptanceRole): Promise<void> {
   const cred = credFor(role)
@@ -70,7 +71,7 @@ export async function loginAs(page: Page, role: AcceptanceRole): Promise<void> {
   const otpField = page.locator('.two-factor-panel .v-otp-input__field').first()
   const outcome = cred.probeTotp
     ? await waitForLoginOutcome(page, otpField)
-    : await page.waitForURL((u) => !String(u).includes('/login'), { timeout: 60_000 })
+    : await page.waitForURL((u) => !String(u).includes('/login'), { timeout: 120_000 })
         .then(() => 'done' as const)
   if (outcome !== 'otp') return
   const code = totpCodeOrNull()
@@ -81,7 +82,7 @@ export async function loginAs(page: Page, role: AcceptanceRole): Promise<void> {
   // 分段框 maxlength=1：整段 fill 会被截断，真实键入 + 组件按段自动前进
   await page.keyboard.type(code, { delay: 60 })
   await submitButton(page).click()
-  await page.waitForURL((u) => !String(u).includes('/login'), { timeout: 60_000 })
+  await page.waitForURL((u) => !String(u).includes('/login'), { timeout: 120_000 })
 }
 
 /** 登出（用户菜单 → 退出登录）。 */

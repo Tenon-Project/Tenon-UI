@@ -335,7 +335,7 @@ function abort() {
     callId: string,
     approved: boolean,
     otpCode = '',
-    options: { remember?: boolean; trustSeconds?: number } = {},
+    options: { remember?: boolean; trustSeconds?: number; grantLifetime?: string } = {},
   ) {
     if (!connectedSessionId || activeSocket.value?.readyState !== OPEN_STATE) return false
     activeSocket.value.sendJson({
@@ -347,6 +347,7 @@ function abort() {
         otp_code: otpCode,
         remember: Boolean(options.remember),
         trust_seconds: options.trustSeconds,
+        ...(options.grantLifetime ? { grant_lifetime: options.grantLifetime } : {}),
       },
     })
     store.markApprovalDecided(connectedSessionId, approvalId, callId, approved)

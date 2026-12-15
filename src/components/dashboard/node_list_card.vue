@@ -2,11 +2,12 @@
 // @ts-nocheck
 import { defineComponent } from 'vue'
 import NotData from "@/components/emptyState/notData.vue";
+import AppAnimatedNumber from '@/components/common/AppAnimatedNumber.vue'
 import {getNodeListApi} from "@/shared/api/dashboard";
 
 export default defineComponent({
   name: "node_list_card",
-  components: {NotData},
+  components: {NotData, AppAnimatedNumber},
   data() {
     return {
       node_list: [],
@@ -158,11 +159,16 @@ export default defineComponent({
 
 <template>
   <div class="node-health">
-    <template v-if="loading">
-      <v-skeleton-loader class="node-health__score node-list__skeleton" type="article"/>
-      <div class="node-health__content">
-        <v-skeleton-loader class="node-list__skeleton" type="list-item"/>
-        <v-skeleton-loader class="node-list__skeleton" type="paragraph"/>
+    <template v-if="loading && !node_list.length">
+      <div class="node-health__score tenon-skeleton-block" aria-hidden="true" />
+      <div class="node-health__content" aria-busy="true" :aria-label="$t('common.feedback.loading')">
+        <div class="node-health__summary">
+          <div v-for="item in summaryItems" :key="item.key" class="node-health__summary-item tenon-skeleton-block" />
+        </div>
+        <div class="node-health__meta">
+          <span class="tenon-skeleton-block node-health__placeholder" />
+        </div>
+        <div class="tenon-skeleton-block node-health__placeholder" />
       </div>
     </template>
 
@@ -174,8 +180,8 @@ export default defineComponent({
         @click="goToStatus(primarySearch)"
       >
         <span class="node-health__score-label">{{ $t('dashboard.nodeList.healthScore') }}</span>
-        <strong>{{ onlineRate }}%</strong>
-        <span>{{ onlineCount }}/{{ totalNodes }} {{ $t('dashboard.nodeList.online') }}</span>
+        <strong><AppAnimatedNumber :value="onlineRate" suffix="%" /></strong>
+        <span><AppAnimatedNumber :value="onlineCount" />/<AppAnimatedNumber :value="totalNodes" /> {{ $t('dashboard.nodeList.online') }}</span>
       </button>
 
       <div class="node-health__content">
@@ -189,7 +195,7 @@ export default defineComponent({
             @click="goToStatus(item.search)"
           >
             <span>{{ item.label }}</span>
-            <strong>{{ item.value }}</strong>
+            <strong><AppAnimatedNumber :value="item.value" /></strong>
           </button>
         </div>
 
@@ -298,7 +304,7 @@ export default defineComponent({
   color: rgb(var(--v-theme-error));
 }
 
-.node-health__score span:last-child {
+.node-health__score > span:last-child {
   color: rgba(var(--v-theme-on-surface), 0.66);
   font-size: 12px;
   font-weight: 600;
@@ -391,7 +397,7 @@ export default defineComponent({
   color: rgb(var(--v-theme-on-surface));
   cursor: pointer;
   text-align: left;
-  transition: border-color 0.18s ease, background 0.18s ease;
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .node-row:hover,
@@ -480,8 +486,14 @@ export default defineComponent({
   font-weight: 750;
 }
 
-.node-list__skeleton {
-  background: transparent;
+.node-health .tenon-skeleton-block {
+  background: rgba(var(--v-theme-on-surface), 0.07);
+  pointer-events: none;
+}
+
+.node-health__placeholder {
+  width: 72%;
+  height: 14px;
 }
 
 @media (max-width: 960px) {

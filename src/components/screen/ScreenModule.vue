@@ -4,7 +4,10 @@
       <v-card-text class="h-100 d-flex align-center justify-space-between pa-4">
         <div class="stat-copy">
           <div class="text-caption font-weight-medium stat-label">{{ moduleLabel }}</div>
-          <div class="text-h5 font-weight-bold stat-number">{{ statValue }}</div>
+          <div class="text-h5 font-weight-bold stat-number">
+            <div v-if="isLoading && statValue == null" class="tenon-skeleton-block" style="width: 4ch; height: 1em" />
+            <AppAnimatedNumber v-else :value="statValue" />
+          </div>
         </div>
         <v-avatar class="stat-avatar" :color="statMeta.color" variant="tonal" rounded="lg" size="42">
           <v-icon size="22">{{ statMeta.icon }}</v-icon>
@@ -13,22 +16,27 @@
     </v-card>
 
     <ContentSheet v-else :title="panelTitle" class="h-100">
-      <component
-        v-if="replacedPanel"
-        :is="getPluginComponent(replacedPanel.id)"
-        :top-data="topData"
-        :bottom-data="bottomData"
-        :time="time"
-        :is-loading="isLoading"
-      />
-      <div v-else-if="panelLoading" class="screen-module__loading">
-        <v-progress-circular indeterminate color="primary" size="22" />
-      </div>
-      <component
-        v-else-if="panelComponent"
-        :is="panelComponent"
-        v-bind="panelProps"
-      />
+      <Transition name="tenon-crossfade">
+        <component
+          v-if="replacedPanel"
+          key="replaced"
+          :is="getPluginComponent(replacedPanel.id)"
+          :top-data="topData"
+          :bottom-data="bottomData"
+          :time="time"
+          :is-loading="isLoading"
+        />
+        <div v-else-if="panelLoading" key="loading" class="screen-module__loading pa-3">
+          <AppSkeleton :variant="['audit', 'events'].includes(module.key) ? 'list' : 'chart'" :rows="3" />
+        </div>
+        <AppErrorState v-else-if="panelFailed" key="error" compact @retry="ensurePanelComponent(module.key)" />
+        <component
+          v-else-if="panelComponent"
+          :key="module.key"
+          :is="panelComponent"
+          v-bind="panelProps"
+        />
+      </Transition>
     </ContentSheet>
   </div>
 </template>
@@ -37,6 +45,9 @@
 import { computed, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ContentSheet from "@/components/screen/container/ContentSheet.vue"
+import AppAnimatedNumber from "@/components/common/AppAnimatedNumber.vue"
+import AppSkeleton from "@/components/common/AppSkeleton.vue"
+import AppErrorState from "@/components/common/AppErrorState.vue"
 import { MODULE_META } from "@/scripts/screen/screenLayout"
 
 const props = defineProps({
@@ -86,8 +97,13 @@ const componentCache = new Map<string, any>()
 
 const panelComponent = shallowRef<any>(null)
 const panelLoading = shallowRef(false)
+const panelFailed = shallowRef(false)
+let panelRequest = 0
 
 async function ensurePanelComponent(key: string) {
+  const request = ++panelRequest
+  panelLoading.value = false
+  panelFailed.value = false
   if (!key) {
     panelComponent.value = null
     return
@@ -107,12 +123,13 @@ async function ensurePanelComponent(key: string) {
     const mod = await loader()
     const component = mod.default || mod
     componentCache.set(key, component)
-    panelComponent.value = component
-  } catch (error) {
-    console.error(`加载数据大屏面板组件 ${key} 失败:`, error)
+    if (request === panelRequest) panelComponent.value = component
+  } catch {
+    if (request !== panelRequest) return
+    panelFailed.value = true
     panelComponent.value = null
   } finally {
-    panelLoading.value = false
+    if (request === panelRequest) panelLoading.value = false
   }
 }
 
@@ -125,7 +142,7 @@ const translateMetaLabel = (meta: { labelKey?: string; label?: string }, fallbac
 const statMeta = computed(() => MODULE_META.stat[props.module.key] || { label: props.module.key, icon: 'mdi-card-text-outline', color: 'cyan' })
 const panelMeta = computed(() => MODULE_META.panel[props.module.key] || { label: props.module.key })
 const moduleLabel = computed(() => translateMetaLabel(statMeta.value, props.module.key))
-const statValue = computed(() => props.topData?.[props.module.key] ?? 0)
+const statValue = computed(() => props.topData?.[props.module.key])
 const replacedPanel = computed(() => props.pluginHooks?.panels?.replaced?.[props.module.key] || null)
 const panelTitle = computed(() => replacedPanel.value?.title || translateMetaLabel(panelMeta.value, props.module.key))
 const trendData = computed(() => props.extraData?.trends || {})

@@ -28,6 +28,8 @@ import { markRaw } from 'vue'
 import { apiPluginsPath } from "@/shared/api/paths"
 import { displayBrowserDateTime } from "@/shared/time/datetime"
 import PluginIcon from "@/components/common/PluginIcon.vue"
+import AppSkeleton from "@/components/common/AppSkeleton.vue"
+import AppEmptyState from "@/components/common/AppEmptyState.vue"
 import { safeHttpUrl } from '@/shared/utils/safeNavigation'
 import { getPluginActionContinuation } from "@/shared/api/pluginActionResponse"
 import {
@@ -1226,15 +1228,16 @@ onBeforeUnmount(() => {
         <span class="text-caption text-medium-emphasis">{{ filteredPlugins.length }}</span>
       </div>
 
-          <div v-if="loading && plugins.length === 0" class="text-center py-8">
-            <v-progress-circular indeterminate color="primary"/>
-            <div class="mt-2 text-grey">{{ $t('plugin.empty.loading') }}</div>
+          <div v-if="loading && plugins.length === 0" class="py-4">
+            <AppSkeleton variant="list" :rows="5" />
           </div>
 
-          <div v-else-if="filteredPlugins.length === 0" class="text-center py-8">
-            <v-icon size="64" color="grey-lighten-1">mdi-puzzle-outline</v-icon>
-            <div class="mt-2 text-grey">{{ search ? $t('plugin.empty.noMatch') : $t('plugin.empty.noInstalled') }}</div>
-          </div>
+          <AppEmptyState
+            v-else-if="filteredPlugins.length === 0"
+            icon="mdi-puzzle-outline"
+            :title="search ? $t('plugin.empty.noMatch') : $t('plugin.empty.noInstalled')"
+            compact
+          />
 
           <v-list v-else class="plugin-list pa-0" lines="three">
         <template v-for="(group, gi) in groupedPlugins" :key="group.key">
@@ -2151,7 +2154,7 @@ onBeforeUnmount(() => {
 }
 .plugin-list__item {
   min-height: 86px;
-  transition: background-color 0.18s ease;
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 .plugin-list__item:hover {
   background: rgba(var(--v-theme-primary), 0.05);

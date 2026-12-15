@@ -115,9 +115,7 @@ const actions = computed(() => {
   background: transparent;
   color: var(--agent-muted);
   cursor: pointer;
-  transition:
-    background var(--agent-motion-fast) var(--agent-motion-ease),
-    color var(--agent-motion-fast) var(--agent-motion-ease);
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .timeline-message-actions__btn:hover {

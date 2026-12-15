@@ -61,6 +61,7 @@ function mountCard(props: Record<string, unknown> = {}) {
         'v-alert': { template: '<div class="v-alert"><slot /></div>' },
         'v-btn': {
           props: ['disabled', 'loading'],
+          emits: ['click'],
           template: '<button type="button" :disabled="disabled || loading" @click="$emit(\'click\')"><slot /></button>',
         },
         'v-icon': { template: '<i />' },
@@ -102,6 +103,7 @@ describe('Agent Core ApprovalCard', () => {
     expect(wrapper.text()).toContain('需要二次验证')
     expect(wrapper.text()).not.toContain('2FA Core')
     expect(wrapper.find('[data-test="embedded-two-factor"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="risk-meter"]').exists()).toBe(true)
   })
 
   it('passes the code to the server instead of pre-verifying it', async () => {
@@ -122,16 +124,53 @@ describe('Agent Core ApprovalCard', () => {
     })
   })
 
-  it('keeps system risk session allowance disabled', async () => {
+  it('keeps system risk always-allow dropdown disabled', async () => {
     const verifyTwoFactorCode = vi.fn(async () => undefined)
     const wrapper = mountCard({ verifyTwoFactorCode })
-    const allowSession = wrapper.findAll('button').find((button) => button.text().includes('本会话允许'))
+    const allowAlways = wrapper.find('[data-test="allow-always-btn"]')
 
-    expect(allowSession?.attributes('disabled')).toBeDefined()
-    await allowSession?.trigger('click')
+    expect(allowAlways.attributes('disabled')).toBeDefined()
+    await allowAlways.trigger('click')
 
+    expect(wrapper.find('[data-test="allow-always-menu"]').exists()).toBe(false)
     expect(wrapper.emitted('allow-session')).toBeUndefined()
     expect(verifyTwoFactorCode).not.toHaveBeenCalled()
+  })
+
+  it('opens always-allow menu for non-high-risk operations and hides forever from non-admins', async () => {
+    const wrapper = mountCard({
+      event: createEvent({ riskLevel: 'write', needsOtp: false }),
+      allowForever: false,
+    })
+
+    await wrapper.find('[data-test="allow-always-btn"]').trigger('click')
+    expect(wrapper.find('[data-test="allow-always-menu"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="grant-option-session"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="grant-option-until"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="grant-option-forever"]').exists()).toBe(false)
+
+    await wrapper.find('[data-test="grant-option-until"]').trigger('click')
+    expect(wrapper.emitted('allow-session')?.[0][0]).toMatchObject({
+      grantLifetime: 'until',
+      remember: true,
+    })
+  })
+
+  it('shows forever option for superuser/admin and forwards grantLifetime', async () => {
+    const wrapper = mountCard({
+      event: createEvent({ riskLevel: 'write', needsOtp: false }),
+      allowForever: true,
+    })
+
+    await wrapper.find('[data-test="allow-always-btn"]').trigger('click')
+    const foreverBtn = wrapper.find('[data-test="grant-option-forever"]')
+    expect(foreverBtn.exists()).toBe(true)
+
+    await foreverBtn.trigger('click')
+    expect(wrapper.emitted('allow-session')?.[0][0]).toMatchObject({
+      grantLifetime: 'forever',
+      remember: true,
+    })
   })
 
   it('does not approve when the code is missing', async () => {
@@ -154,5 +193,25 @@ describe('Agent Core ApprovalCard', () => {
 
     expect(wrapper.emitted('reject')?.[0][0]).toMatchObject({ approvalId: 'approval-1' })
     expect(verifyTwoFactorCode).not.toHaveBeenCalled()
+  })
+
+  it('hides redacted tool args and localizes visible arg labels', async () => {
+    const wrapper = mountCard({
+      event: createEvent({
+        needsOtp: false,
+        args: {
+          command: 'curl https://example.com',
+          api_key: '***REDACTED***',
+          password: '••••',
+        },
+      }),
+    })
+
+    await wrapper.find('[data-test="tool-args-toggle"]').trigger('click')
+    const rows = wrapper.findAll('[data-test="tool-arg-row"]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0].text()).toContain('执行命令')
+    expect(rows[0].text()).toContain('curl https://example.com')
+    expect(wrapper.find('[data-test="tool-arg-redacted"]').exists()).toBe(false)
   })
 })

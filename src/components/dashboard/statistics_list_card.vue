@@ -2,12 +2,13 @@
 // @ts-nocheck
 import { defineComponent } from 'vue'
 import general_chart from "@/components/dashboard/general_chart.vue";
+import AppSkeleton from "@/components/common/AppSkeleton.vue";
 import { getStatisticsApi } from "@/shared/api/dashboard";
 import { useChartDarkTheme } from "@/shared/charts/theme";
 
 export default defineComponent({
   name: "statistics_list_card",
-  components: {general_chart},
+  components: {general_chart, AppSkeleton},
   setup() {
     const isDarkTheme = useChartDarkTheme()
     return { isDarkTheme }
@@ -80,19 +81,25 @@ export default defineComponent({
           <p>{{ $t('dashboard.statistics.lastHours') }}</p>
         </div>
       </div>
-      <v-skeleton-loader v-if="loading" class="chart-panel__skeleton" type="image"/>
-      <general_chart
-        v-else-if="hasData(api_speed)"
-        :datasets="api_speed.datasets"
-        :labels="api_speed.labels"
-      />
-      <v-empty-state
-        v-else
-        class="chart-panel__empty"
-        icon="mdi-chart-line"
-        :text="$t('common.feedback.noRelatedData')"
-        :title="$t('common.feedback.noData')"
-      />
+      <div class="tenon-crossfade-container">
+        <Transition name="tenon-crossfade">
+          <AppSkeleton v-if="loading" key="api-skeleton" variant="chart" height="220px" />
+          <general_chart
+            v-else-if="hasData(api_speed)"
+            key="api-chart"
+            :datasets="api_speed.datasets"
+            :labels="api_speed.labels"
+          />
+          <v-empty-state
+            v-else
+            key="api-empty"
+            class="chart-panel__empty"
+            icon="mdi-chart-line"
+            :text="$t('common.feedback.noRelatedData')"
+            :title="$t('common.feedback.noData')"
+          />
+        </Transition>
+      </div>
     </article>
 
     <article class="chart-panel">
@@ -105,19 +112,25 @@ export default defineComponent({
           <p>{{ $t('dashboard.statistics.lastHours') }}</p>
         </div>
       </div>
-      <v-skeleton-loader v-if="loading" class="chart-panel__skeleton" type="image"/>
-      <general_chart
-        v-else-if="hasData(alarm_trend)"
-        :datasets="alarm_trend.datasets"
-        :labels="alarm_trend.labels"
-      />
-      <v-empty-state
-        v-else
-        class="chart-panel__empty"
-        icon="mdi-bell-off-outline"
-        :text="$t('common.feedback.noRelatedData')"
-        :title="$t('common.feedback.noData')"
-      />
+      <div class="tenon-crossfade-container">
+        <Transition name="tenon-crossfade">
+          <AppSkeleton v-if="loading" key="alarm-skeleton" variant="chart" height="220px" />
+          <general_chart
+            v-else-if="hasData(alarm_trend)"
+            key="alarm-chart"
+            :datasets="alarm_trend.datasets"
+            :labels="alarm_trend.labels"
+          />
+          <v-empty-state
+            v-else
+            key="alarm-empty"
+            class="chart-panel__empty"
+            icon="mdi-bell-off-outline"
+            :text="$t('common.feedback.noRelatedData')"
+            :title="$t('common.feedback.noData')"
+          />
+        </Transition>
+      </div>
     </article>
   </div>
 </template>

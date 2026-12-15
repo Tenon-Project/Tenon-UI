@@ -143,8 +143,8 @@ export default defineComponent({
 <template>
   <v-dialog
     id="inputDialog"
+    class="new-user-dialog"
     :model-value="flag"
-    activator="parent"
     width="min(540px, calc(100vw - 24px))"
     persistent
   >
@@ -226,6 +226,11 @@ export default defineComponent({
 </template>
 
 <style scoped>
+:global(.new-user-dialog:not(.v-overlay--active) > .v-overlay__scrim),
+:global(.new-user-dialog:not(.v-overlay--active) > .v-overlay__content) {
+  pointer-events: none;
+}
+
 .new-user-permission-box {
   padding: 12px;
   border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));

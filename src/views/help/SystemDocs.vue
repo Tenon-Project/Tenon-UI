@@ -22,21 +22,37 @@
       />
     </header>
 
-    <v-progress-linear v-if="loadingGroups" indeterminate color="primary" class="mb-3" />
-    <v-alert v-if="errorMessage" type="error" variant="tonal" density="compact" class="mb-3">
+    <v-alert v-if="errorMessage && groups.length > 0" type="error" variant="tonal" density="compact" class="mb-3">
       <div class="d-flex align-center justify-space-between ga-3">
         <span>{{ errorMessage }}</span>
         <v-btn size="small" variant="text" prepend-icon="mdi-refresh" @click="loadGroups">{{ t('common.actions.retry') }}</v-btn>
       </div>
     </v-alert>
 
-    <div v-if="!loadingGroups && !errorMessage && groups.length === 0" class="system-docs__empty">
-      <v-icon icon="mdi-book-off-outline" size="42" />
-      <strong>{{ t('help.empty.title') }}</strong>
-      <span>{{ t('help.empty.description') }}</span>
-    </div>
-
-    <section v-else class="sm-panel system-docs__panel">
+    <div class="tenon-crossfade-container">
+    <Transition name="tenon-crossfade">
+      <AppSkeleton
+        v-if="loadingGroups && groups.length === 0"
+        key="docs-loading"
+        variant="docs-layout"
+        class="mb-3"
+      />
+      <AppErrorState
+        v-else-if="errorMessage && groups.length === 0"
+        key="docs-error"
+        :description="errorMessage"
+        compact
+        class="mb-3"
+        @retry="loadGroups"
+      />
+      <AppEmptyState
+        v-else-if="!loadingGroups && !errorMessage && groups.length === 0"
+        key="docs-empty"
+        icon="mdi-book-off-outline"
+        :title="t('help.empty.title')"
+        :description="t('help.empty.description')"
+      />
+      <section v-else key="docs-panel" class="sm-panel system-docs__panel">
       <div class="system-docs__layout">
         <aside class="system-docs__sidebar">
           <v-list v-model:opened="openedGroups" nav density="compact" bg-color="transparent">
@@ -82,32 +98,41 @@
         </div>
 
         <template v-else>
-          <v-progress-linear v-if="loadingDocument" indeterminate color="primary" />
-          <div v-else-if="document" class="system-docs__document">
-            <div class="system-docs__document-meta">
-              <v-chip size="small" variant="tonal" :prepend-icon="selectedGroup?.icon">{{ selectedGroup?.title }}</v-chip>
-              <span>{{ document.version }}</span>
+          <div class="tenon-crossfade-container">
+          <Transition name="tenon-crossfade">
+            <AppSkeleton v-if="loadingDocument" key="doc-loading" variant="detail" />
+            <div v-else-if="document" :key="selectedDocumentKey" class="system-docs__document">
+              <div class="system-docs__document-meta">
+                <v-chip size="small" variant="tonal" :prepend-icon="selectedGroup?.icon">{{ selectedGroup?.title }}</v-chip>
+                <span>{{ document.version }}</span>
+              </div>
+              <div v-if="navigateActions.length" class="system-docs__actions">
+                <v-btn
+                  v-for="action in navigateActions"
+                  :key="action.id"
+                  size="small"
+                  variant="tonal"
+                  append-icon="mdi-arrow-right"
+                  @click="runAction(action)"
+                >{{ action.label }}</v-btn>
+              </div>
+              <SafeMarkdown :content="document.content" />
             </div>
-            <div v-if="navigateActions.length" class="system-docs__actions">
-              <v-btn
-                v-for="action in navigateActions"
-                :key="action.id"
-                size="small"
-                variant="tonal"
-                append-icon="mdi-arrow-right"
-                @click="runAction(action)"
-              >{{ action.label }}</v-btn>
-            </div>
-            <SafeMarkdown :content="document.content" />
-          </div>
-          <div v-else class="system-docs__empty">
-            <v-icon icon="mdi-text-box-search-outline" size="42" />
-            <strong>{{ t('help.document.select') }}</strong>
+            <AppEmptyState
+              v-else
+              key="empty"
+              icon="mdi-text-box-search-outline"
+              :title="t('help.document.select')"
+              compact
+            />
+          </Transition>
           </div>
         </template>
       </main>
       </div>
     </section>
+    </Transition>
+    </div>
   </section>
 </template>
 
@@ -116,6 +141,9 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import SafeMarkdown from '@/components/help/SafeMarkdown.vue'
+import AppSkeleton from '@/components/common/AppSkeleton.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
+import AppErrorState from '@/components/common/AppErrorState.vue'
 import {
   getHelpDocument,
   getHelpGroups,

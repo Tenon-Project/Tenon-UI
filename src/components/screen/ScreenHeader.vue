@@ -91,7 +91,7 @@ defineEmits(['back'])
 }
 
 .exit-btn {
-  transition: all 0.3s ease;
+  transition: transform var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1)), opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 .exit-btn:hover {
   transform: scale(1.1);

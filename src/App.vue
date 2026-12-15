@@ -12,12 +12,20 @@
       />
       <template v-else>
         <AuthLayout v-if="isAuthSurfaceRoute" />
-        <router-view v-else-if="isFlushRoute" />
+        <router-view v-else-if="isFlushRoute" v-slot="{ Component, route: activeRoute }">
+          <Transition name="tenon-route">
+            <component :is="Component" :key="activeRoute.path" />
+          </Transition>
+        </router-view>
         <div
           v-else
           class="app-main-content"
         >
-          <router-view />
+          <router-view v-slot="{ Component, route: activeRoute }">
+            <Transition name="tenon-route">
+              <component :is="Component" :key="activeRoute.path" />
+            </Transition>
+          </router-view>
         </div>
       </template>
     </v-main>
@@ -41,6 +49,7 @@ import SystemLoadingPage from "@/components/common/SystemLoadingPage.vue";
 import AgentChatDock from "@/views/agent/AgentChatDock.vue";
 import {hasPermission} from "@/shared/session/user";
 import {useAgentPreferences} from "@/views/agent/composables/useAgentPreferences";
+import { MOTION_DURATION } from "@/shared/motion/tokens";
 
 const route = useRoute()
 const router = useRouter()
@@ -48,12 +57,27 @@ const isInitializationRoute = computed(() => route?.name === 'init_user')
 
 const appReady = ref(false)
 const routePending = ref(false)
+const routeLoadingVisible = ref(false)
+let routeLoadingTimer: ReturnType<typeof setTimeout> | null = null
 const targetRouteName = ref<string | null>(null)
 const targetRoutePath = ref<string | null>(null)
 
 const isFlushRoute = computed(() => route?.meta?.hide_sidebar)
 const showAppBar = computed(() => (route?.matched?.length ?? 0) > 0 && !route?.meta?.hide_app_bar)
-const isSystemLoading = computed(() => !appReady.value || routePending.value)
+const isSystemLoading = computed(() => !appReady.value || (routePending.value && routeLoadingVisible.value))
+
+function clearRouteLoadingTimer() {
+  if (routeLoadingTimer !== null) {
+    clearTimeout(routeLoadingTimer)
+    routeLoadingTimer = null
+  }
+}
+
+function finishRoutePending() {
+  clearRouteLoadingTimer()
+  routePending.value = false
+  routeLoadingVisible.value = false
+}
 const agentDockOpened = ref(false)
 // 浮动助手只对能用 Agent 的人显示；无权限时连启动按钮都不该出现。
 const canUseAgent = computed(() => hasPermission('agent.use'))
@@ -91,23 +115,35 @@ function isAuthSurfaceTransition(
 const unregisterBeforeEach = router.beforeEach((to, from) => {
   targetRouteName.value = (to?.name as string) || null
   targetRoutePath.value = to?.path || null
+  clearRouteLoadingTimer()
   // 同一路由记录内的 query/hash 变化，以及登录/找回密码同属认证工作台内的切换，
   // 不应卸载整个页面并闪出全屏 SystemLoadingPage。
-  routePending.value = to.path !== from.path && !isAuthSurfaceTransition(to, from)
+  const shouldTrack = to.path !== from.path && !isAuthSurfaceTransition(to, from)
+  routePending.value = shouldTrack
+  routeLoadingVisible.value = false
+  if (shouldTrack) {
+    // 400ms 防闪烁延迟：快速路由直接走平滑淡入过渡，仅慢路由才显示 SystemLoadingPage。
+    routeLoadingTimer = setTimeout(() => {
+      if (routePending.value) {
+        routeLoadingVisible.value = true
+      }
+    }, MOTION_DURATION.routeLoadingDelay)
+  }
 })
 const unregisterAfterEach = router.afterEach(() => {
-  routePending.value = false
+  finishRoutePending()
 })
 const unregisterOnError = router.onError(() => {
-  routePending.value = false
+  finishRoutePending()
 })
 
 router.isReady().finally(() => {
   appReady.value = true
-  routePending.value = false
+  finishRoutePending()
 })
 
 onBeforeUnmount(() => {
+  clearRouteLoadingTimer()
   unregisterBeforeEach()
   unregisterAfterEach()
   unregisterOnError()
@@ -121,22 +157,34 @@ onBeforeUnmount(() => {
   }
 }
 
+.app-main {
+  position: relative;
+}
+
 .app-main-content {
+  --page-inset: 24px;
+  position: relative;
   box-sizing: border-box;
   width: 100%;
   min-height: 100%;
-  padding: 24px;
+  padding: var(--page-inset);
+}
+
+.app-main-content > :deep(.tenon-route-leave-active) {
+  inset: var(--page-inset) var(--page-inset) auto;
+  width: calc(100% - 2 * var(--page-inset));
 }
 
 @media screen and (max-width: 960px) {
   .app-main-content {
-    padding: 18px 18px calc(18px + env(safe-area-inset-bottom, 0px));
+    --page-inset: 18px;
+    padding-bottom: calc(var(--page-inset) + env(safe-area-inset-bottom, 0px));
   }
 }
 
 @media screen and (max-width: 600px) {
   .app-main-content {
-    padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+    --page-inset: 12px;
   }
 }
 </style>

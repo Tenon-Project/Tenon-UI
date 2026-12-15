@@ -1235,7 +1235,7 @@ const resolveLayoutMove = (sourceModules: ScreenLayoutModule[], movingId: string
   flex: 1;
   min-height: 0;
   padding: 14px;
-  transition: grid-template-columns 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity var(--tenon-motion-duration-short, 160ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .fullscreen-body--preview {
@@ -1453,7 +1453,7 @@ const resolveLayoutMove = (sourceModules: ScreenLayoutModule[], movingId: string
 .layout-module.dragging .module-frame {
   outline: 2px solid rgba(0, 229, 255, 0.82);
   box-shadow: 0 18px 36px rgba(0, 0, 0, 0.42), 0 0 0 3px rgba(0, 229, 255, 0.18);
-  transition: box-shadow 0.16s ease, outline-color 0.16s ease;
+  transition: opacity var(--tenon-motion-duration-short, 160ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .layout-module.resizing {
@@ -1462,12 +1462,10 @@ const resolveLayoutMove = (sourceModules: ScreenLayoutModule[], movingId: string
 
 @keyframes screen-ghost-pulse {
   0%, 100% {
-    background: rgba(0, 229, 255, 0.09);
-    border-color: rgba(0, 229, 255, 0.56);
+    opacity: 0.65;
   }
   50% {
-    background: rgba(0, 229, 255, 0.17);
-    border-color: rgba(0, 229, 255, 0.88);
+    opacity: 1;
   }
 }
 
@@ -1520,7 +1518,7 @@ const resolveLayoutMove = (sourceModules: ScreenLayoutModule[], movingId: string
   pointer-events: auto;
   cursor: pointer;
   opacity: 0;
-  transition: opacity 0.14s ease, background 0.14s ease, border-color 0.14s ease;
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .layout-module.active .icon-btn,
@@ -1554,7 +1552,7 @@ const resolveLayoutMove = (sourceModules: ScreenLayoutModule[], movingId: string
     rgba(15, 23, 42, 0.78);
   cursor: nwse-resize;
   opacity: 0;
-  transition: opacity 0.14s ease, background 0.14s ease;
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .layout-module.active .resize-handle,

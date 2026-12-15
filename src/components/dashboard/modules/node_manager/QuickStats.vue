@@ -234,7 +234,7 @@ export default defineComponent({
   justify-content: center;
   padding: 4px 6px;
   border-radius: 6px;
-  transition: background-color 0.15s ease;
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
   min-width: 0;
 }
 
@@ -338,7 +338,7 @@ export default defineComponent({
   border-radius: 6px;
   font-size: 12px;
   background: rgba(var(--v-theme-on-surface), 0.02);
-  transition: background-color 0.15s ease;
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
   min-width: 0;
 }
 

@@ -92,6 +92,7 @@ export default defineConfig({
       // 内置插件根：分组家族以子模块挂在 src/plugins/<组>/<插件>/，平铺插件在
       // src/plugins/<插件>/；插件重组后两条根都必须被测试发现覆盖。
       '../src/plugins/**/tests/frontend_vitest/**/*.{test,spec}.{js,ts}',
+      '../src/plugins/**/tests/*/frontend_vitest/**/*.{test,spec}.{js,ts}',
       '../src/plugins/**/tests/security/**/*.{test,spec}.{js,ts}',
       'tests/security/plugin-page-resolver.spec.ts',
       'tests/security/agent-generative-ui-vitest.spec.ts',
@@ -107,9 +108,11 @@ export default defineConfig({
       'tests/security/plugin-stream-lifecycle.spec.ts',
       'tests/security/plugin-slot-cross-tenant.spec.ts',
       'tests/security/token-storage-vitest.spec.ts',
+      'tests/security/setting-challenge.test.ts',
       'tests/security/message-session-vitest.spec.ts',
       'tests/security/development-proxy-target.spec.ts',
       'tests/security/development-file-roots.spec.ts',
+      'tests/security/guard-plugin-frame.test.ts',
     ],
     css: true,
     server: {

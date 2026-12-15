@@ -157,7 +157,7 @@ const onMobileChange = (event: Event) => {
   font-weight: 600;
   text-align: left;
   cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .node-operation-navigation__desktop section {

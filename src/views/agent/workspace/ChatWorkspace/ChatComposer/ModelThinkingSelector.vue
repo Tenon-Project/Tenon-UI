@@ -523,9 +523,7 @@ function onSliderInput(event: Event) {
   left: 0;
   border-radius: 999px;
   background: linear-gradient(90deg, #3b82f6, #2563eb);
-  transition:
-    width var(--agent-motion-base) var(--agent-motion-ease),
-    background var(--agent-motion-base) var(--agent-motion-ease);
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .model-thinking__slider.is-max .model-thinking__fill {
@@ -621,9 +619,7 @@ function onSliderInput(event: Event) {
     0 2px 6px rgba(0, 0, 0, 0.22),
     0 0 0 1px rgba(0, 0, 0, 0.04);
   transform: translate(-50%, -50%);
-  transition:
-    left var(--agent-motion-base) var(--agent-motion-ease),
-    transform var(--agent-motion-fast) var(--agent-motion-ease);
+  transition: transform var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1)), opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
   pointer-events: none;
 }
 

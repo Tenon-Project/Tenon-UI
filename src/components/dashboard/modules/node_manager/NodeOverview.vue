@@ -1,6 +1,7 @@
 <script lang="ts">
 import { defineComponent } from 'vue'
 import EChart from '@/shared/charts/EChart.vue'
+import AppAnimatedNumber from '@/components/common/AppAnimatedNumber.vue'
 import { buildGaugeOption } from '@/shared/charts/echarts'
 import { themeColorToRgba, useChartDarkTheme, useChartThemeColors } from '@/shared/charts/theme'
 import {
@@ -12,7 +13,7 @@ import {
 
 export default defineComponent({
   name: 'NodeOverview',
-  components: { EChart },
+  components: { EChart, AppAnimatedNumber },
   props: {
     dashboardLayout: { type: Object, required: true },
     dashboardModule: { type: Object, required: true },
@@ -149,9 +150,9 @@ export default defineComponent({
           </span>
         </div>
         <div class="node-overview__summary-line">
-          <span>节点总数 <strong>{{ total }}</strong> 台</span>
+          <span>节点总数 <strong><AppAnimatedNumber :value="total" /></strong> 台</span>
           <span class="node-overview__divider">·</span>
-          <span>在线 <strong>{{ online }}</strong> 台</span>
+          <span>在线 <strong><AppAnimatedNumber :value="online" /></strong> 台</span>
         </div>
       </div>
 
@@ -165,9 +166,9 @@ export default defineComponent({
       <div class="node-overview__distribution-header">
         <span class="node-overview__distribution-title">节点状态分布</span>
         <span class="node-overview__distribution-stat">
-          在线 <strong>{{ online }}</strong>/{{ total }} 台
+          在线 <strong><AppAnimatedNumber :value="online" /></strong>/<AppAnimatedNumber :value="total" /> 台
           <span v-if="warning > 0" class="node-overview__distribution-alert">
-            · 含告警 {{ warning }} 台
+            · 含告警 <AppAnimatedNumber :value="warning" /> 台
           </span>
         </span>
       </div>
@@ -244,7 +245,7 @@ export default defineComponent({
   padding: 0;
 }
 
-:global(.v-theme--dark) .node-overview {
+:global(.v-theme--dark .node-overview) {
   --node-online-fill: #34D399;
   --node-online-text: #4ADE80;
   --node-offline-fill: #475569;
@@ -404,7 +405,7 @@ export default defineComponent({
   height: 100%;
   min-width: 8px;
   border-radius: 999px;
-  transition: flex-grow 0.4s ease;
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .node-overview__bar-segment--online {
@@ -483,7 +484,7 @@ export default defineComponent({
   justify-content: center;
   padding: 4px;
   border-radius: 6px;
-  transition: background-color 0.15s ease;
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
   min-width: 0;
 }
 

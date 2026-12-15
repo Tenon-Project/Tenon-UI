@@ -748,7 +748,7 @@ onUnmounted(() => {
   border: 0;
   border-radius: 8px;
   background: #ffffff;
-  transition: max-width 0.2s ease;
+  transition: opacity var(--tenon-motion-duration-short, 160ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .preview-stage--desktop .preview-iframe {

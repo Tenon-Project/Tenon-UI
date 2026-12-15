@@ -1,0 +1,413 @@
+/**
+ * Tenon 统一动效规范（Apple-inspired：简约、自然、有细节但不喧宾夺主）
+ *
+ * 硬约束：
+ * 1. 所有自定义过渡与关键帧仅使用 transform / opacity（GPU 合成属性）。
+ * 2. 全面响应 prefers-reduced-motion: reduce 以及 html[data-motion="reduced"] 三态偏好。
+ * 3. 所有动效绝不阻塞用户点击、滚动或输入。
+ */
+
+:root {
+  /* ── 缓动曲线（平滑快响应 + 细腻收尾，无多余过冲） ── */
+  --tenon-motion-ease-standard: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --tenon-motion-ease-enter: cubic-bezier(0.22, 1, 0.36, 1);
+  --tenon-motion-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+
+  /* ── 时长梯度 ── */
+  --tenon-motion-duration-micro: 110ms;
+  --tenon-motion-duration-short: 150ms;
+  --tenon-motion-duration-exit: 120ms;
+  --tenon-motion-duration-enter: 200ms;
+  --tenon-motion-duration-shake: 220ms;
+  --tenon-motion-duration-reduced: 110ms;
+  --tenon-motion-duration-shimmer: 1600ms;
+
+  /* ── 克制位移与缩放尺度 ── */
+  --tenon-motion-distance-xs: 4px;
+  --tenon-motion-distance-sm: 6px;
+  --tenon-motion-distance-md: 8px;
+  --tenon-motion-scale-press: 0.98;
+  --tenon-motion-scale-surface: 0.985;
+
+  /* ── Stagger 上限（仅用于首次少量卡片网格） ── */
+  --tenon-motion-stagger-step: 18ms;
+  --tenon-motion-stagger-cap: 120ms;
+}
+
+/* ── 路由与通用入场/退场 Vue <Transition> 预设 ── */
+
+.tenon-route-enter-active {
+  transition:
+    opacity var(--tenon-motion-duration-enter) var(--tenon-motion-ease-enter),
+    transform var(--tenon-motion-duration-enter) var(--tenon-motion-ease-enter);
+}
+
+.tenon-route-leave-active {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  pointer-events: none;
+  transition: opacity var(--tenon-motion-duration-exit) var(--tenon-motion-ease-exit);
+}
+
+.tenon-route-enter-from {
+  opacity: 0;
+  transform: translate3d(0, var(--tenon-motion-distance-xs), 0);
+}
+
+.tenon-route-leave-to {
+  opacity: 0;
+}
+
+/* ── 原位交叉淡化（新内容立即挂载可交互，旧内容脱离文档流原位淡出不叠排） ── */
+
+.tenon-crossfade-container {
+  position: relative;
+}
+
+.v-table > .v-table__wrapper:has(> table > .table-state) {
+  container-type: inline-size;
+}
+
+.v-table .table-state .app-empty-state {
+  position: sticky;
+  inset-inline-start: 16px;
+  max-width: calc(100cqi - 32px);
+}
+
+.v-table > .v-table__wrapper > table:has(> .table-state) {
+  position: relative;
+}
+
+.v-table > .v-table__wrapper > table > .table-state-leave-active + tbody:not(.table-state) {
+  animation: tenon-table-enter var(--tenon-motion-duration-short) var(--tenon-motion-ease-enter);
+}
+
+@keyframes tenon-table-enter {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.tenon-crossfade-enter-active {
+  transition: opacity var(--tenon-motion-duration-short) var(--tenon-motion-ease-enter);
+}
+
+.tenon-crossfade-leave-active {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  pointer-events: none;
+  transition: opacity var(--tenon-motion-duration-exit) var(--tenon-motion-ease-exit);
+}
+
+.tenon-crossfade-enter-from,
+.tenon-crossfade-leave-to {
+  opacity: 0;
+}
+
+/* ── 独立状态块（表格 #no-data 等）默认轻柔入场，不影响父级 Transition 退场 ── */
+
+.tenon-crossfade-container > :is(.app-empty-state, .app-error-state)[role],
+.v-table .table-state .app-empty-state {
+  animation: none;
+}
+
+@keyframes tenon-state-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, var(--tenon-motion-distance-xs), 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.tenon-fade-slide-enter-active {
+  transition:
+    opacity var(--tenon-motion-duration-enter) var(--tenon-motion-ease-enter),
+    transform var(--tenon-motion-duration-enter) var(--tenon-motion-ease-enter);
+}
+
+.tenon-fade-slide-leave-active {
+  transition:
+    opacity var(--tenon-motion-duration-exit) var(--tenon-motion-ease-exit),
+    transform var(--tenon-motion-duration-exit) var(--tenon-motion-ease-exit);
+}
+
+.tenon-fade-slide-enter-from,
+.tenon-fade-slide-leave-to {
+  opacity: 0;
+  transform: translate3d(0, var(--tenon-motion-distance-sm), 0);
+}
+
+.tenon-scale-fade-enter-active {
+  transition:
+    opacity var(--tenon-motion-duration-short) var(--tenon-motion-ease-enter),
+    transform var(--tenon-motion-duration-short) var(--tenon-motion-ease-enter);
+}
+
+.tenon-scale-fade-leave-active {
+  transition:
+    opacity var(--tenon-motion-duration-exit) var(--tenon-motion-ease-exit),
+    transform var(--tenon-motion-duration-exit) var(--tenon-motion-ease-exit);
+}
+
+.tenon-scale-fade-enter-from,
+.tenon-scale-fade-leave-to {
+  opacity: 0;
+  transform: scale(var(--tenon-motion-scale-surface));
+}
+
+.tenon-fade-enter-active,
+.tenon-fade-leave-active {
+  transition: opacity var(--tenon-motion-duration-short) var(--tenon-motion-ease-standard);
+}
+
+.tenon-fade-enter-from,
+.tenon-fade-leave-to {
+  opacity: 0;
+}
+
+/* ── 细腻物理微交互（仅 transform / opacity） ── */
+
+.tenon-pressable,
+.v-btn:not(.v-btn--disabled) {
+  transition:
+    transform var(--tenon-motion-duration-micro) var(--tenon-motion-ease-standard),
+    opacity var(--tenon-motion-duration-micro) var(--tenon-motion-ease-standard);
+}
+
+.tenon-pressable:active,
+.v-btn:not(.v-btn--disabled):active {
+  transform: scale(var(--tenon-motion-scale-press));
+}
+
+.tenon-card-interactive {
+  position: relative;
+  transition:
+    transform var(--tenon-motion-duration-short) var(--tenon-motion-ease-standard),
+    opacity var(--tenon-motion-duration-short) var(--tenon-motion-ease-standard);
+}
+
+.tenon-card-interactive::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--tenon-motion-duration-short) var(--tenon-motion-ease-standard);
+}
+
+.v-theme--dark .tenon-card-interactive::after {
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
+}
+
+.tenon-card-interactive:hover {
+  transform: translate3d(0, -1px, 0);
+}
+
+.tenon-card-interactive:hover::after {
+  opacity: 1;
+}
+
+/* ── 骨架屏安静扫光（纯 transform: translateX） ── */
+
+@keyframes tenon-skeleton-shimmer {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+.tenon-skeleton-block {
+  position: relative;
+  overflow: hidden;
+  border-radius: 6px;
+  background-color: rgba(var(--v-theme-on-surface), 0.07);
+}
+
+.v-theme--dark .tenon-skeleton-block {
+  background-color: rgba(var(--v-theme-on-surface), 0.1);
+}
+
+.tenon-skeleton-block::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translate3d(-100%, 0, 0);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(var(--v-theme-on-surface), 0.06) 50%,
+    transparent 100%
+  );
+  animation: tenon-skeleton-shimmer var(--tenon-motion-duration-shimmer) linear infinite;
+  pointer-events: none;
+}
+
+.v-theme--dark .tenon-skeleton-block::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.06) 50%,
+    transparent 100%
+  );
+}
+
+/* ── Apple 经典表单/输入校验轻量微摇（±4px, 220ms） ── */
+
+@keyframes tenon-error-shake {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  20% {
+    transform: translate3d(-4px, 0, 0);
+  }
+  45% {
+    transform: translate3d(4px, 0, 0);
+  }
+  70% {
+    transform: translate3d(-2px, 0, 0);
+  }
+  88% {
+    transform: translate3d(2px, 0, 0);
+  }
+}
+
+.tenon-error-shake {
+  animation: tenon-error-shake var(--tenon-motion-duration-shake) var(--tenon-motion-ease-standard);
+}
+
+/* ── 纯 GPU 旋转与柔和呼吸原语 ── */
+
+@keyframes tenon-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes tenon-opacity-pulse {
+  0%, 100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* ── 插件 SDK PluginStateView 统一样式 ── */
+
+.tenon-plugin-state-view--loading {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 4px;
+  pointer-events: none;
+}
+
+.tenon-plugin-state-view--empty,
+.tenon-plugin-state-view--error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 6px;
+  padding: 28px 16px;
+  color: rgba(var(--v-theme-on-surface), 0.72);
+}
+
+.tenon-plugin-state-title {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: rgb(var(--v-theme-on-surface));
+}
+
+.tenon-plugin-state-desc {
+  margin: 0;
+  max-width: 380px;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: rgba(var(--v-theme-on-surface), 0.62);
+}
+
+.tenon-plugin-state-retry {
+  margin-top: 6px;
+  padding: 6px 14px;
+  border: 1px solid rgba(var(--v-theme-primary), 0.35);
+  border-radius: 6px;
+  background: rgba(var(--v-theme-primary), 0.1);
+  color: rgb(var(--v-theme-primary));
+  font-size: 0.82rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    transform var(--tenon-motion-duration-micro) var(--tenon-motion-ease-standard),
+    opacity var(--tenon-motion-duration-micro) var(--tenon-motion-ease-standard);
+}
+
+.tenon-plugin-state-retry:active {
+  transform: scale(var(--tenon-motion-scale-press));
+}
+
+/* ── 全局减弱动效降级（跟随系统 prefers-reduced-motion 或用户手动 reduced） ──
+ * 保留 <= 110ms 轻柔 opacity 淡变确保状态可感知，关闭一切位移、缩放、微摇与循环扫光。
+ */
+
+@mixin tenon-reduced-motion-rules {
+  --tenon-motion-duration-micro: 0.01ms;
+  --tenon-motion-duration-short: var(--tenon-motion-duration-reduced);
+  --tenon-motion-duration-exit: var(--tenon-motion-duration-reduced);
+  --tenon-motion-duration-enter: var(--tenon-motion-duration-reduced);
+  --tenon-motion-duration-shake: 0.01ms;
+  --tenon-motion-distance-xs: 0px;
+  --tenon-motion-distance-sm: 0px;
+  --tenon-motion-distance-md: 0px;
+  --tenon-motion-scale-press: 1;
+  --tenon-motion-scale-surface: 1;
+  --tenon-motion-stagger-step: 0ms;
+  --tenon-motion-stagger-cap: 0ms;
+
+  .tenon-route-enter-from,
+  .tenon-route-leave-to,
+  .tenon-fade-slide-enter-from,
+  .tenon-fade-slide-leave-to,
+  .tenon-scale-fade-enter-from,
+  .tenon-scale-fade-leave-to {
+    transform: none !important;
+  }
+
+  .tenon-pressable:active,
+  .v-btn:not(.v-btn--disabled):active,
+  .tenon-card-interactive:hover {
+    transform: none !important;
+  }
+
+  .tenon-skeleton-block::after {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+
+  .tenon-error-shake {
+    animation: none !important;
+  }
+}
+
+html[data-motion='reduced'] {
+  @include tenon-reduced-motion-rules;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-motion='full']) {
+    @include tenon-reduced-motion-rules;
+  }
+}

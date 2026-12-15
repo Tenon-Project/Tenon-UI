@@ -82,41 +82,53 @@ describe('App loading surface', () => {
     expect(wrapper.find('[data-test="route-view"]').exists()).toBe(true)
   })
 
-  it('shows the system loading page during a route view change', async () => {
-    const wrapper = mount(App, {
-      global: {
-        stubs: {
-          'v-app': { template: '<div><slot /></div>' },
-          'v-main': { template: '<main><slot /></main>' },
-          'router-view': { template: '<div data-test="route-view" />' },
-          SystemLoadingPage: { template: '<div data-test="system-loading-page" />' },
+  it('shows the system loading page only after the 400ms anti-flicker delay during a slow route change', async () => {
+    vi.useFakeTimers()
+    try {
+      const wrapper = mount(App, {
+        global: {
+          stubs: {
+            'v-app': { template: '<div><slot /></div>' },
+            'v-main': { template: '<main><slot /></main>' },
+            'router-view': { template: '<div data-test="route-view" />' },
+            SystemLoadingPage: { template: '<div data-test="system-loading-page" />' },
+          },
         },
-      },
-    })
-    mocks.resolveReady()
-    await flushPromises()
+      })
+      mocks.resolveReady()
+      await flushPromises()
 
-    const beforeEach = (mocks.router.beforeEach.mock.calls as unknown as Function[][])[0]?.[0]
-    const afterEach = (mocks.router.afterEach.mock.calls as unknown as Function[][])[0]?.[0]
+      const beforeEach = (mocks.router.beforeEach.mock.calls as unknown as Function[][])[0]?.[0]
+      const afterEach = (mocks.router.afterEach.mock.calls as unknown as Function[][])[0]?.[0]
 
-    if (!beforeEach || !afterEach) {
-      throw new Error('router loading hooks were not registered')
+      if (!beforeEach || !afterEach) {
+        throw new Error('router loading hooks were not registered')
+      }
+
+      beforeEach.apply(null, [
+        { name: 'nodeList', path: '/node_manager/nodeList' },
+        { name: 'dashboard', path: '/dashboard' },
+      ])
+      await nextTick()
+
+      // 400ms 内快速路由保持现有页面不闪屏
+      expect(wrapper.find('[data-test="system-loading-page"]').exists()).toBe(false)
+      expect(wrapper.find('[data-test="route-view"]').exists()).toBe(true)
+
+      vi.advanceTimersByTime(400)
+      await nextTick()
+
+      expect(wrapper.find('[data-test="system-loading-page"]').exists()).toBe(true)
+      expect(wrapper.find('[data-test="route-view"]').exists()).toBe(false)
+
+      afterEach.apply(null, [])
+      await nextTick()
+
+      expect(wrapper.find('[data-test="system-loading-page"]').exists()).toBe(false)
+      expect(wrapper.find('[data-test="route-view"]').exists()).toBe(true)
+    } finally {
+      vi.useRealTimers()
     }
-
-    beforeEach.apply(null, [
-      { name: 'nodeList', path: '/node_manager/nodeList' },
-      { name: 'dashboard', path: '/dashboard' },
-    ])
-    await nextTick()
-
-    expect(wrapper.find('[data-test="system-loading-page"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="route-view"]').exists()).toBe(false)
-
-    afterEach.apply(null, [])
-    await nextTick()
-
-    expect(wrapper.find('[data-test="system-loading-page"]').exists()).toBe(false)
-    expect(wrapper.find('[data-test="route-view"]').exists()).toBe(true)
   })
 
   it('keeps the mounted page during a query-only navigation', async () => {
@@ -211,12 +223,18 @@ describe('App loading surface', () => {
     expect(wrapper.find('[data-test="system-loading-page"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="auth-layout-shell"]').exists()).toBe(true)
 
-    beforeEach.apply(null, [
-      { name: 'dashboard', path: '/', meta: {} },
-      { name: 'login', path: '/login', meta: { auth_surface: true } },
-    ])
-    await nextTick()
-    expect(wrapper.find('[data-test="system-loading-page"]').exists()).toBe(true)
+    vi.useFakeTimers()
+    try {
+      beforeEach.apply(null, [
+        { name: 'dashboard', path: '/', meta: {} },
+        { name: 'login', path: '/login', meta: { auth_surface: true } },
+      ])
+      vi.advanceTimersByTime(400)
+      await nextTick()
+      expect(wrapper.find('[data-test="system-loading-page"]').exists()).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
 
     mocks.route.name = 'install'
     mocks.route.path = '/install'

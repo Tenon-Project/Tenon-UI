@@ -74,7 +74,7 @@ const { t } = useI18n()
   color: var(--agent-text);
   cursor: pointer;
   text-align: left;
-  transition: background var(--agent-motion-fast) var(--agent-motion-ease);
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .conversation-content-results__item:hover,

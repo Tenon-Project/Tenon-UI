@@ -34,23 +34,124 @@ export interface GuardReceipt {
   token: string
 }
 
-export interface GuardPreviewBlock {
-  type: string
-  [key: string]: unknown
+export interface GuardPreviewHeadline {
+  action: string
+  object_kind: string
+  count?: number | null
+  object_label?: string | null
+}
+
+export type GuardPreviewBlock =
+  // v2 blocks
+  | {
+      type: 'targets'
+      kind: string
+      total: number
+      items: Array<{
+        id: string
+        label: string
+        status?: 'online' | 'offline' | 'unknown' | string
+        note?: string
+      }>
+    }
+  | {
+      type: 'code'
+      code: string
+      language?: string
+      danger_spans?: Array<{ start: number; end: number; reason: string }>
+    }
+  | {
+      type: 'files'
+      items: Array<{
+        name: string
+        size?: number
+        dest_path?: string
+        overwrite?: boolean
+        sha256_short?: string
+      }>
+    }
+  | {
+      type: 'plan'
+      strategy?: string
+      steps: Array<{
+        label: string
+        detail?: string
+        at?: string | null
+        batch?: number | null
+      }>
+    }
+  | {
+      type: 'diff'
+      before: string
+      after: string
+    }
+  | {
+      type: 'impact'
+      reversible: boolean
+      undo_window_s?: number | null
+      factors: Array<{
+        label_key: string
+        risk: GuardRisk
+        detail?: string
+      }>
+    }
+  | {
+      type: 'key_values'
+      items: Array<[string, string]>
+      redacted_keys?: string[]
+    }
+  | {
+      type: 'tool_args'
+      tool_name: string
+      tool_title?: string
+      rationale?: string
+      args: Array<{
+        key: string
+        value: string
+        redacted?: boolean
+      }>
+    }
+  // v1 legacy blocks（兼容历史已持久化的 preview）
+  | { type: 'summary'; text: string }
+  | { type: 'resources'; kind: string; items: string[] }
+  | { type: 'dry_run'; ok: boolean; output: string }
+  | { type: 'risk'; risk: GuardRisk; message: string }
+  | { type: 'link'; label: string; url: string }
+
+export interface GuardPreviewBundle {
+  version?: number
+  headline?: GuardPreviewHeadline | null
+  blocks: GuardPreviewBlock[]
+}
+
+export interface GuardPluginCardUiMeta {
+  plugin_id: string
+  kind_id: string
+}
+
+export interface GuardPluginCardUiPayload {
+  kind_id: string
+  plugin_id: string
+  srcdoc: string
+  sha256: string
 }
 
 export interface GuardPreflightResult {
   outcome: GuardOutcome
+  kind_id?: string
   risk: GuardRisk
   risk_explanations: GuardRiskFinding[]
   confirm_strength: GuardConfirmStrength | null
+  confirm_phrase?: string | null
   step_up_required: boolean
   cooldown_seconds: number
   challenge_id: string
   payload_hash: string
   grant_hit: string | null
+  grantable?: { lifetimes: string[]; scope_label?: string } | null
   degraded_from: GuardOutcome | null
-  preview: { blocks: GuardPreviewBlock[] } | null
+  preview: GuardPreviewBundle | null
+  plugin_card_ui?: GuardPluginCardUiMeta | null
   receipt: GuardReceipt | null
 }
 
@@ -62,6 +163,7 @@ export interface GuardStageItem {
   sources: Array<{ kind: string; value?: string }>
   votes: Array<{
     user_id: number
+    user_name?: string
     decision: string
     note: string
     created_at: string
@@ -81,6 +183,7 @@ export interface GuardRequestItem {
   kind_id: string
   kind_labels?: Record<string, string>
   requester_user_id: number | null
+  requester_name?: string
   scope_kind: string
   scope_id: string
   risk: GuardRisk
@@ -93,11 +196,13 @@ export interface GuardRequestItem {
   updated_at: string
   decided_at: string | null
   stages: GuardStageItem[]
+  preview?: GuardPreviewBundle | null
+  plugin_card_ui?: GuardPluginCardUiMeta | null
   payload?: Record<string, unknown>
   policy_snapshot?: Record<string, unknown>
   result?: Record<string, unknown>
   break_glass_by?: number | null
-  comments?: Array<{ id: string; author_id: number; body: string; created_at: string }>
+  comments?: Array<{ id: string; author_id: number; author_name?: string; body: string; created_at: string }>
   revisions?: Array<{
     revision: number
     payload_hash: string
@@ -125,9 +230,11 @@ export interface GuardConfirmationItem {
   created_at: string
   confirmed_at: string | null
   cooldown_until: string | null
+  challenge_expires_at?: string | null
   can_cancel?: boolean
+  can_reissue?: boolean
   result: Record<string, unknown>
-  preview: { blocks: GuardPreviewBlock[] } | null
+  preview: GuardPreviewBundle | null
 }
 
 export interface GuardGrantItem {
@@ -224,8 +331,8 @@ export async function guardConfirm(
 }
 
 /** 我的确认记录。 */
-export async function guardConfirmations(params: { page?: number; pageSize?: number } = {}) {
-  const res = await axios.get(apiGuardPath('/confirmations'), { params })
+export async function guardConfirmations(params: { page?: number; pageSize?: number } = {}, signal?: AbortSignal) {
+  const res = await axios.get(apiGuardPath('/confirmations'), { params, signal })
   return unwrap<{ items: GuardConfirmationItem[]; total: number; page: number; page_size: number }>(res)
 }
 
@@ -234,19 +341,27 @@ export async function guardCancelConfirmation(id: string): Promise<void> {
   await axios.post(apiGuardPath(`/confirmations/${id}/cancel`))
 }
 
+/** 为处于待确认状态的异步确认重新签发一次性离线确认链接（U-13）。 */
+export async function guardReissueConfirmationLink(
+  id: string,
+): Promise<{ ticket: string; url: string; expires_in_seconds: number }> {
+  const res = await axios.post(apiGuardPath(`/confirmations/${id}/reissue-link`))
+  return unwrap<{ ticket: string; url: string; expires_in_seconds: number }>(res)
+}
+
 /** 审批列表。 */
 export async function guardRequests(params: {
   box: 'inbox' | 'mine' | 'done' | 'review' | 'history'
   page?: number
   pageSize?: number
-}): Promise<GuardRequestPage> {
-  const res = await axios.get(apiGuardPath('/requests'), { params })
+}, signal?: AbortSignal): Promise<GuardRequestPage> {
+  const res = await axios.get(apiGuardPath('/requests'), { params, signal })
   return unwrap<GuardRequestPage>(res)
 }
 
 /** 审批详情。 */
-export async function guardRequestDetail(id: string): Promise<GuardRequestItem> {
-  const res = await axios.get(apiGuardPath(`/requests/${id}`))
+export async function guardRequestDetail(id: string, signal?: AbortSignal): Promise<GuardRequestItem> {
+  const res = await axios.get(apiGuardPath(`/requests/${id}`), { signal })
   return unwrap<GuardRequestItem>(res)
 }
 
@@ -301,8 +416,8 @@ export async function guardBreakGlass(
 }
 
 /** 预授权列表。 */
-export async function guardGrants(): Promise<GuardGrantItem[]> {
-  const res = await axios.get(apiGuardPath('/grants'))
+export async function guardGrants(signal?: AbortSignal): Promise<GuardGrantItem[]> {
+  const res = await axios.get(apiGuardPath('/grants'), { signal })
   return unwrap<{ items: GuardGrantItem[] }>(res).items ?? []
 }
 
@@ -406,12 +521,26 @@ export async function guardActInfo(ticket: string): Promise<{
   risk: GuardRisk
   strength: GuardConfirmStrength
   step_up_required: boolean
+  cooldown_seconds?: number
   confirmation_phrase?: string
-  preview: { blocks: GuardPreviewBlock[] } | null
+  preview: GuardPreviewBundle | null
+  plugin_card_ui?: GuardPluginCardUiMeta | null
   payload_hash: string
 }> {
   const res = await axios.get(apiGuardPath(`/act/${ticket}`))
   return unwrap(res)
+}
+
+/** 获取插件自定义 Guard 确认卡片载体（srcdoc 与摘要）。 */
+export async function guardPluginCardUi(
+  kindId: string,
+  signal?: AbortSignal,
+): Promise<GuardPluginCardUiPayload> {
+  const res = await axios.get(apiGuardPath('/plugin-card'), {
+    params: { kind_id: kindId },
+    signal,
+  })
+  return unwrap<GuardPluginCardUiPayload>(res)
 }
 
 /** 离线确认提交。 */

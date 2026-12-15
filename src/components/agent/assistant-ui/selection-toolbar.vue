@@ -59,9 +59,7 @@ const { t } = useI18n()
   cursor: pointer;
   font-size: 12px;
   white-space: nowrap;
-  transition:
-    background 120ms ease,
-    color 120ms ease;
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .selection-toolbar__btn:hover {

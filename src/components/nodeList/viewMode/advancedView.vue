@@ -57,7 +57,8 @@ export default defineComponent({
 </script>
 
 <template>
-  <div v-if="select.length" class="node-table-selection" aria-live="polite">
+  <div class="node-table-wrapper">
+    <div v-if="select.length" class="node-table-selection" aria-live="polite">
     <span>{{ $t('node.list.bulk.selected', { count: select.length }) }}</span>
     <div>
       <v-btn
@@ -223,6 +224,7 @@ export default defineComponent({
     </tr>
     </tbody>
   </v-table>
+  </div>
 </template>
 
 <style scoped>

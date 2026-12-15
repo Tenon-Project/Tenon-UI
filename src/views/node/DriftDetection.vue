@@ -46,10 +46,19 @@
             <v-data-table
               :headers="profileHeaders"
               :items="profiles"
-              :loading="loading"
+              hide-no-data
               item-value="uuid"
               density="comfortable"
             >
+              <template #thead="{ columns, items: visibleRows }">
+                <AppTableState
+                  :columns="columns"
+                  :empty="visibleRows.length === 0"
+                  :loading="loading"
+                  :rows="5"
+                  icon="mdi-radar"
+                />
+              </template>
               <template #item.enabled="{ item }">
                 <v-chip :color="item.enabled ? 'green' : 'grey'" size="small" variant="tonal">
                   {{ item.enabled ? $t('drift.status.enabled') : $t('drift.status.disabled') }}
@@ -109,10 +118,19 @@
             <v-data-table
               :headers="orphanedProfileHeaders"
               :items="orphanedProfiles"
-              :loading="loading"
+              hide-no-data
               item-value="uuid"
               density="comfortable"
             >
+              <template #thead="{ columns, items: visibleRows }">
+                <AppTableState
+                  :columns="columns"
+                  :empty="visibleRows.length === 0"
+                  :loading="loading"
+                  :rows="4"
+                  icon="mdi-radar"
+                />
+              </template>
               <template #item.enabled="{ item }">
                 <v-chip :color="item.enabled ? 'green' : 'grey'" size="small" variant="tonal">
                   {{ item.enabled ? $t('drift.status.enabled') : $t('drift.status.disabled') }}
@@ -171,10 +189,19 @@
             <v-data-table
               :headers="runHeaders"
               :items="runs"
-              :loading="loading"
+              hide-no-data
               item-value="uuid"
               density="comfortable"
             >
+              <template #thead="{ columns, items: visibleRows }">
+                <AppTableState
+                  :columns="columns"
+                  :empty="visibleRows.length === 0"
+                  :loading="loading"
+                  :rows="5"
+                  icon="mdi-history"
+                />
+              </template>
               <template #item.profile="{ item }">
                 {{ item.profile?.name || '-' }}
               </template>
@@ -508,6 +535,7 @@ import { useI18n } from 'vue-i18n'
 import message from '@/scripts/utils/message'
 import { showRequestError } from '@/scripts/utils/apiError'
 import CodeEditor from '@/components/editor/CodeEditor.vue'
+import AppTableState from '@/components/common/AppTableState.vue'
 import { hasPermission } from '@/shared/session/user'
 import { driftApi } from '@/shared/api/drift'
 import node_manager from '@/shared/api/node_manager'

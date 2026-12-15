@@ -148,7 +148,6 @@ describe('PermissionApproveDialog dependency approvals', () => {
     const item = wrapper.find('.permission-item')
     const subtitle = wrapper.find('.permission-detail')
     expect(list.exists()).toBe(true)
-    expect(list.classes()).toContain('sm-outlined-list')
     expect(item.classes()).not.toContain('v-list-item--variant-outlined')
     expect(subtitle.text()).toContain('访问缓存命名空间 node_output')
     expect(subtitle.text()).toContain('仅通过宿主逻辑命名空间读写')

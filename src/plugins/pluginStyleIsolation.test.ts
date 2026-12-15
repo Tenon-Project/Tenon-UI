@@ -115,10 +115,27 @@ describe('plugin frontend style isolation', () => {
     for (const relative of [
       'src/views/agent/workspace/ChatWorkspace/ChatComposer/ContextSelectors.vue',
       'src/views/agent/workspace/ChatWorkspace/ChatComposer/ThinkingModeSelector.vue',
+      'src/features/guard-cards/core/RiskMeter.vue',
+      'src/features/guard-cards/core/ConfirmZone.vue',
     ]) {
       const css = styleBlocks(readFileSync(resolve(webDevelopRoot, relative), 'utf8'))
       expect(css).toMatch(/:global\(\.v-theme--dark \.[\w-]+\)/)
       expect(css).not.toMatch(/:global\(\.v-theme--dark\)\s+\./)
     }
+  })
+
+  it('宿主组件中所有 .v-theme--dark 深色覆写均将后代选择器收入 :global() 括号内', () => {
+    const hostFiles = collectVueFiles(resolve(webDevelopRoot, 'src'))
+    const offenders: string[] = []
+    for (const file of hostFiles) {
+      const css = styleBlocks(readFileSync(file, 'utf8'))
+      if (!css.includes(':global(')) continue
+      for (const violation of findGlobalPrefixViolations(css)) {
+        if (violation.includes('v-theme--dark')) {
+          offenders.push(`${file.replace(`${webDevelopRoot}/`, '')}: ${violation}`)
+        }
+      }
+    }
+    expect(offenders).toEqual([])
   })
 })

@@ -50,10 +50,19 @@
             <v-data-table
               :headers="templateHeaders"
               :items="templates"
-              :loading="loading"
+              hide-no-data
               item-value="uuid"
               density="comfortable"
             >
+              <template #thead="{ columns, items: visibleRows }">
+                <AppTableState
+                  :columns="columns"
+                  :empty="visibleRows.length === 0"
+                  :loading="loading"
+                  :rows="5"
+                  icon="mdi-script-text-outline"
+                />
+              </template>
               <template #item.audit_level="{ item }">
                 <v-chip size="small" variant="tonal">{{ auditLevelText(item.audit_level) }}</v-chip>
               </template>
@@ -88,10 +97,19 @@
             <v-data-table
               :headers="playbookHeaders"
               :items="playbooks"
-              :loading="loading"
+              hide-no-data
               item-value="uuid"
               density="comfortable"
             >
+              <template #thead="{ columns, items: visibleRows }">
+                <AppTableState
+                  :columns="columns"
+                  :empty="visibleRows.length === 0"
+                  :loading="loading"
+                  :rows="5"
+                  icon="mdi-playlist-play"
+                />
+              </template>
               <template #item.steps="{ item }">
                 <v-chip size="small" variant="tonal">{{ Array.isArray(item.steps) ? item.steps.length : 0 }}</v-chip>
               </template>
@@ -425,6 +443,7 @@ import { useI18n } from 'vue-i18n'
 import message from '@/scripts/utils/message'
 import { showRequestError } from '@/scripts/utils/apiError'
 import { hasPermission } from '@/shared/session/user'
+import AppTableState from '@/components/common/AppTableState.vue'
 import { playbookApi } from '@/shared/api/playbook'
 import { verifyCommandApi } from '@/shared/api/clusterTask'
 import ClusterCommand from '@/components/cluster/form/ClusterCommand.vue'

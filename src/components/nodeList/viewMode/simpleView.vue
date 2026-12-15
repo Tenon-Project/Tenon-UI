@@ -189,7 +189,9 @@ export default defineComponent({
   border-radius: var(--sm-radius, 10px);
   background: rgb(var(--v-theme-surface));
   box-shadow: var(--sm-shadow);
-  transition: border-color 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
+  transition:
+    transform var(--tenon-motion-duration-short, 160ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1)),
+    opacity var(--tenon-motion-duration-short, 160ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .machine-item:hover {
@@ -339,7 +341,7 @@ export default defineComponent({
 
 .machine-action__btn {
   color: rgba(var(--v-theme-on-surface), 0.54) !important;
-  transition: color 0.15s ease, background-color 0.15s ease;
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .machine-action__btn:hover {

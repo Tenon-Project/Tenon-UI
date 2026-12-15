@@ -2,6 +2,7 @@
 // @ts-nocheck
 import { computed } from 'vue'
 import format from "@/scripts/utils/format"
+import { acceleratorMemoryPercent } from '@/shared/utils/acceleratorDisplay'
 import NodeOfflineOverlay from "@/components/nodeControl/nodeOfflineOverlay.vue"
 
 const props = defineProps<{
@@ -169,7 +170,7 @@ const load_percent = computed<number>(() => {
         <v-tooltip location="top">
           <template v-for="(item, index) in accelerators" :key="accelerator_key(item, index)">
             <p>{{ item.name }}：{{ item.usage ?? 0 }}%</p>
-            <p v-if="item.memory">{{ $t('node.control.status.acceleratorMemory') }}：{{ item.memory.usage ?? 0 }}%</p>
+            <p v-if="item.memory">{{ $t('node.control.status.acceleratorMemory') }}：{{ acceleratorMemoryPercent(item.memory) == null ? '—' : acceleratorMemoryPercent(item.memory) + '%' }}</p>
           </template>
           <template v-slot:activator="{ props }">
             <v-progress-circular

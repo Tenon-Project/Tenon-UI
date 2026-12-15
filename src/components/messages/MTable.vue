@@ -164,7 +164,7 @@ defineExpose({
 }
 
 .msg-row {
-  transition: background-color 0.3s, transform 0.3s;
+  transition: transform var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1)), opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .msg-row:hover {

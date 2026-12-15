@@ -3,6 +3,8 @@ import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { getNodeOverviewApi } from "@/shared/api/dashboard"
+import AppSkeleton from '@/components/common/AppSkeleton.vue'
+import AppAnimatedNumber from '@/components/common/AppAnimatedNumber.vue'
 
 const router = useRouter()
 const { t } = useI18n()
@@ -42,43 +44,45 @@ onMounted(() => { get_overview() })
 </script>
 
 <template>
-  <div class="overview">
-    <button
-      v-for="item in overviewItems"
-      :key="item.key"
-      class="overview-item"
-      type="button"
-      @click="goTo(item.route)"
-    >
-      <span class="overview-item__icon" :class="`overview-item__icon--${item.color}`">
-        <v-icon :icon="item.icon" size="24"/>
-      </span>
-      <span class="overview-item__content">
-        <span class="overview-item__value">
-          <v-skeleton-loader
-            v-if="loading"
-            class="overview-item__skeleton"
-            type="text"
+  <div class="tenon-crossfade-container">
+    <Transition name="tenon-crossfade">
+      <AppSkeleton v-if="loading" key="health-skeleton" variant="health-score" :rows="2" />
+      <div v-else key="health-content">
+        <div class="overview">
+          <button
+            v-for="item in overviewItems"
+            :key="item.key"
+            class="overview-item"
+            type="button"
+            @click="goTo(item.route)"
+          >
+            <span class="overview-item__icon" :class="`overview-item__icon--${item.color}`">
+              <v-icon :icon="item.icon" size="24"/>
+            </span>
+            <span class="overview-item__content">
+              <span class="overview-item__value">
+                <AppAnimatedNumber :value="item.value" />
+              </span>
+              <span class="overview-item__label">{{ item.label }}</span>
+            </span>
+            <v-icon class="overview-item__arrow" icon="mdi-chevron-right" size="18"/>
+          </button>
+        </div>
+        <div class="overview-health">
+          <div class="overview-health__copy">
+            <span>{{ $t('dashboard.overview.onlineRate') }}</span>
+            <strong><AppAnimatedNumber :value="onlineRate" suffix="%" /></strong>
+          </div>
+          <v-progress-linear
+            :model-value="onlineRate"
+            bg-color="surface-variant"
+            color="success"
+            height="8"
+            rounded
           />
-          <template v-else>{{ item.value }}</template>
-        </span>
-        <span class="overview-item__label">{{ item.label }}</span>
-      </span>
-      <v-icon class="overview-item__arrow" icon="mdi-chevron-right" size="18"/>
-    </button>
-  </div>
-  <div class="overview-health">
-    <div class="overview-health__copy">
-      <span>{{ $t('dashboard.overview.onlineRate') }}</span>
-      <strong>{{ onlineRate }}%</strong>
-    </div>
-    <v-progress-linear
-      :model-value="onlineRate"
-      bg-color="surface-variant"
-      color="success"
-      height="8"
-      rounded
-    />
+        </div>
+      </div>
+    </Transition>
   </div>
 </template>
 
@@ -103,7 +107,7 @@ onMounted(() => { get_overview() })
   color: rgb(var(--v-theme-on-surface));
   cursor: pointer;
   text-align: left;
-  transition: border-color 0.18s ease, background 0.18s ease, transform 0.18s ease;
+  transition: transform var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1)), opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .overview-item:hover {

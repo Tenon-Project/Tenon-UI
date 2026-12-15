@@ -281,7 +281,7 @@ export default defineComponent({
   cursor: pointer;
   text-align: left;
   overflow: hidden;
-  transition: border-color 0.2s ease, background 0.2s ease;
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .dashboard-library__item::before {

@@ -662,3 +662,10 @@ onBeforeUnmount(() => {
     </v-card>
   </v-dialog>
 </template>
+
+<style scoped>
+/* 关闭过渡期间禁用 scrim 点击拦截，防止残留遮罩阻塞页面交互。 */
+:global(.v-overlay-container .v-overlay:not(.v-overlay--active) > .v-overlay__scrim) {
+  pointer-events: none;
+}
+</style>

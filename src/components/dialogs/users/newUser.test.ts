@@ -36,6 +36,17 @@ describe('newUser dialog validation', () => {
     vi.clearAllMocks()
   })
 
+  it('unmounts the dialog when the parent closes it', async () => {
+    const wrapper = mount(NewUser, {
+      props: { flag: true },
+      global: { mocks: { $t: (key: string) => key }, stubs },
+    })
+    expect(wrapper.find('.new-user-dialog').exists()).toBe(true)
+    await wrapper.setProps({ flag: false })
+    expect(wrapper.find('.new-user-dialog').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('does not submit and marks fields when required input is missing', () => {
     const wrapper = mount(NewUser, {
       props: {

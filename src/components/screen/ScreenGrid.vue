@@ -1,5 +1,6 @@
 <template>
   <div
+    ref="gridRef"
     class="screen-grid"
     :style="{
       gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
@@ -11,6 +12,7 @@
       v-for="module in modules"
       :key="module.id"
       class="screen-grid-item"
+      data-screen-card
       :style="moduleStyle(module)"
     >
       <ScreenModule
@@ -28,10 +30,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import ScreenModule from "@/components/screen/ScreenModule.vue"
 import { SCREEN_GRID_COLUMNS, SCREEN_GRID_ROWS, SCREEN_GRID_GAP, normalizeScreenLayout, sortModules } from "@/scripts/screen/screenLayout"
 import type { ScreenModule as ScreenLayoutModule } from "@/scripts/screen/screenLayout"
+import { pulseElementOpacity, staggerCardsEnter } from '@/shared/motion/animePresets'
 
 const props = defineProps({
   screenConfig: { type: Object, default: null },
@@ -54,6 +57,40 @@ const modules = computed<ScreenLayoutModule[]>(() => sortModules(normalizedLayou
   if (module.type === 'stat') return !hiddenStats.value.has(module.key)
   return !hiddenPanels.value.has(module.key)
 }))
+
+const gridRef = ref<HTMLElement | null>(null)
+const hasAnimatedInitial = ref(false)
+
+function runInitialCascade() {
+  if (hasAnimatedInitial.value || !gridRef.value) return
+  const cards = gridRef.value.querySelectorAll('[data-screen-card]')
+  if (cards.length === 0) return
+  hasAnimatedInitial.value = true
+  // 仅对前 4 个核心模块轻错峰，避免大量模块同时产生集体浮动感
+  staggerCardsEnter(cards, { maxItems: 4, cap: 80 })
+}
+
+onMounted(() => {
+  void nextTick(runInitialCascade)
+})
+
+watch(
+  () => props.isLoading,
+  (loading, prev) => {
+    if (prev && !loading) {
+      void nextTick(runInitialCascade)
+    }
+  },
+)
+
+// SSE 增量刷新时仅对数据面板做克制的 opacity 柔和过渡提示，不触发整屏重排。
+watch(
+  () => props.time,
+  (nextTime, prevTime) => {
+    if (!nextTime || !prevTime || nextTime === prevTime || !gridRef.value) return
+    pulseElementOpacity(gridRef.value)
+  },
+)
 
 const moduleStyle = (module: ScreenLayoutModule) => ({
   gridColumn: `${module.x + 1} / span ${module.w}`,

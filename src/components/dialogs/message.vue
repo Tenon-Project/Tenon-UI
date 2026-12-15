@@ -262,7 +262,7 @@ export default defineComponent({
   min-width: 24px !important;
   padding: 0 !important;
   color: rgba(var(--v-theme-on-surface), 0.45) !important;
-  transition: color 0.15s ease, background-color 0.15s ease;
+  transition: opacity var(--tenon-motion-duration-short, 150ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 :global(.app-message-snackbar .app-message-snackbar__close .v-icon) {

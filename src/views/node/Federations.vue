@@ -24,10 +24,19 @@
         <v-data-table
           :headers="headers"
           :items="federations"
-          :loading="loading"
+          hide-no-data
           item-value="uuid"
           density="comfortable"
         >
+          <template #thead="{ columns, items: visibleRows }">
+            <AppTableState
+              :columns="columns"
+              :empty="visibleRows.length === 0"
+              :loading="loading"
+              :rows="5"
+              icon="mdi-hub-outline"
+            />
+          </template>
           <template #item.abort_policy="{ item }">
             <v-chip size="small" variant="tonal">
               {{ abortPolicyText(item.abort_policy) }}
@@ -250,6 +259,7 @@ import { useI18n } from 'vue-i18n'
 import message from '@/scripts/utils/message'
 import { showRequestError } from '@/scripts/utils/apiError'
 import { hasPermission } from '@/shared/session/user'
+import AppTableState from '@/components/common/AppTableState.vue'
 import { federationApi } from '@/shared/api/federation'
 import ClusterCommand from '@/components/cluster/form/ClusterCommand.vue'
 import CodeEditor from '@/components/editor/CodeEditor.vue'

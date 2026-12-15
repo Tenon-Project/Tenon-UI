@@ -269,7 +269,7 @@ async function handleResetToken(nodeUuid: string) {
       if (code === null) return
       node_manager.reset_token(null, nodeUuid, (token: string) => {
         resetTokenResult.value = { flag: true, token, nodeName }
-        emit('show_token', 'reset_token', { token })
+        emit('show_token', 'reset_token', { token, node_uuid: nodeUuid, node_name: nodeName, server_host: window.location.origin })
       }, code)
     },
     'warning'

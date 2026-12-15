@@ -81,7 +81,7 @@ function rendererAction(action:Record<string,unknown>):void {
       </CollapsibleContent>
     </CollapsibleRoot>
     <fieldset v-if="approval" class="aui-tool__approval" :disabled="host?.state().disabled">
-      <ApprovalCard :event="approval" @approve="host?.approve($event.event,$event.otpCode)" @reject="host?.reject($event)" @allow-session="host?.allowSession($event.event,$event.otpCode)" />
+      <ApprovalCard :event="approval" @approve="host?.approve($event.event,$event.otpCode,$event.trustSeconds)" @reject="host?.reject($event)" @allow-session="host?.allowSession($event.event,$event.otpCode,$event.grantLifetime,$event.trustSeconds)" />
     </fieldset>
     <div v-if="actions.length" class="aui-tool__actions"><button v-for="action in actions" :key="action.type + action.label" class="aui-secondary-button" :disabled="host?.state().disabled" @click="runAction(action)">{{ action.label }}</button></div>
   </div>
@@ -97,6 +97,10 @@ function rendererAction(action:Record<string,unknown>):void {
 .aui-tool__details h4 { padding-block:8px 4px; color:var(--aui-muted-foreground); font-size:11px; font-weight:500; }
 .aui-tool__details pre { max-height:320px; overflow:auto; padding:10px; border-radius:6px; background:var(--aui-muted); white-space:pre-wrap; overflow-wrap:anywhere; font:11px/1.6 ui-monospace,monospace; }
 .aui-tool__approval { margin:0; min-width:0; padding:12px; border:0; border-top:1px solid var(--aui-border); }
+.aui-tool__approval :deep(.gc-inline-card) { width:100%; max-width:none; border:0; border-radius:0; background:transparent; box-shadow:none; }
+.aui-tool__approval :deep(.gc-inline-card__header) { padding:0 0 8px; }
+.aui-tool__approval :deep(.gc-inline-card__body) { padding:0 0 10px; }
+.aui-tool__approval :deep(.gc-inline-card__actions) { padding:10px 0 0; background:transparent; }
 .aui-tool__approval :deep(.timeline-approval-card) { width:100%; max-width:none; padding:0; border:0; border-radius:0; background:transparent; box-shadow:none; gap:12px; }
 .aui-tool__approval :deep(.timeline-approval-card__icon) { display:none; }
 .aui-tool__approval :deep(.timeline-approval-card__header) { display:block; }

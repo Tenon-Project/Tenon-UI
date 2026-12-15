@@ -17,6 +17,7 @@ import { markRaw } from 'vue'
 import { hasPermission, useSessionUserStore } from '@/shared/session/user'
 import { authenticationRevision, externalAuthenticationRevision } from '@/shared/auth/tokenStorage'
 import { createAuthorizationRevision } from '@/shared/plugin-sdk/pageNavigation'
+import AppSkeleton from '@/components/common/AppSkeleton.vue'
 
 const DEFAULT_PAGE_ICON = 'mdi-puzzle-outline'
 
@@ -203,8 +204,8 @@ watch(externalAuthenticationRevision, async () => {
     </header>
 
     <div class="plugin-page__content">
-      <div v-if="loading" class="text-center py-8">
-        <v-progress-circular indeterminate color="primary"/>
+      <div v-if="loading" class="py-4" role="status">
+        <AppSkeleton variant="detail" />
       </div>
       <div v-else-if="loadedComponents.length === 0" class="text-center py-8">
         <v-icon size="64" color="grey-lighten-1">mdi-puzzle-outline</v-icon>

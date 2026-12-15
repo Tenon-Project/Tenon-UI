@@ -8,6 +8,20 @@ import bindTwoFactorDialog from '@/components/dialogs/TwoFactor/bind.vue'
 
 type InputSubmitHandler = (value: any) => Promise<any> | any
 
+/** 清理独立挂载的命令式对话框卸载后遗留在 .v-overlay-container 中的空非活跃遮罩节点（U-1）。 */
+export function cleanupOrphanOverlays(): void {
+  if (typeof document === 'undefined') return
+  const containers = document.querySelectorAll('.v-overlay-container')
+  for (const container of containers) {
+    for (const overlay of Array.from(container.querySelectorAll(':scope > .v-overlay'))) {
+      if (overlay.classList.contains('v-overlay--active')) continue
+      if (overlay.childElementCount === 0) {
+        overlay.remove()
+      }
+    }
+  }
+}
+
 async function init_Dialog(component: Component, other_data: Record<string, any> = {}): Promise<any> {
   return new Promise((resolve, reject) => {
     const mountNode = document.createElement('div')
@@ -17,6 +31,7 @@ async function init_Dialog(component: Component, other_data: Record<string, any>
           dialogApp.unmount()
           mountNode.remove()
           dialogApp = undefined
+          cleanupOrphanOverlays()
           reject('close')
         }
       },
@@ -25,6 +40,7 @@ async function init_Dialog(component: Component, other_data: Record<string, any>
         dialogApp?.unmount()
         mountNode.remove()
         dialogApp = undefined
+        cleanupOrphanOverlays()
       },
       ...other_data,
     }).use(vuetify).use(i18n)
@@ -70,8 +86,8 @@ async function showInput_Dialog(title = '', label = '', hint = '', type = 'text'
   return showInputDialog(title, label, hint, type, persistent, value, max, min, submit)
 }
 
-async function showVerifyTwoFactorDialog(): Promise<string> {
-  return init_Dialog(checkTwoFactorDialog, {})
+async function showVerifyTwoFactorDialog(options: { collectOnly?: boolean } = {}): Promise<string> {
+  return init_Dialog(checkTwoFactorDialog, options)
 }
 
 async function showBindTwoFactorDialog(inputLen = 6): Promise<void> {
