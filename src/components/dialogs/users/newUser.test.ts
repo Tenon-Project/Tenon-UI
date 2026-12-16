@@ -19,7 +19,12 @@ vi.mock('@/scripts/utils/message', () => ({
 import NewUser from './newUser.vue'
 
 const stubs = {
-  'v-dialog': { template: '<div><slot /></div>' },
+  // v-dialog stub 需反映关闭态渲染契约（关闭后内容不挂载）：
+  // 与 PermissionApproveDialog.test.ts 的 VDialogStub 先例一致。
+  'v-dialog': {
+    props: ['modelValue'],
+    template: '<div v-if="modelValue"><slot /></div>',
+  },
   'v-card': { template: '<div><slot /></div>' },
   'v-card-title': { template: '<div><slot /></div>' },
   'v-card-text': { template: '<div><slot /></div>' },
