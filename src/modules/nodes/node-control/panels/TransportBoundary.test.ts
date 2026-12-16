@@ -57,6 +57,7 @@ describe('node operation transport boundary', () => {
   it('pauses process-stream polling while the page is hidden and uses PollingClient without fixed intervals', () => {
     expect(processListSource).not.toContain('setInterval(')
     expect(processListSource).toContain('PollingClient')
+    expect(processListSource).toContain('v-data-table-virtual')
     expect(processListSource).toContain("document.addEventListener('visibilitychange'")
     expect(processListSource).toContain("document.visibilityState === 'hidden'")
   })
