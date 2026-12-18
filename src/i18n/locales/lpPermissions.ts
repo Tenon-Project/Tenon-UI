@@ -5,7 +5,50 @@
 
 export type LocaleDict = Record<string, unknown>
 
-export function deepMergeLocale<T extends LocaleDict>(base: T, patch: LocaleDict): T {
+/**
+ * 把 `permission` 段内键名本身含点的字面量键展开为根级扁平键。
+ *
+ * vue-i18n 解析 `permission.audit.terminal.read` 时按路径分段查找，嵌套在对象里的
+ * `'terminal.read'` 字面量键无法命中；提升到根级后 `t()`/`te()` 才会返回翻译。
+ * 其他段（如 `guard.kindLabels`）依赖 `tm()` 读取扁平字典，不能一并提升。
+ *
+ * @param tree 已合并的消息树
+ * @returns 提升权限目录字面量点键后的新消息树
+ */
+function promoteDottedKeys(tree: LocaleDict): LocaleDict {
+  const permission = tree.permission
+  if (!permission || typeof permission !== 'object' || Array.isArray(permission)) {
+    return tree
+  }
+  const promoted: LocaleDict = {}
+  const collectLeaves = (value: unknown, path: string): void => {
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      for (const [childKey, childValue] of Object.entries(value as LocaleDict)) {
+        collectLeaves(childValue, `${path}.${childKey}`)
+      }
+      return
+    }
+    promoted[path] = value
+  }
+  const walk = (node: LocaleDict, prefix: string): LocaleDict => {
+    const branch: LocaleDict = {}
+    for (const [key, value] of Object.entries(node)) {
+      const path = prefix ? `${prefix}.${key}` : key
+      if (key.includes('.')) {
+        collectLeaves(value, path)
+        continue
+      }
+      branch[key] = value && typeof value === 'object' && !Array.isArray(value)
+        ? walk(value as LocaleDict, path)
+        : value
+    }
+    return branch
+  }
+  const cleaned = walk(permission as LocaleDict, 'permission')
+  return { ...tree, permission: cleaned, ...promoted }
+}
+
+export function deepMergeLocale<T extends LocaleDict>(base: T, patch: LocaleDict, nested = false): T {
   const result: LocaleDict = { ...base }
   for (const [key, value] of Object.entries(patch)) {
     const existing = result[key]
@@ -17,12 +60,12 @@ export function deepMergeLocale<T extends LocaleDict>(base: T, patch: LocaleDict
       typeof existing === 'object' &&
       !Array.isArray(existing)
     ) {
-      result[key] = deepMergeLocale(existing as LocaleDict, value as LocaleDict)
+      result[key] = deepMergeLocale(existing as LocaleDict, value as LocaleDict, true)
     } else {
       result[key] = value
     }
   }
-  return result as T
+  return (nested ? result : promoteDottedKeys(result)) as T
 }
 
 const zhCN: LocaleDict = {
@@ -287,6 +330,74 @@ const zhCN: LocaleDict = {
       'panel_host.manage': 'Agent 面板宿主管理',
       'panel_host.manage.desc': '允许 Agent 执行面板宿主级管理操作',
     },
+    'all.desc': '拥有系统内全部权限，包含所有模块与插件',
+    'approval.review': '审批操作',
+    'approval.review.description': '审批他人的申请与操作确认',
+    'cluster.access.manage': '管理集群访问授权',
+    'cluster.access.manage.desc': '授予或撤销用户与用户组对集群的访问权限',
+    'cluster.group.view_all': '查看全部节点组',
+    'cluster.group.view_all.desc': '不受成员关系限制查看所有节点组',
+    'drift.read.desc': '查看配置漂移检测结果与历史',
+    'drift.write.desc': '创建、编辑与执行配置漂移检测规则',
+    'guard.breakGlass': '紧急审批放行',
+    'guard.breakGlass.description': '跳过剩余审批阶段紧急通过请求',
+    'guard.centerAccess': '访问审批中心',
+    'guard.centerAccess.description': '查看并处理自己的操作确认与审批记录',
+    'guard.grantManage': '管理预授权',
+    'guard.grantManage.description': '为他人或自动化流程发放、撤销预授权',
+    'guard.historyReadAll': '查看全部审批记录',
+    'guard.historyReadAll.description': '查看所有用户的审批与确认记录',
+    'guard.policyManage': '管理审批策略',
+    'guard.policyManage.description': '调整审批预设、风险策略与范围覆盖',
+    'guard.review.description': '允许作为团队审批的审批人来源被选中',
+    'guard.reviewDegraded': '复核降级审批',
+    'guard.reviewDegraded.description': '接收并复核降级链触发的审批请求',
+    'message.send': '发送通知消息',
+    'message.send.desc': '向用户或用户组发送系统通知',
+    'message.template.manage': '管理通知模板',
+    'message.template.manage.desc': '创建、编辑与删除通知消息模板',
+    'namespace.message': '消息通知',
+    'namespace.webStatus': '网页状态',
+    'webStatus.view': '查看网页状态',
+    'webStatus.view.desc': '查看网页状态监控结果与历史',
+    'webStatus.edit': '修改网页状态',
+    'webStatus.edit.desc': '修改网页状态监控配置',
+    'node.access.manage': '管理节点访问授权',
+    'node.access.manage.desc': '授予或撤销用户与用户组对节点的访问权限',
+    'node.alarm.read': '查看节点告警',
+    'node.alarm.read.desc': '查看节点告警规则与触发记录',
+    'node.edit.desc': '修改节点配置、标签与分组',
+    'node.service.proxy': '代理节点服务访问',
+    'node.service.proxy.desc': '通过面板代理访问节点上的受限服务',
+    'node.storage.read': '查看节点存储',
+    'node.storage.read.desc': '查看节点磁盘、存储卷与容量信息',
+    'node.storage.manage': '管理节点存储',
+    'node.storage.manage.desc': '创建、调整与删除节点存储资源',
+    'node.storage.destructive': '执行节点存储销毁操作',
+    'node.storage.destructive.desc': '删除存储卷、格式化磁盘等高危存储操作',
+    'node.storage.configure': '配置节点存储',
+    'node.storage.configure.desc': '配置节点存储卷、挂载点与数据目录',
+    'node.storage.reserve': '预留节点存储',
+    'node.storage.reserve.desc': '为任务预留节点存储容量',
+    'node.system_user.view': '查看节点系统用户',
+    'node.system_user.view.desc': '查看节点操作系统用户与所属用户组',
+    'node.system_user.manage': '管理节点系统用户',
+    'node.system_user.manage.desc': '创建、修改与删除节点操作系统用户',
+    'node.telemetry.read': '查看节点遥测',
+    'node.telemetry.read.desc': '查看节点 CPU、内存、磁盘与网络监控数据',
+    'node.view_all': '查看全部节点',
+    'node.view_all.desc': '不受成员关系限制查看所有节点',
+    'playbook.read.desc': '查看运维流程与执行历史',
+    'playbook.edit.desc': '创建、编辑与删除运维流程',
+    'playbook.run.desc': '在集群节点上执行运维流程',
+    'plugin.develop': '开发插件',
+    'plugin.develop.desc': '创建、调试与打包插件',
+    'plugin.manage.desc': '安装、启用、禁用与卸载插件',
+    'runtime.forceRelease': '强制释放 Runtime 资源',
+    'runtime.forceRelease.description': '强制回收失联 Runtime 主机持有的资源与租约',
+    'runtime.manage': '管理 Runtime 控制面',
+    'runtime.manage.description': '管理 Runtime 主机、资源池、放置与租约',
+    'user.manage.desc': '创建、编辑、禁用与删除用户',
   },
   permissionManagement: {
     builtin: '内置',
@@ -724,6 +835,74 @@ const en: LocaleDict = {
       'panel_host.manage': 'Agent Panel Host Management',
       'panel_host.manage.desc': 'Allow Agent to perform panel host management',
     },
+    'all.desc': 'Grants every permission across all modules and plugins',
+    'approval.review': 'Approve Requests',
+    'approval.review.description': 'Approve other users requests and confirmations',
+    'cluster.access.manage': 'Manage Cluster Access',
+    'cluster.access.manage.desc': 'Grant or revoke user and group access to clusters',
+    'cluster.group.view_all': 'View All Node Groups',
+    'cluster.group.view_all.desc': 'View every node group regardless of membership',
+    'drift.read.desc': 'View drift detection results and history',
+    'drift.write.desc': 'Create, edit, and run drift detection rules',
+    'guard.breakGlass': 'Emergency Approval Override',
+    'guard.breakGlass.description': 'Skip remaining approval stages and approve immediately',
+    'guard.centerAccess': 'Access Approval Center',
+    'guard.centerAccess.description': 'View and handle your own confirmations and approvals',
+    'guard.grantManage': 'Manage Pre-authorizations',
+    'guard.grantManage.description': 'Issue and revoke pre-authorizations for users or automation',
+    'guard.historyReadAll': 'View All Approval Records',
+    'guard.historyReadAll.description': 'View confirmations and approvals of all users',
+    'guard.policyManage': 'Manage Approval Policies',
+    'guard.policyManage.description': 'Adjust presets, risk policies, and scope overrides',
+    'guard.review.description': 'Allow being selected as an approver for team approvals',
+    'guard.reviewDegraded': 'Review Degraded Approvals',
+    'guard.reviewDegraded.description': 'Receive and review approvals triggered by degraded chains',
+    'message.send': 'Send Notifications',
+    'message.send.desc': 'Send system notifications to users or groups',
+    'message.template.manage': 'Manage Notification Templates',
+    'message.template.manage.desc': 'Create, edit, and delete notification templates',
+    'namespace.message': 'Notifications',
+    'namespace.webStatus': 'Web Status',
+    'webStatus.view': 'View Web Status',
+    'webStatus.view.desc': 'View web status monitoring results and history',
+    'webStatus.edit': 'Edit Web Status',
+    'webStatus.edit.desc': 'Modify web status monitoring configuration',
+    'node.access.manage': 'Manage Node Access',
+    'node.access.manage.desc': 'Grant or revoke user and group access to nodes',
+    'node.alarm.read': 'View Node Alarms',
+    'node.alarm.read.desc': 'View node alarm rules and triggered records',
+    'node.edit.desc': 'Modify node configuration, labels, and groups',
+    'node.service.proxy': 'Proxy Node Services',
+    'node.service.proxy.desc': 'Access restricted node services through the panel proxy',
+    'node.storage.read': 'View Node Storage',
+    'node.storage.read.desc': 'View node disks, volumes, and capacity',
+    'node.storage.manage': 'Manage Node Storage',
+    'node.storage.manage.desc': 'Create, adjust, and remove node storage resources',
+    'node.storage.destructive': 'Run Destructive Storage Operations',
+    'node.storage.destructive.desc': 'Delete volumes, format disks, and other high-risk storage actions',
+    'node.storage.configure': 'Configure Node Storage',
+    'node.storage.configure.desc': 'Configure node storage volumes, mount points, and data roots',
+    'node.storage.reserve': 'Reserve Node Storage',
+    'node.storage.reserve.desc': 'Reserve node storage capacity for tasks',
+    'node.system_user.view': 'View Node System Users',
+    'node.system_user.view.desc': 'View node OS users and their groups',
+    'node.system_user.manage': 'Manage Node System Users',
+    'node.system_user.manage.desc': 'Create, modify, and delete node OS users',
+    'node.telemetry.read': 'View Node Telemetry',
+    'node.telemetry.read.desc': 'View node CPU, memory, disk, and network metrics',
+    'node.view_all': 'View All Nodes',
+    'node.view_all.desc': 'View every node regardless of membership',
+    'playbook.read.desc': 'View playbooks and execution history',
+    'playbook.edit.desc': 'Create, edit, and delete playbooks',
+    'playbook.run.desc': 'Run playbooks on cluster nodes',
+    'plugin.develop': 'Develop Plugins',
+    'plugin.develop.desc': 'Create, debug, and package plugins',
+    'plugin.manage.desc': 'Install, enable, disable, and uninstall plugins',
+    'runtime.forceRelease': 'Force Release Runtime Resources',
+    'runtime.forceRelease.description': 'Forcibly reclaim resources and leases held by lost runtime hosts',
+    'runtime.manage': 'Manage Runtime Control Plane',
+    'runtime.manage.description': 'Manage runtime hosts, pools, placements, and leases',
+    'user.manage.desc': 'Create, edit, disable, and delete users',
   },
   permissionManagement: {
     builtin: 'Built-in',
@@ -1165,6 +1344,74 @@ const ja: LocaleDict = {
       'panel_host.manage': 'Agent パネルホスト管理',
       'panel_host.manage.desc': 'Agent にパネルホストレベルの管理操作を実行することを許可',
     },
+    'all.desc': 'すべてのモジュールとプラグインを含む全権限を付与',
+    'approval.review': '承認操作',
+    'approval.review.description': '他者の申請と操作確認を承認',
+    'cluster.access.manage': 'クラスターアクセスを管理',
+    'cluster.access.manage.desc': 'ユーザーとグループのクラスターアクセスを付与・取り消し',
+    'cluster.group.view_all': 'すべてのノードグループを表示',
+    'cluster.group.view_all.desc': '所属に関係なくすべてのノードグループを表示',
+    'drift.read.desc': '構成ドリフト検出の結果と履歴を表示',
+    'drift.write.desc': '構成ドリフト検出ルールの作成・編集・実行',
+    'guard.breakGlass': '緊急承認の強制通過',
+    'guard.breakGlass.description': '残りの承認段階をスキップして緊急承認',
+    'guard.centerAccess': '承認センターにアクセス',
+    'guard.centerAccess.description': '自身の操作確認と承認記録を表示・処理',
+    'guard.grantManage': '事前承認を管理',
+    'guard.grantManage.description': 'ユーザーや自動化への事前承認の発行・取り消し',
+    'guard.historyReadAll': 'すべての承認記録を表示',
+    'guard.historyReadAll.description': '全ユーザーの確認と承認記録を表示',
+    'guard.policyManage': '承認ポリシーを管理',
+    'guard.policyManage.description': 'プリセット、リスクポリシー、スコープ上書きを調整',
+    'guard.review.description': 'チーム承認の承認者候補として選択されることを許可',
+    'guard.reviewDegraded': '降格承認を再確認',
+    'guard.reviewDegraded.description': '降格チェーンで発生した承認を受け取り再確認',
+    'message.send': '通知を送信',
+    'message.send.desc': 'ユーザーまたはグループへシステム通知を送信',
+    'message.template.manage': '通知テンプレートを管理',
+    'message.template.manage.desc': '通知テンプレートの作成・編集・削除',
+    'namespace.message': 'メッセージ通知',
+    'namespace.webStatus': 'Web ステータス',
+    'webStatus.view': 'Web ステータスを表示',
+    'webStatus.view.desc': 'Web ステータスの監視結果と履歴を表示',
+    'webStatus.edit': 'Web ステータスを変更',
+    'webStatus.edit.desc': 'Web ステータスの監視設定を変更',
+    'node.access.manage': 'ノードアクセスを管理',
+    'node.access.manage.desc': 'ユーザーとグループのノードアクセスを付与・取り消し',
+    'node.alarm.read': 'ノードアラームを表示',
+    'node.alarm.read.desc': 'ノードアラームのルールと発火記録を表示',
+    'node.edit.desc': 'ノードの設定・ラベル・グループを変更',
+    'node.service.proxy': 'ノードサービスをプロキシ',
+    'node.service.proxy.desc': 'パネルプロキシ経由でノードの制限サービスへアクセス',
+    'node.storage.read': 'ノードストレージを表示',
+    'node.storage.read.desc': 'ノードのディスク、ボリューム、容量を表示',
+    'node.storage.manage': 'ノードストレージを管理',
+    'node.storage.manage.desc': 'ノードストレージリソースの作成・調整・削除',
+    'node.storage.destructive': '破壊的ストレージ操作を実行',
+    'node.storage.destructive.desc': 'ボリューム削除やディスクフォーマットなどの高リスク操作',
+    'node.storage.configure': 'ノードストレージを設定',
+    'node.storage.configure.desc': 'ノードのストレージボリューム、マウントポイント、データルートを設定',
+    'node.storage.reserve': 'ノードストレージを予約',
+    'node.storage.reserve.desc': 'タスク用にノードストレージ容量を予約',
+    'node.system_user.view': 'ノードシステムユーザーを表示',
+    'node.system_user.view.desc': 'ノード OS ユーザーと所属グループを表示',
+    'node.system_user.manage': 'ノードシステムユーザーを管理',
+    'node.system_user.manage.desc': 'ノード OS ユーザーの作成・変更・削除',
+    'node.telemetry.read': 'ノードテレメトリを表示',
+    'node.telemetry.read.desc': 'ノードの CPU、メモリ、ディスク、ネットワーク指標を表示',
+    'node.view_all': 'すべてのノードを表示',
+    'node.view_all.desc': '所属に関係なくすべてのノードを表示',
+    'playbook.read.desc': 'Playbook と実行履歴を表示',
+    'playbook.edit.desc': 'Playbook の作成・編集・削除',
+    'playbook.run.desc': 'クラスターノードで Playbook を実行',
+    'plugin.develop': 'プラグインを開発',
+    'plugin.develop.desc': 'プラグインの作成・デバッグ・パッケージ化',
+    'plugin.manage.desc': 'プラグインのインストール・有効化・無効化・アンインストール',
+    'runtime.forceRelease': 'Runtime リソースを強制解放',
+    'runtime.forceRelease.description': '失聯した Runtime ホストが保持するリソースとリースを強制回収',
+    'runtime.manage': 'Runtime 制御面を管理',
+    'runtime.manage.description': 'Runtime ホスト、プール、配置、リースを管理',
+    'user.manage.desc': 'ユーザーの作成・編集・無効化・削除',
   },
   permissionManagement: {
     builtin: '組込',
@@ -1606,6 +1853,74 @@ const zhTW: LocaleDict = {
       'panel_host.manage': 'Agent 面板宿主管理',
       'panel_host.manage.desc': '允許 Agent 執行面板宿主級管理操作',
     },
+    'all.desc': '擁有系統內全部權限，包含所有模組與外掛',
+    'approval.review': '審批操作',
+    'approval.review.description': '審批他人的申請與操作確認',
+    'cluster.access.manage': '管理叢集存取授權',
+    'cluster.access.manage.desc': '授予或撤銷使用者與群組對叢集的存取權限',
+    'cluster.group.view_all': '檢視全部節點群組',
+    'cluster.group.view_all.desc': '不受成員關係限制檢視所有節點群組',
+    'drift.read.desc': '檢視組態漂移偵測結果與歷史',
+    'drift.write.desc': '建立、編輯與執行組態漂移偵測規則',
+    'guard.breakGlass': '緊急審批放行',
+    'guard.breakGlass.description': '跳過剩餘審批階段緊急通過請求',
+    'guard.centerAccess': '存取審批中心',
+    'guard.centerAccess.description': '檢視並處理自己的操作確認與審批記錄',
+    'guard.grantManage': '管理預授權',
+    'guard.grantManage.description': '為他人或自動化流程發放、撤銷預授權',
+    'guard.historyReadAll': '檢視全部審批記錄',
+    'guard.historyReadAll.description': '檢視所有使用者的審批與確認記錄',
+    'guard.policyManage': '管理審批策略',
+    'guard.policyManage.description': '調整審批預設、風險策略與範圍覆寫',
+    'guard.review.description': '允許作為團隊審批的審批人來源被選中',
+    'guard.reviewDegraded': '複核降級審批',
+    'guard.reviewDegraded.description': '接收並複核降級鏈觸發的審批請求',
+    'message.send': '傳送通知訊息',
+    'message.send.desc': '向使用者或群組傳送系統通知',
+    'message.template.manage': '管理通知範本',
+    'message.template.manage.desc': '建立、編輯與刪除通知訊息範本',
+    'namespace.message': '訊息通知',
+    'namespace.webStatus': '網頁狀態',
+    'webStatus.view': '檢視網頁狀態',
+    'webStatus.view.desc': '檢視網頁狀態監控結果與歷史',
+    'webStatus.edit': '修改網頁狀態',
+    'webStatus.edit.desc': '修改網頁狀態監控設定',
+    'node.access.manage': '管理節點存取授權',
+    'node.access.manage.desc': '授予或撤銷使用者與群組對節點的存取權限',
+    'node.alarm.read': '檢視節點告警',
+    'node.alarm.read.desc': '檢視節點告警規則與觸發記錄',
+    'node.edit.desc': '修改節點組態、標籤與群組',
+    'node.service.proxy': '代理節點服務存取',
+    'node.service.proxy.desc': '透過面板代理存取節點上的受限服務',
+    'node.storage.read': '檢視節點儲存',
+    'node.storage.read.desc': '檢視節點磁碟、儲存卷與容量資訊',
+    'node.storage.manage': '管理節點儲存',
+    'node.storage.manage.desc': '建立、調整與刪除節點儲存資源',
+    'node.storage.destructive': '執行節點儲存銷毀操作',
+    'node.storage.destructive.desc': '刪除儲存卷、格式化磁碟等高風險儲存操作',
+    'node.storage.configure': '設定節點儲存',
+    'node.storage.configure.desc': '設定節點儲存卷、掛載點與資料目錄',
+    'node.storage.reserve': '預留節點儲存',
+    'node.storage.reserve.desc': '為任務預留節點儲存容量',
+    'node.system_user.view': '檢視節點系統使用者',
+    'node.system_user.view.desc': '檢視節點作業系統使用者與所屬群組',
+    'node.system_user.manage': '管理節點系統使用者',
+    'node.system_user.manage.desc': '建立、修改與刪除節點作業系統使用者',
+    'node.telemetry.read': '檢視節點遙測',
+    'node.telemetry.read.desc': '檢視節點 CPU、記憶體、磁碟與網路監控資料',
+    'node.view_all': '檢視全部節點',
+    'node.view_all.desc': '不受成員關係限制檢視所有節點',
+    'playbook.read.desc': '檢視維運流程與執行歷史',
+    'playbook.edit.desc': '建立、編輯與刪除維運流程',
+    'playbook.run.desc': '在叢集節點上執行維運流程',
+    'plugin.develop': '開發外掛',
+    'plugin.develop.desc': '建立、偵錯與封裝外掛',
+    'plugin.manage.desc': '安裝、啟用、停用與解除安裝外掛',
+    'runtime.forceRelease': '強制釋放 Runtime 資源',
+    'runtime.forceRelease.description': '強制回收失聯 Runtime 主機持有的資源與租約',
+    'runtime.manage': '管理 Runtime 控制面',
+    'runtime.manage.description': '管理 Runtime 主機、資源池、放置與租約',
+    'user.manage.desc': '建立、編輯、停用與刪除使用者',
   },
   permissionManagement: {
     builtin: '內建',

@@ -261,3 +261,94 @@ test.describe('LP permission presets with API fixtures', () => {
     expect(parentRequests).toBe(3)
   })
 })
+
+/**
+ * 权限目录使用后端 PermissionSpec 的点分 i18n 键；这些键必须解析为真实文案，
+ * 不能在角色编辑器里回落成原始 key。
+ */
+const DOTTED_CATALOG_ITEMS = [
+  {
+    code: 'agent.audit.read', moduleId: 'agent', categoryId: 'agent',
+    labelKey: 'permission.agent.audit.read', descriptionKey: 'permission.agent.audit.read.desc',
+    labelI18n: {}, descriptionI18n: {}, riskLevel: 'read', source: 'core',
+  },
+  {
+    code: 'audit.terminal.read', moduleId: 'audit', categoryId: 'audit',
+    labelKey: 'permission.audit.terminal.read', descriptionKey: 'permission.audit.terminal.read.desc',
+    labelI18n: {}, descriptionI18n: {}, riskLevel: 'read', source: 'core',
+  },
+  {
+    code: 'node.process.kill', moduleId: 'node_manager', categoryId: 'nodes.control',
+    labelKey: 'permission.node.process.kill', descriptionKey: 'permission.node.process.kill.desc',
+    labelI18n: {}, descriptionI18n: {}, riskLevel: 'danger', source: 'core',
+  },
+  {
+    code: 'webStatus.edit', moduleId: 'web_status', categoryId: 'web_status',
+    labelKey: 'permission.webStatus.edit', descriptionKey: '',
+    labelI18n: {}, descriptionI18n: {}, riskLevel: 'write', source: 'core',
+  },
+]
+
+/**
+ * 以真实后端权限目录结构（点分 labelKey/descriptionKey）注册 mock 目录接口。
+ */
+async function mockDottedPermissionCatalog(page: Page): Promise<void> {
+  await page.route('**/api/permissions/catalog**', route => route.fulfill(apiData({ items: DOTTED_CATALOG_ITEMS })))
+}
+
+test.describe('permission catalog dotted i18n keys', () => {
+  test('中文角色编辑器把点分权限键渲染为本地化文案', async ({ page }) => {
+    await mockUnhandledApiFallback(page)
+    await mockShellApis(page)
+    await mockPermissionApis(page, () => undefined)
+    await mockDottedPermissionCatalog(page)
+    await openPermissionPage(page)
+    await page.getByRole('button', { name: '编辑', exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByText('编辑权限组', { exact: true })).toBeVisible()
+
+    await dialog.locator('.v-expansion-panel-title').filter({ hasText: 'AI Agent' }).click()
+    await expect(dialog.getByText('查看 Agent 审计与用量', { exact: true })).toBeVisible()
+    await expect(dialog.getByText('查看全局 Agent 审计记录与 Token 用量', { exact: true })).toBeVisible()
+
+    await dialog.locator('.v-expansion-panel-title').filter({ hasText: '审计日志' }).click()
+    await expect(dialog.getByText('查看终端录像', { exact: true })).toBeVisible()
+
+    await dialog.locator('.v-expansion-panel-title').filter({ hasText: '节点管理' }).click()
+    await expect(dialog.getByText('终止节点进程', { exact: true })).toBeVisible()
+    await expect(dialog.getByText('向节点进程发送终止信号', { exact: true })).toBeVisible()
+
+    await dialog.locator('.v-expansion-panel-title').filter({ hasText: '网页状态' }).click()
+    await expect(dialog.getByText('修改网页状态', { exact: true })).toBeVisible()
+
+    await expect(dialog.getByText(/^permission\./)).toHaveCount(0)
+    await page.screenshot({ path: '/tmp/sm-permission-catalog-i18n-zh.png', fullPage: true, animations: 'disabled' })
+  })
+})
+
+test.describe('permission catalog dotted i18n keys in English', () => {
+  test.use({ locale: 'en-US' })
+
+  test('英文角色编辑器把点分权限键渲染为英文文案', async ({ page }) => {
+    await mockUnhandledApiFallback(page)
+    await mockShellApis(page)
+    await mockPermissionApis(page, () => undefined)
+    await mockDottedPermissionCatalog(page)
+    await openPermissionPage(page)
+    await page.getByRole('button', { name: 'Edit', exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByText('Edit Group', { exact: true })).toBeVisible()
+
+    await dialog.locator('.v-expansion-panel-title').filter({ hasText: 'AI Agent' }).click()
+    await expect(dialog.getByText('View Agent Audit & Usage', { exact: true })).toBeVisible()
+
+    await dialog.locator('.v-expansion-panel-title').filter({ hasText: 'Node Management' }).click()
+    await expect(dialog.getByText('Kill Node Processes', { exact: true })).toBeVisible()
+
+    await dialog.locator('.v-expansion-panel-title').filter({ hasText: 'Web Status' }).click()
+    await expect(dialog.getByText('Edit Web Status', { exact: true })).toBeVisible()
+
+    await expect(dialog.getByText(/^permission\./)).toHaveCount(0)
+    await page.screenshot({ path: '/tmp/sm-permission-catalog-i18n-en.png', fullPage: true, animations: 'disabled' })
+  })
+})
