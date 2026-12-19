@@ -9,6 +9,7 @@ import {defineConfig} from 'vite'
 import {fileURLToPath, URL} from 'node:url'
 import {developmentProxyTargets} from './scripts/development-proxy-target.mjs'
 import {developmentFileRoots} from './scripts/development-file-roots.mjs'
+import {pluginAliases} from './scripts/plugin-paths.mjs'
 
 const developmentTargets = developmentProxyTargets(process.env.VITE_API_PROXY_TARGET)
 const minioProxyTarget = process.env.VITE_MINIO_PROXY_TARGET || 'http://127.0.0.1:9000'
@@ -112,6 +113,7 @@ export default defineConfig({
       'tests/security/message-session-vitest.spec.ts',
       'tests/security/development-proxy-target.spec.ts',
       'tests/security/development-file-roots.spec.ts',
+      'tests/security/plugin-paths.spec.ts',
       'tests/security/guard-plugin-frame.test.ts',
     ],
     css: true,
@@ -139,6 +141,7 @@ export default defineConfig({
     },
   },
   plugins: [
+    pluginAliases([pluginsRoot, builtinPluginsRoot]),
     tailwindcss(),
     rewriteLegacyMonacoWorkerSpecifier(),
     vue({
@@ -231,6 +234,8 @@ export default defineConfig({
       'vuetify',
     ],
     alias: {
+      '@plugin-sdk': fileURLToPath(new URL('./src/shared/plugin-sdk/plugin-sdk.ts', import.meta.url)),
+      '@plugin-test-paths': fileURLToPath(new URL('./scripts/plugin-paths.mjs', import.meta.url)),
       '@assistant-ui/tap/react-shim/compiler-runtime': fileURLToPath(new URL('./node_modules/@assistant-ui/tap/dist/standalone-shim/compiler-runtime.js', import.meta.url)),
       '@assistant-ui/tap/react-shim': fileURLToPath(new URL('./node_modules/@assistant-ui/tap/dist/standalone-shim/index.js', import.meta.url)),
       'react/compiler-runtime': fileURLToPath(new URL('./node_modules/@assistant-ui/tap/dist/standalone-shim/compiler-runtime.js', import.meta.url)),
