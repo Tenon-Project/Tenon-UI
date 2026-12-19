@@ -10,6 +10,28 @@ const PERSISTENT_ACCESS = 'persistent.access.signature'
 const PERSISTENT_REFRESH = 'persistent.refresh.signature'
 
 describe('token storage security boundaries', () => {
+  it.each(['business', 'gateway', 'malformed', 'replay', 'revoked'])('handles %s without conflating request and session errors', async scenario => {
+    tokenStorage.setTokens(SESSION_ACCESS, SESSION_REFRESH, false)
+    const adapter = http.defaults.adapter
+    let requests = 0
+    http.defaults.adapter = async config => {
+      requests++
+      const response = (data: unknown, status = 200) => ({ data, status, statusText: String(status), headers: {}, config })
+      if (config.url?.includes('/auth/refresh')) {
+        if (scenario === 'malformed') return response({ status: 1, data: {} })
+        if (scenario === 'replay') return response({ status: 1, data: { access: PERSISTENT_ACCESS, refresh: PERSISTENT_REFRESH } })
+        const code = scenario === 'revoked' ? 'REFRESH_TOKEN_REVOKED' : 'UPSTREAM_ERROR'
+        throw new AxiosError('refresh', 'ERR_BAD_REQUEST', config, undefined, response({ code }, 401))
+      }
+      const code = scenario === 'business' ? 'INVALID_CREDENTIALS' : 'TOKEN_EXPIRED'
+      throw new AxiosError('request', 'ERR_BAD_REQUEST', config, undefined, response({ code }, 401))
+    }
+    try {
+      await expect(http.get('/fixture')).rejects.toBeDefined()
+      expect(requests).toBe(scenario === 'business' ? 1 : scenario === 'replay' ? 3 : 2)
+      expect(tokenStorage.getAccess()).toBe(scenario === 'revoked' ? null : scenario === 'replay' ? PERSISTENT_ACCESS : SESSION_ACCESS)
+    } finally { http.defaults.adapter = adapter; tokenStorage.clear() }
+  })
   it('keeps the authentication session stable during automatic token renewal', () => {
     tokenStorage.setTokens(SESSION_ACCESS, SESSION_REFRESH, false)
     const revision = authenticationRevision.value, sessionId = sessionStorage.getItem('authSessionId')

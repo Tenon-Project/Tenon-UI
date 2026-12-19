@@ -234,19 +234,15 @@ export const useUserStore = defineStore('UserInfo', {
       // 用户资料中的 userName 会持久化，而权限是会话运行时状态。仅凭
       // userName 放行会让刷新后的动态插件页被误判为无权限并落到 404。
       if (cached === 'true' && this.userName && this.init) return true
-      try {
-        const res = await getStatusApi()
-        if (res.data?.authenticated) {
-          tokenStorage.setLoginStatus("true")
-          if (!this.init) await this.getUserInfo()
-          return true
-        }
-        tokenStorage.setLoginStatus("false")
-        return false
-      } catch (err) {
+      const res = await getStatusApi()
+      if (res.data?.authenticated === false) {
         tokenStorage.setLoginStatus("false")
         return false
       }
+      if (res.data?.authenticated !== true) throw new Error('Invalid authentication status response')
+      if (!this.init || !this.userName) await this.getUserInfo()
+      tokenStorage.setLoginStatus("true")
+      return true
     },
     check_user_permission(
       permission: string | string[],

@@ -138,36 +138,26 @@ const responseError = (err: AxiosError) => {
 
   if (err.config?.url === '/api/settings/' && isSettingOtpChallenge(status, resData)) return Promise.reject(err)
 
-  if (status === 403) {
-    const isLoginPage = window.location.pathname === '/login'
-    const suppressErrorToast = (err.config as SessionRequestConfig | undefined)?.suppressErrorToast === true
-    if (isAuthError(resData)) {
-      if (!isLoginPage) {
-        clearAuthSession()
-        window.location.href = getLoginHref()
-      }
-    } else if (!suppressErrorToast) {
-      message.showApiErrorMsg(null, getApiMessage(resData, 'common.feedback.permissionDenied'), status)
-    }
+  const path = err.config?.url?.split('?')[0]
+  const isRefresh = path === apiAuthPath('refresh')
+  const isLogin = path === apiAuthPath('login')
+  const authCode = (resData as { code?: string }).code
+  const authRejected = (status === 401 || status === 403) && isAuthError(resData)
+
+  if (isLogin) return Promise.reject(err)
+  if (authRejected && (authCode === 'ACCOUNT_DISABLED' || authCode === 'TOKEN_REVOKED'
+    || (isRefresh && (authCode?.startsWith('REFRESH_TOKEN_') || authCode === 'TOKEN_TYPE_MISMATCH')))) {
+    clearAuthSession()
+    if (window.location.pathname !== '/login') window.location.href = getLoginHref()
+    return Promise.reject(err)
+  }
+  if (isRefresh) return Promise.reject(err)
+
+  if (status === 403 && !authRejected && !(err.config as SessionRequestConfig | undefined)?.suppressErrorToast) {
+    message.showApiErrorMsg(null, getApiMessage(resData, 'common.feedback.permissionDenied'), status)
   }
 
-  if (status === 401) {
-    if (err.config?.url && err.config.url.includes(apiAuthPath('refresh'))) {
-      if (isAuthError(resData)) {
-        clearAuthSession()
-        onRefreshFailed(err, requestSession ?? null, requestRevision ?? authenticationRevision.value)
-        const isLoginPage = window.location.pathname === '/login'
-        if (!isLoginPage) {
-          window.location.href = getLoginHref()
-        }
-      }
-      return Promise.reject(err)
-    }
-
-    if (err.config?.url && err.config.url.includes(apiAuthPath('login'))) {
-      return Promise.reject(err)
-    }
-
+  if (authRejected && status === 401) {
     const refreshToken = tokenStorage.getRefresh()
     const retryConfig = err.config as SessionRequestConfig | undefined
     const session = requestSession ?? tokenStorage.getSessionId()
@@ -186,36 +176,25 @@ const responseError = (err: AxiosError) => {
         return axiosplus.post(apiAuthPath('refresh'), { refresh: refreshToken }, refreshConfig).then(res => {
           if (!currentSession()) throw new CanceledError('Authentication session changed')
           const tokens = getRefreshTokenPair(res)
-          if (!tokens) {
-            const invalidResponse = new Error('Invalid refresh token response')
-            ;(invalidResponse as Error & { invalidRefreshResponse?: boolean }).invalidRefreshResponse = true
-            throw invalidResponse
-          }
+          if (!tokens) throw new Error('Invalid refresh token response')
           tokenStorage.setTokens(tokens.access, tokens.refresh, undefined, { renewal: true })
           onRefreshed(tokens.access, session, revision)
-          retryConfig.headers.Authorization = `Bearer ${tokens.access}`
-          return axiosplus(retryConfig)
+          return tokens.access
         }).catch(refreshErr => {
           if (!currentSession()) {
             const cancelled = new CanceledError('Authentication session changed')
             onRefreshFailed(cancelled, session, revision)
             return Promise.reject(cancelled)
           }
-          const refreshData = refreshErr.response?.data || {}
-          // 无论刷新为何失败，都必须唤醒并拒绝等待同一次刷新的请求；否则它们会
-          // 永久悬挂。仅认证失败才清理会话和跳转登录页。
           onRefreshFailed(refreshErr, session, revision)
-          if (isAuthError(refreshData) || refreshErr.response?.status === 401 || refreshErr?.invalidRefreshResponse) {
-            clearAuthSession()
-            const isLoginPage = window.location.pathname === '/login'
-            if (!isLoginPage) {
-              window.location.href = getLoginHref()
-            }
-          }
-          return Promise.reject(err)
+          return Promise.reject(refreshErr)
         }).finally(() => {
           if (refreshControllers.get(refreshKey)?.controller === controller) refreshControllers.delete(refreshKey)
           if (refreshingSession === session && refreshingRevision === revision) { isRefreshing = false; refreshingSession = null; refreshingRevision = -1 }
+        }).then(access => {
+          if (!currentSession()) throw new CanceledError('Authentication session changed')
+          retryConfig.headers.Authorization = `Bearer ${access}`
+          return axiosplus(retryConfig)
         })
       } else {
         return new Promise((resolve, reject) => {
@@ -228,7 +207,7 @@ const responseError = (err: AxiosError) => {
       }
     }
     const isLoginPage = window.location.pathname === '/login'
-    if (!isLoginPage && isAuthError(resData)) {
+    if (!isLoginPage && !refreshToken) {
       clearAuthSession()
       window.location.href = getLoginHref()
     }

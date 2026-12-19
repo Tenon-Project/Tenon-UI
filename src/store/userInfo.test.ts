@@ -260,6 +260,20 @@ describe('userInfo store', () => {
     consoleErrorSpy.mockRestore()
   })
 
+  it.each(['network', 'profile', 'malformed'])('keeps login state on %s failure without granting access', async scenario => {
+    const { getStatusApi } = await import('@/shared/api/auth')
+    const { getInfoApi } = await import('@/shared/api/users')
+    const store = useUserStore()
+    sessionStorage.setItem('accessToken', makeJwt('session'))
+    sessionStorage.setItem('loginStatus', 'true')
+    if (scenario === 'network') vi.mocked(getStatusApi).mockRejectedValueOnce(new Error('offline'))
+    else vi.mocked(getStatusApi).mockResolvedValueOnce({ data: scenario === 'profile' ? { authenticated: true } : {} } as any)
+    if (scenario === 'profile') vi.mocked(getInfoApi).mockRejectedValueOnce({ response: { status: 401 } })
+    await expect(store.login_status()).rejects.toBeDefined()
+    expect(sessionStorage.getItem('loginStatus')).toBe('true')
+    expect(store.init).toBe(false)
+  })
+
   it('login_status returns false when no token', async () => {
     const store = useUserStore()
     const result = await store.login_status()

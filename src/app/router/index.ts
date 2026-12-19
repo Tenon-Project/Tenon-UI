@@ -13,7 +13,7 @@ import { installGuards } from '@/app/router/guards';
 import { allowsAnonymousAccess } from '@/app/router/guards/meta';
 import {loginRedirectParts,restoreInternalRedirect} from '@/shared/utils/safeNavigation';
 import { createAuthorizationRevision, createPluginPageNavigationResolver } from '@/shared/plugin-sdk/pageNavigation';
-import { authenticationRevision } from '@/shared/auth/tokenStorage';
+import { authenticationRevision, tokenStorage } from '@/shared/auth/tokenStorage';
 
 const userStore = useUserStore(pinia)
 const webConfigStore = useWebsiteSettingStore(pinia)
@@ -184,11 +184,12 @@ router.beforeEach(async (to, from, next) => {
   if (allowsAnonymousAccess(to)) {
     return await next()
   }
-  if (await userStore.login_status()) {
-    if (!userStore.userName) {
-      await userStore.getUserInfo()
+  try {
+    if (await userStore.login_status()) return next()
+  } catch {
+    if (tokenStorage.getAccess()) {
+      return from.matched.length ? next(false) : next('/error/500')
     }
-    return await next()
   }
   return await next(buildLoginRedirect(to))
 });
