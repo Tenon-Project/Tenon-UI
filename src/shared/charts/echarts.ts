@@ -110,6 +110,14 @@ export interface ChartOptionInput {
   axisLabelColor?: string
   /** 坐标轴网格线颜色，默认跟随深浅色主题。 */
   splitLineColor?: string
+  /**
+   * 是否交由 ECharts 主题决定配色。
+   *
+   * 为 true 时不再写死序列颜色与坐标轴文字颜色，全部取自
+   * `EChart` 在 init 时绑定的 `tenon-light` / `tenon-dark` 主题。
+   * 插件与主题无关的调用方用这个模式，深浅色切换时无需重建 option。
+   */
+  themeDriven?: boolean
 }
 
 /** 统一的文字样式基线。 */
@@ -199,6 +207,7 @@ function withColor(series: readonly ChartSeriesInput[], dark: boolean): { label:
  */
 export function buildLineOption(input: ChartOptionInput, dark = false): Record<string, unknown> {
   const colors = withColor(input.series, dark)
+  const themeDriven = input.themeDriven === true
   const isMultiSeries = input.series.length > 1
   const useTimeAxis = input.xAxisType === 'time'
   const axisLabelColor =
@@ -224,6 +233,8 @@ export function buildLineOption(input: ChartOptionInput, dark = false): Record<s
     const seriesData = useTimeAxis && !hasTuplePoints
       ? toTimePairs(input.labels, item.data as readonly (number | null)[])
       : item.data
+    // 主题驱动模式下颜色留空，交给注册主题的 color 序列按索引取色。
+    const themeColor = themeDriven ? undefined : color
     return {
       type: 'line' as const,
       name: item.label,
@@ -233,11 +244,15 @@ export function buildLineOption(input: ChartOptionInput, dark = false): Record<s
       symbolSize: item.pointRadius ?? 0,
       lineStyle: {
         width: item.lineWidth ?? 2,
-        color,
+        ...(themeColor ? { color: themeColor } : {}),
         type: item.dashed ? ('dashed' as const) : ('solid' as const),
       },
-      itemStyle: { color },
-      areaStyle: area ? { color: areaGradient(color, input.areaTopAlpha, input.areaBottomAlpha) } : undefined,
+      ...(themeColor ? { itemStyle: { color: themeColor } } : {}),
+      // 主题驱动模式下不指定面积色，ECharts 会沿用序列自身颜色，
+      // 深浅色切换后不会残留旧主题的渐变。
+      areaStyle: area
+        ? (themeDriven ? {} : { color: areaGradient(color, input.areaTopAlpha, input.areaBottomAlpha) })
+        : undefined,
       sampling: input.enableSampling ? ('lttb' as const) : undefined,
       yAxisIndex: item.yAxisIndex ?? 0,
     }
@@ -254,11 +269,13 @@ export function buildLineOption(input: ChartOptionInput, dark = false): Record<s
     grid: buildGrid({
       top: input.padding?.top ?? 12,
       right: input.padding?.right ?? 12,
-      bottom: input.padding?.bottom ?? (input.showLegend ? 30 : 8),
+      bottom: input.padding?.bottom ?? (input.showLegend ? 34 : 8),
       left: input.padding?.left ?? 8,
     }),
     tooltip: {
-      ...TOOLTIP_BASE,
+      ...(themeDriven
+        ? { trigger: 'axis' as const, axisPointer: { type: 'line' as const }, confine: true }
+        : TOOLTIP_BASE),
       formatter: (params: unknown) => {
         const items = Array.isArray(params) ? params : [params]
         if (items.length === 0) return ''
@@ -281,8 +298,7 @@ export function buildLineOption(input: ChartOptionInput, dark = false): Record<s
       bottom: 0,
       itemWidth: 12,
       itemHeight: 8,
-      textStyle: { ...axisLabelStyle, fontSize: 11 },
-      pageTextStyle: { color: axisLabelColor },
+      ...(themeDriven ? {} : { textStyle: { ...axisLabelStyle, fontSize: 11 }, pageTextStyle: { color: axisLabelColor } }),
       selected: Object.fromEntries(
         input.series.filter(item => item.hidden).map(item => [item.label, false]),
       ),
@@ -292,7 +308,7 @@ export function buildLineOption(input: ChartOptionInput, dark = false): Record<s
       boundaryGap: false,
       data: useTimeAxis ? undefined : input.labels,
       axisLabel: {
-        ...axisLabelStyle,
+        ...(themeDriven ? {} : axisLabelStyle),
         hideOverlap: true,
       },
       axisLine: { show: false },
@@ -304,12 +320,12 @@ export function buildLineOption(input: ChartOptionInput, dark = false): Record<s
       min: input.min,
       max: input.max,
       axisLabel: {
-        ...axisLabelStyle,
+        ...(themeDriven ? {} : axisLabelStyle),
         formatter: (value: number) => formatValue(value),
       },
       axisLine: { show: false },
       axisTick: { show: false },
-      splitLine: input.showSplitLine === false ? { show: false } : splitLineStyle,
+      splitLine: input.showSplitLine === false ? { show: false } : (themeDriven ? {} : splitLineStyle),
     },
     dataZoom: input.enableZoom
       ? [

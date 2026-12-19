@@ -13,7 +13,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import { echarts, type EChartsOption } from './echarts'
-import { useChartDarkTheme } from './theme'
+import { chartThemeName, ensureChartThemes, useChartDarkTheme } from './theme'
 
 /**
  * ECharts 生命周期封装。
@@ -115,8 +115,11 @@ function scheduleResize(): void {
 /** 创建实例并挂上尺寸监听。 */
 function createChart(): void {
   if (!host.value || chart || props.empty) return
+  ensureChartThemes()
   try {
-    chart = echarts.init(host.value, undefined, { renderer: 'canvas' })
+    // 主题在 init 时绑定：坐标轴、图例与 tooltip 的默认配色由注册主题给出，
+    // 调用方只声明数据与布局也能在深浅色下保持可读。
+    chart = echarts.init(host.value, chartThemeName(isDark.value), { renderer: 'canvas' })
   } catch {
     // 当前环境不支持 canvas（无头测试、降级浏览器）：放弃绘制，
     // 组件仍保持可挂载，避免上层页面因图表初始化失败整体崩掉。
@@ -231,11 +234,12 @@ watch(
   },
 )
 
-/** 主题切换后清掉旧颜色重绘。 */
+/** 主题切换后按新主题重建实例并重绘。 */
 watch(isDark, () => {
   if (!chart) return
-  applyOption(true)
-  scheduleResize()
+  // 主题只在 init 时生效，仅重设 option 无法改变坐标轴、图例与 tooltip 的默认配色。
+  destroyChart()
+  createChart()
 })
 </script>
 

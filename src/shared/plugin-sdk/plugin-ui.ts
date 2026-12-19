@@ -396,6 +396,28 @@ function selectComponent(name: string) {
 export { PluginChart } from './pluginChart'
 
 /**
+ * 图表 option 构造器。
+ *
+ * 插件通过 `@tenon/plugin-ui` 拿到宿主同一份图表基线，不必自己拼 grid / legend /
+ * tooltip / 坐标轴配色：传 `themeDriven: true` 时配色由宿主注册的深浅色主题决定，
+ * 插件切换主题无需重建 option。
+ */
+export {
+  buildBarOption,
+  buildComboOption,
+  buildDoughnutOption,
+  buildGaugeOption,
+  buildLineOption,
+  buildSparklineOption,
+  type ChartAxisType,
+  type ChartOptionInput,
+  type ChartSeriesInput,
+  type ComboBarSeries,
+  type ComboLineSeries,
+  type PieChartItem,
+} from '@/shared/charts/echarts'
+
+/**
  * 把宿主传入的 `apiBase` 归一化为「本插件 API 根」。
  *
  * 宿主历史上给 config_entry 组件传的是 plugins 根（`/api/plugins`），

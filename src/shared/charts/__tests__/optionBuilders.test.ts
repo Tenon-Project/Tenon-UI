@@ -169,6 +169,101 @@ describe('buildLineOption', () => {
     const areaStyle = seriesOf(option)[0].areaStyle as { color: { type: string } }
     expect(areaStyle.color.type).toBe('linear')
   })
+
+  it('leaves the legend clear of the axis labels by reserving bottom space', () => {
+    const option = buildLineOption({
+      labels: ['a', 'b'],
+      series: [
+        { label: 'charge', data: [1, 2] },
+        { label: 'load', data: [3, 4] },
+      ],
+      showLegend: true,
+    })
+
+    const grid = option.grid as Record<string, number>
+    // 图例固定在 bottom: 0，网格底部必须留出比图例更高的空间，
+    // 否则 24h 时间刻度会被图例覆盖（曾在 UPS 抽屉里压成一条）。
+    expect(grid.bottom).toBeGreaterThanOrEqual(34)
+  })
+
+  it('uses compact legend markers instead of oversized symbols', () => {
+    const option = buildLineOption({
+      labels: ['a'],
+      series: [{ label: 'charge', data: [1] }],
+      showLegend: true,
+    })
+
+    const legend = option.legend as Record<string, unknown>
+    expect(legend.itemWidth).toBe(12)
+    expect(legend.itemHeight).toBe(8)
+  })
+})
+
+describe('buildLineOption themeDriven', () => {
+  it('omits explicit series colors so the registered theme owns the palette', () => {
+    const option = buildLineOption({
+      labels: ['a'],
+      series: [
+        { label: 'charge', data: [1] },
+        { label: 'load', data: [2] },
+      ],
+      themeDriven: true,
+    })
+
+    for (const item of seriesOf(option)) {
+      expect((item.lineStyle as Record<string, unknown>).color).toBeUndefined()
+      expect(item.itemStyle).toBeUndefined()
+    }
+  })
+
+  it('omits axis and legend text colors so the theme decides readability', () => {
+    const option = buildLineOption({
+      labels: ['a'],
+      series: [{ label: 'charge', data: [1] }],
+      showLegend: true,
+      themeDriven: true,
+    })
+
+    const xAxis = option.xAxis as { axisLabel: Record<string, unknown> }
+    const yAxis = option.yAxis as { axisLabel: Record<string, unknown> }
+    const legend = option.legend as Record<string, unknown>
+
+    // 保留 hideOverlap / formatter 等行为，只让颜色留空。
+    expect(xAxis.axisLabel.color).toBeUndefined()
+    expect(yAxis.axisLabel.color).toBeUndefined()
+    expect(legend.textStyle).toBeUndefined()
+  })
+
+  it('keeps series geometry (symbols, dashed, width, y axis) intact', () => {
+    const option = buildLineOption({
+      labels: ['a'],
+      series: [{ label: 'charge', data: [1], pointRadius: 3, dashed: true, lineWidth: 3, yAxisIndex: 1 }],
+      themeDriven: true,
+    })
+
+    const series = seriesOf(option)[0]
+    expect(series.showSymbol).toBe(true)
+    expect(series.symbolSize).toBe(3)
+    expect((series.lineStyle as Record<string, unknown>).type).toBe('dashed')
+    expect((series.lineStyle as Record<string, unknown>).width).toBe(3)
+    expect(series.yAxisIndex).toBe(1)
+  })
+
+  it('still formats tooltip rows and axis labels', () => {
+    const option = buildLineOption({
+      labels: ['a'],
+      series: [{ label: 'charge', data: [42] }],
+      themeDriven: true,
+      valueFormatter: value => `${value}%`,
+    })
+
+    const tooltip = option.tooltip as { formatter: (params: unknown) => string }
+    expect(tooltip.formatter([{ axisValueLabel: '18:00', seriesName: 'charge', value: 42, dataIndex: 0 }]))
+      .toContain('charge: 42%')
+
+    const yAxis = option.yAxis as { axisLabel: { formatter: (value: number) => string } }
+    expect(yAxis.axisLabel.formatter(42)).toBe('42%')
+  })
 })
 
 describe('buildBarOption', () => {
