@@ -164,13 +164,14 @@ describe('WorkerDLQ', () => {
 
     expect(wrapper.text()).toContain('workers.dlq.stats.runtime')
     expect(wrapper.text()).toContain('workers.dlq.modes.embedded')
-    expect(wrapper.text()).toContain('default, telemetry')
+    expect(wrapper.text()).toContain('默认 · 遥测数据')
     expect(wrapper.text()).toContain('workers.dlq.retryPolicies.default')
     expect(wrapper.text()).toContain('workers.dlq.stats.attempts{"count":3}')
     expect(wrapper.text()).toContain('workers.dlq.stats.circuitBreakers')
-    expect(wrapper.text()).toContain('tdengine')
+    expect(wrapper.text()).toContain('时序数据库')
+    // 熔断 chip 只展示状态：可用性由状态唯一决定，不再重复
     expect(wrapper.text()).toContain('打开')
-    expect(wrapper.text()).toContain('workers.dlq.stats.unavailable')
+    expect(wrapper.text()).not.toContain('workers.dlq.stats.unavailable')
   })
 
   it('keeps the table empty when the paginated list is empty', async () => {

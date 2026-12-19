@@ -162,7 +162,7 @@
             <template #[`item.summary`]="{ item }">
               <div class="d-flex flex-column">
                 <span class="text-body-2">{{ item.summary || kindLabel(item.kind_id, item.kind_labels) }}</span>
-                <span class="text-caption text-medium-emphasis">{{ kindLabel(item.kind_id, item.kind_labels) }}</span>
+                <span v-if="item.summary" class="text-caption text-medium-emphasis">{{ kindLabel(item.kind_id, item.kind_labels) }}</span>
               </div>
             </template>
             <template #[`item.risk`]="{ item }">

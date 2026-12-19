@@ -94,6 +94,12 @@
           icon="mdi-calendar-blank-outline"
         />
       </template>
+      <template #item.job_id="{ item }">
+        <span :title="item.job_id">{{ taskLabel(item.job_id, locale) }}</span>
+      </template>
+      <template #item.owner="{ item }">
+        <span :title="item.owner">{{ taskLabel(item.owner, locale) }}</span>
+      </template>
       <template #item.source="{ item }">
         <span>
           {{ item.source === 'plugin' ? $t('scheduler.jobs.fields.pluginSource') : $t('scheduler.jobs.fields.builtinSource') }}
@@ -105,7 +111,7 @@
         </span>
       </template>
       <template #item.schedule="{ item }">
-        <code>{{ item.schedule }}</code>
+        <span :title="item.schedule">{{ intervalLabel(item.schedule, locale) }}</span>
       </template>
       <template #item.running="{ item }">
         <v-chip size="small" :color="item.running ? 'success' : 'default'" variant="tonal">
@@ -138,7 +144,9 @@ import AppTableState from '@/components/common/AppTableState.vue'
 import AppErrorState from '@/components/common/AppErrorState.vue'
 import AppAnimatedNumber from '@/components/common/AppAnimatedNumber.vue'
 
-const { t } = useI18n()
+import { taskLabel, intervalLabel } from './taskLabels'
+
+const { t, locale } = useI18n()
 const loading = ref(true)
 const errorMessage = ref('')
 const overview = ref<SchedulerOverviewResponse | null>(null)

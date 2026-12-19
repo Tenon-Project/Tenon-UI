@@ -139,7 +139,6 @@ export function routeForToolAction(event: ToolCallEvent, action: ToolCardAction)
       if (!nodeUuid) return { errorKey: 'agent.workspace.routeError.nodeUuidRequired' }
       return { route: { name: 'nodeControl', query: compactQuery({ uuid: nodeUuid }) } }
     case 'open-node-files':
-      action.data = { ...(action.data || {}), nodeControlTab: 'Files' }
       if (!nodeUuid) return { errorKey: 'agent.workspace.routeError.nodeFilesUuidRequired' }
       return {
         route: {
@@ -148,7 +147,6 @@ export function routeForToolAction(event: ToolCallEvent, action: ToolCardAction)
         },
       }
     case 'open-node-docker':
-      action.data = { ...(action.data || {}), nodeControlTab: 'Docker' }
       if (!nodeUuid) return { errorKey: 'agent.workspace.routeError.nodeDockerUuidRequired' }
       return {
         route: {
@@ -157,11 +155,9 @@ export function routeForToolAction(event: ToolCallEvent, action: ToolCardAction)
         },
       }
     case 'open-node-alarms':
-      action.data = { ...(action.data || {}), nodeControlTab: 'Rules' }
       if (!nodeUuid) return { errorKey: 'agent.workspace.routeError.nodeAlarmsUuidRequired' }
       return { route: { name: 'nodeControl', query: compactQuery({ uuid: nodeUuid, tab: 'Rules' }) } }
     case 'open-node-maintenance':
-      action.data = { ...(action.data || {}), nodeControlTab: 'SystemMaintenance' }
       if (!nodeUuid) return { errorKey: 'agent.workspace.routeError.nodeMaintenanceUuidRequired' }
       return {
         route: {

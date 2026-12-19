@@ -9,7 +9,7 @@ import { createWebSocket, getWebSocketBaseUrl, type RealtimeClient } from '@/sha
  */
 export function useGuardRealtime(onChange: () => void, isEnabled: () => boolean = () => true) {
   let socket: RealtimeClient | null = null
-  let disposed = false
+  let generation = 0
   let refreshTimer: number | undefined
 
   function scheduleRefresh(): void {
@@ -21,7 +21,8 @@ export function useGuardRealtime(onChange: () => void, isEnabled: () => boolean 
   }
 
   async function connect(): Promise<void> {
-    if (!isEnabled()) return
+    if (!isEnabled() || socket) return
+    const attempt = ++generation
     try {
       const client = await createWebSocket(`${getWebSocketBaseUrl()}/ws/guard/user/`, {
         autoReconnect: true,
@@ -34,7 +35,7 @@ export function useGuardRealtime(onChange: () => void, isEnabled: () => boolean 
           }
         },
       })
-      if (disposed) {
+      if (attempt !== generation) {
         client.close()
         return
       }
@@ -44,16 +45,30 @@ export function useGuardRealtime(onChange: () => void, isEnabled: () => boolean 
     }
   }
 
-  onMounted(() => {
-    void connect()
-  })
-
-  onBeforeUnmount(() => {
-    disposed = true
+  function suspend() {
+    generation++
     if (refreshTimer !== undefined) window.clearTimeout(refreshTimer)
     refreshTimer = undefined
     socket?.close()
     socket = null
+  }
+
+  function restore(event: PageTransitionEvent) {
+    if (!event.persisted || !isEnabled()) return
+    void connect()
+    scheduleRefresh()
+  }
+
+  onMounted(() => {
+    window.addEventListener('pagehide', suspend)
+    window.addEventListener('pageshow', restore)
+    void connect()
+  })
+
+  onBeforeUnmount(() => {
+    window.removeEventListener('pagehide', suspend)
+    window.removeEventListener('pageshow', restore)
+    suspend()
   })
 
   return { scheduleRefresh }

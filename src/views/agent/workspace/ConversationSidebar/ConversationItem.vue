@@ -20,6 +20,8 @@
         <v-btn
           class="conversation-item__delete"
           icon="mdi-delete-outline"
+          color="error"
+          :title="t('agent.workspace.sidebar.delete')"
           variant="text"
           size="x-small"
           :aria-label="t('agent.workspace.sidebar.delete')"

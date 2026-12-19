@@ -109,7 +109,7 @@
         <v-btn variant="text" color="primary" v-if="item.latest_batch_id" @click="$emit('onShowDiff', item.uuid, item.latest_batch_id)">
           {{ t('cluster.task.actions.batchDiff') }}
         </v-btn>
-        <v-btn variant="text" color="red" @click="$emit('onDelete',item.uuid)">{{ t('common.actions.delete') }}</v-btn>
+        <v-btn variant="text" color="error" @click="$emit('onDelete',item.uuid)">{{ t('common.actions.delete') }}</v-btn>
       </td>
     </tr>
     </tbody>

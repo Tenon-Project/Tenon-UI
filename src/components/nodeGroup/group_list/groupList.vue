@@ -51,7 +51,7 @@ defineEmits<{
           <v-btn
             v-if="canEdit"
             variant="text"
-            color="red"
+            color="error"
             @click="$emit('action:del', item.group_id)"
           >
             {{ $t('common.actions.delete') }}

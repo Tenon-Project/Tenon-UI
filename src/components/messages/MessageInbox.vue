@@ -53,28 +53,22 @@
       </div>
 
       <div class="inbox-filter-chips">
-        <v-chip
-          size="x-small"
-          :variant="selectedCategory === '' ? 'flat' : 'tonal'"
-          :color="selectedCategory === '' ? 'primary' : undefined"
-          label
-          @click="setCategory('')"
+        <v-select
+          :model-value="selectedCategory"
+          :items="[{ id: '', label: t('messages.filters.allCategories'), icon: 'mdi-inbox-multiple-outline' }, ...categoryChips]"
+          item-title="label" item-value="id" variant="outlined" density="compact"
+          hide-details prepend-inner-icon="mdi-filter-variant"
+          :aria-label="t('messages.filters.allCategories')"
+          @update:model-value="setCategory"
         >
-          {{ t('messages.filters.allCategories') }}
-        </v-chip>
-        <v-chip
-          v-for="cat in categoryChips"
-          :key="cat.id"
-          size="x-small"
-          :variant="selectedCategory === cat.id ? 'flat' : 'tonal'"
-          :color="selectedCategory === cat.id ? cat.color : undefined"
-          :prepend-icon="cat.icon"
-          label
-          @click="setCategory(cat.id)"
-        >
-          {{ cat.label }}
-          <span v-if="stats.categoryUnread[cat.id]" class="ml-1">({{ stats.categoryUnread[cat.id] }})</span>
-        </v-chip>
+          <template #item="{ props: option, item }">
+            <v-list-item v-bind="option" :prepend-icon="item.raw.icon">
+              <template #append>
+                <span v-if="stats.categoryUnread[item.value]">{{ stats.categoryUnread[item.value] }}</span>
+              </template>
+            </v-list-item>
+          </template>
+        </v-select>
       </div>
 
       <div v-if="selectionMode" class="inbox-batch-bar">
@@ -546,17 +540,8 @@ defineExpose({
 }
 
 .inbox-filter-chips {
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 6px;
-  padding: 0 14px 10px;
-  overflow-x: auto;
+  padding: 0 14px 12px;
   border-bottom: 1px solid rgba(var(--v-border-color), 0.1);
-}
-
-.inbox-filter-chips :deep(.v-chip) {
-  flex: 0 0 auto;
-  cursor: pointer;
 }
 
 .inbox-batch-bar {

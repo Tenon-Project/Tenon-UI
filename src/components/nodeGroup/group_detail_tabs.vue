@@ -270,10 +270,6 @@ watch(groupId, () => {
                 <dt>{{ $t('clusterWorkspace.groupDetail.owner') }}</dt>
                 <dd>{{ groupInfo?.group_leader?.userName || '-' }}</dd>
               </div>
-              <div>
-                <dt>{{ $t('clusterWorkspace.groupDetail.members') }}</dt>
-                <dd>{{ memberCount }}</dd>
-              </div>
             </dl>
 
             <section>

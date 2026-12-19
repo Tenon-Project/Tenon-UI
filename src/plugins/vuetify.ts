@@ -63,6 +63,9 @@ export default createVuetify({
       density: 'comfortable',
       color: 'primary',
     },
+    VSwitch: {
+      color: 'primary',
+    },
     VBtnGroup: {
       rounded: 'lg',
       VBtn: {

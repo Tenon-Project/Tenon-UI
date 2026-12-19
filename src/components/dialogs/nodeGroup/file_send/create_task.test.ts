@@ -58,7 +58,19 @@ describe('CreateFileSendTask', () => {
       global: { mocks: { $t: (key: string) => key }, stubs },
     })
     expect((wrapper.vm as any).targetGroupId).toBe(7)
-    expect(wrapper.text()).toContain('Production')
+    // 所选集群由工作区头部展示，弹窗内不再重复
+    expect(wrapper.text()).not.toContain('Production')
+    expect(wrapper.text()).not.toContain('clusterWorkspace.selectTarget')
+  })
+
+  it('prompts for a target when the workspace target is not selected', () => {
+    const wrapper = shallowMount(CreateFileSendTask, {
+      props: { groupId: 7 },
+      global: { mocks: { $t: (key: string) => key }, stubs },
+    })
+    expect((wrapper.vm as any).targetGroupId).toBe(7)
+    expect(wrapper.text()).toContain('cluster.fileSend.fields.currentCluster')
+    expect(wrapper.text()).toContain('clusterWorkspace.selectTarget')
   })
 
   it('submits uploaded files through the shared V2 file-send API and emits the task uuid', async () => {

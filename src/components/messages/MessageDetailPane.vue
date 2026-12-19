@@ -115,10 +115,6 @@
       </header>
 
       <div v-if="linkTarget" class="detail-article__cta">
-        <div class="detail-article__cta-copy">
-          <v-icon icon="mdi-arrow-top-right-bold-box-outline" color="primary" size="20" />
-          <span>{{ detail.linkLabel || t('messages.actions.openTarget') }}</span>
-        </div>
         <v-btn
           :to="linkTarget"
           color="primary"
@@ -290,20 +286,12 @@ const formatDateTime = (value: string) => {
 .detail-article__cta {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   gap: 12px;
   padding: 12px 16px;
   border-radius: 10px;
   background: rgba(var(--v-theme-primary), 0.08);
   border: 1px solid rgba(var(--v-theme-primary), 0.18);
-}
-
-.detail-article__cta-copy {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13.5px;
-  font-weight: 600;
 }
 
 .detail-article__body {

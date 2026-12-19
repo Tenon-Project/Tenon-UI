@@ -62,10 +62,6 @@
 
       <template v-else>
         <header class="tpl-editor__header">
-          <div>
-            <h3 class="tpl-editor__title">{{ displayTemplateName(draft) }}</h3>
-            <span class="tpl-editor__key">{{ draft.key }}</span>
-          </div>
           <div class="tpl-editor__actions">
             <v-btn
               v-if="draft.hasOverride || draft.isCustom"
@@ -621,22 +617,10 @@ onMounted(() => {
 .tpl-editor__header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 12px;
   padding: 14px 20px;
   border-bottom: 1px solid rgba(var(--v-border-color), 0.12);
-}
-
-.tpl-editor__title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 700;
-}
-
-.tpl-editor__key {
-  font-size: 12px;
-  color: rgba(var(--v-theme-on-surface), 0.54);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 .tpl-editor__actions {

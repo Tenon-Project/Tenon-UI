@@ -572,22 +572,13 @@ const {
 })
 
 /**
- * 路由跳转的页面级副作用（记录目标页签、跳转）。
+ * 路由跳转的页面级副作用。
  *
- * 放在组件里而不是 composable：它读 localStorage 并驱动宿主路由，
- * 属于页面职责。
+ * 放在组件里而不是 composable：它驱动宿主路由，属于页面职责。
  *
  * @param route 目标路由。
  */
 async function navigateToolActionRoute(route: Record<string, unknown>) {
-  const nodeTab = String((route as { nodeControlTab?: string }).nodeControlTab || '')
-  if (nodeTab) {
-    try {
-      localStorage.setItem('tenon:node-control:last-tab', nodeTab)
-    } catch {
-      // 本地存储不可用时仍继续跳转，目标页会使用默认页签。
-    }
-  }
   await router.push(route as never)
 }
 

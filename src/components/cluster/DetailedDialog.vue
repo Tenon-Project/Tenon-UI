@@ -125,7 +125,7 @@
                         :subtitle="getConditionLabel(dep.condition)"
                       >
                         <template #append>
-                          <v-btn icon size="x-small" variant="text" color="red" @click="removeDep('upstream', dep.uuid)">
+                          <v-btn icon size="x-small" variant="text" color="error" :title="t('common.actions.delete')" :aria-label="t('common.actions.delete')" @click="removeDep('upstream', dep.uuid)">
                             <v-icon size="small">mdi-delete</v-icon>
                           </v-btn>
                         </template>
@@ -154,7 +154,7 @@
                         :subtitle="getConditionLabel(dep.condition)"
                       >
                         <template #append>
-                          <v-btn icon size="x-small" variant="text" color="red" @click="removeDep('downstream', dep.uuid)">
+                          <v-btn icon size="x-small" variant="text" color="error" :title="t('common.actions.delete')" :aria-label="t('common.actions.delete')" @click="removeDep('downstream', dep.uuid)">
                             <v-icon size="small">mdi-delete</v-icon>
                           </v-btn>
                         </template>

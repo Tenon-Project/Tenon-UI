@@ -59,7 +59,7 @@
         </div>
         <div v-if="queueRows.length" class="worker-queue-list">
           <div v-for="queue in queueRows" :key="queue.name" class="worker-queue-row">
-            <span>{{ queue.name }}</span>
+            <span :title="queue.name">{{ queueLabel(queue.name) }}</span>
             <strong>{{ queue.pending }}</strong>
           </div>
         </div>
@@ -102,7 +102,7 @@
           <span>{{ $t('workers.dlq.stats.mode') }}</span>
           <v-chip size="small" :color="runtimeModeColor" variant="tonal">{{ runtimeModeText }}</v-chip>
           <span>{{ $t('workers.dlq.stats.embeddedQueues') }}</span>
-          <strong>{{ runtimeStats?.embedded_queues?.join(', ') || '-' }}</strong>
+          <strong>{{ runtimeStats?.embedded_queues?.map(name => queueLabel(name)).join(' · ') || '-' }}</strong>
           <span>{{ $t('workers.dlq.stats.maxConcurrent') }}</span>
           <strong>{{ runtimeStats?.embedded_max_concurrent ?? '-' }}</strong>
           <span>{{ $t('workers.dlq.stats.pollTimeout') }}</span>
@@ -148,7 +148,7 @@
               <span>{{ $t('workers.dlq.stats.failures', { count: breaker.failure_count, threshold: breaker.failure_threshold }) }}</span>
             </div>
             <v-chip size="small" :color="breakerColor(breaker.state)" variant="tonal">
-              {{ breakerStateLabel(breaker.state) }} · {{ breaker.available ? $t('workers.dlq.stats.available') : $t('workers.dlq.stats.unavailable') }}
+              {{ breakerStateLabel(breaker.state) }}
             </v-chip>
           </div>
         </div>
@@ -177,6 +177,7 @@
           icon="mdi-tray-remove"
         />
       </template>
+      <template #item.queue="{ item }"><span :title="item.queue">{{ queueLabel(item.queue) }}</span></template>
       <template #item.task_type="{ item }">
         <span :title="item.task_type">{{ taskTypeLabel(item.task_type) }}</span>
       </template>
@@ -245,7 +246,10 @@ import {
   type WorkerStatsResponse,
 } from '@/shared/api/workers'
 
+import { taskLabel } from './taskLabels'
+
 const { t, te, locale } = useI18n()
+const queueLabel = (name: string) => taskLabel(name, locale.value)
 const loading = ref(false)
 const errorMessage = ref('')
 const items = ref<WorkerDLQRecord[]>([])
@@ -353,7 +357,7 @@ function taskTypeLabel(value: string | null | undefined): string {
   if (!raw) return '-'
   const key = taskTypeKeys[raw]
   if (key) return t(key)
-  return translateIfExists(`workers.dlq.taskTypes.${raw.replace(/[^a-zA-Z0-9]+/g, '_')}`, raw)
+  return translateIfExists(`workers.dlq.taskTypes.${raw.replace(/[^a-zA-Z0-9]+/g, '_')}`, taskLabel(raw, locale.value))
 }
 
 function handlerLabel(value: string | null | undefined): string {

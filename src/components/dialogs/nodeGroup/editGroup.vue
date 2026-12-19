@@ -258,7 +258,7 @@ watch(
   >
     <v-card class="node-group-dialog__card" data-test="edit-group-dialog">
       <v-card-title class="node-group-dialog__title">
-        {{ t('cluster.group.editWithName', { name: groupName }) }}
+        {{ t('cluster.group.edit') }}
       </v-card-title>
       <v-card-text class="node-group-dialog__content">
         <v-progress-linear v-if="loading" indeterminate color="primary" class="mb-4" />

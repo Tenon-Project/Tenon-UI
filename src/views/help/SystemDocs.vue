@@ -99,13 +99,8 @@
 
         <template v-else>
           <div class="tenon-crossfade-container">
-          <Transition name="tenon-crossfade">
-            <AppSkeleton v-if="loadingDocument" key="doc-loading" variant="detail" />
+            <v-progress-linear v-if="loadingDocument" indeterminate height="2" color="primary" />
             <div v-else-if="document" :key="selectedDocumentKey" class="system-docs__document">
-              <div class="system-docs__document-meta">
-                <v-chip size="small" variant="tonal" :prepend-icon="selectedGroup?.icon">{{ selectedGroup?.title }}</v-chip>
-                <span>{{ document.version }}</span>
-              </div>
               <div v-if="navigateActions.length" class="system-docs__actions">
                 <v-btn
                   v-for="action in navigateActions"
@@ -125,7 +120,6 @@
               :title="t('help.document.select')"
               compact
             />
-          </Transition>
           </div>
         </template>
       </main>
@@ -173,11 +167,6 @@ let documentRequestVersion = 0
 let searchRequestVersion = 0
 
 const selectedDocumentKey = computed(() => document.value ? documentKey(document.value) : '')
-const selectedGroup = computed(() => groups.value.find(group => (
-  group.owner_kind === document.value?.owner_kind
-  && group.owner_id === document.value?.owner_id
-  && group.id === document.value?.group_id
-)) || null)
 const navigateActions = computed(() => (document.value?.actions || []).filter(action => action.kind === 'navigate' && action.route))
 
 function groupKey(group: HelpGroupPayload): string {
@@ -336,12 +325,7 @@ onBeforeUnmount(() => {
   gap: 12px;
 }
 
-.system-docs__document-meta {
-  justify-content: flex-start;
-  margin-bottom: 8px;
-  color: rgba(var(--v-theme-on-surface), 0.58);
-  font-size: 12px;
-}
+
 
 .system-docs__actions {
   justify-content: flex-start;

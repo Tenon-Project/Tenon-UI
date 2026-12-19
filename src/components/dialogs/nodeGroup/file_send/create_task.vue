@@ -80,7 +80,7 @@ async function submit(): Promise<void> {
   <v-card class="file-send-create">
     <v-card-title class="file-send-create__title">{{ $t('cluster.fileSend.createTask') }}</v-card-title>
     <v-card-text class="file-send-create__content">
-      <div class="file-send-create__target" aria-live="polite">
+      <div v-if="!groupName" class="file-send-create__target" aria-live="polite">
         <span>{{ $t('cluster.fileSend.fields.currentCluster') }}</span>
         <strong>{{ groupName || $t('clusterWorkspace.selectTarget') }}</strong>
       </div>
