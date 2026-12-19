@@ -48,6 +48,17 @@ export default defineComponent({
         return fallback || item.id || ''
       }
     },
+    displayRows() {
+      const labels = (items) => new Map(items.map(item => [item.id, this.localeLabel(item, item.id)]))
+      const modules = labels(this.registry.modules)
+      const actions = labels(this.registry.actions)
+      return this.table.map(row => ({
+        ...row,
+        user: row.user || (row.userId ? '#' + row.userId : this.$t('audit.actorKind.system')),
+        module: row.module || modules.get(row.moduleId) || row.moduleId || '—',
+        action: row.action || actions.get(row.actionId) || row.actionId || '—',
+      }))
+    },
     categoryOptions() {
       const categories = this.registry.categories as AuditRegistryCategory[]
       return categories.map((item) => ({
@@ -300,7 +311,7 @@ export default defineComponent({
       })
     },
     getTableData() {
-      return this.table.sort((a, b) => {
+      return [...this.displayRows].sort((a, b) => {
         return new Date(b.time) - new Date(a.time);
       });
     },
@@ -365,15 +376,16 @@ export default defineComponent({
   <section class="audit-filter-surface" data-testid="operation-log-filter-surface">
     <div class="audit-filter-surface__top">
       <label class="audit-filter-field audit-filter-field--node">
-        <span>{{ $t('audit.filters.node') }}</span>
+
         <v-select
           data-testid="operation-log-node-filter"
           v-model="nodeId"
           :items="nodeOptions"
           item-title="title"
           item-value="value"
+          :label="$t('audit.filters.node')"
           :aria-label="$t('audit.filters.node')"
-          density="comfortable"
+          density="compact"
           variant="outlined"
           hide-details
           clearable
@@ -406,6 +418,7 @@ export default defineComponent({
     </div>
     <ToolsSelectBar
       v-model="params"
+      surface="flat"
       hide-add-button
       search-variant="outlined"
       search-label-mode="placeholder"
@@ -507,68 +520,27 @@ export default defineComponent({
 <style scoped>
 .audit-filter-surface {
   display: grid;
-  gap: 10px;
-  margin-bottom: 16px;
+  grid-template-columns: minmax(180px, 24%) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 12px;
+  margin-bottom: 12px;
+}
+.audit-filter-surface__top { display: contents; }
+.audit-filter-field { min-width: 0; grid-area: 1 / 1; }
+.audit-filter-surface__export { grid-area: 1 / 3; min-height: 40px; border-radius: 8px; }
+.audit-filter-surface :deep(.toolsBar.audit-search-toolbar) {
+  grid-area: 1 / 2;
+  display: flex;
+  margin: 0;
   padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-}
-
-.audit-filter-surface__top,
-:deep(.audit-search-toolbar) {
-  display: grid;
-  grid-template-columns: minmax(260px, 1fr) auto;
-  align-items: center;
   gap: 12px;
-}
-
-.audit-filter-field {
-  display: grid;
-  grid-template-columns: 72px minmax(0, 1fr);
-  align-items: center;
-  gap: 16px;
   min-width: 0;
 }
-
-.audit-filter-field > span {
-  color: rgba(var(--v-theme-on-surface), 0.72);
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1.4;
-}
-
-.audit-filter-surface__export {
-  min-height: 40px;
-  min-width: 150px;
-  border-radius: 8px;
-  letter-spacing: 0;
-  font-weight: 700;
-}
-
-.audit-node-filter {
-  min-width: 0;
-}
-
-:deep(.audit-search-toolbar) {
-  gap: 12px;
-}
-
-:deep(.audit-search-toolbar .search) {
-  min-width: 0;
-}
-
-:deep(.audit-search-toolbar .v-field) {
-  border-radius: 8px;
-}
-
-:deep(.audit-search-toolbar .tools-bar__filter--append) {
-  min-height: 40px;
-  min-width: 150px;
-  border-radius: 8px !important;
-  letter-spacing: 0;
-  font-weight: 700;
-}
+.audit-filter-surface :deep(.audit-search-toolbar .search) { min-width: 0; flex: 1; margin: 0; }
+.audit-filter-surface :deep(.many.audit-filter-panel) { grid-column: 1 / -1; margin: 0; }
+.audit-filter-surface :deep(.audit-filter-panel .many-card) { margin-top: 12px; }
+.audit-filter-surface :deep(.tools-bar__filter--append) { border-radius: 8px !important; }
+.audit-drill-filter { grid-column: 1 / -1; margin-top: 8px; }
 
 .data {
   overflow: hidden;
@@ -647,23 +619,8 @@ export default defineComponent({
 }
 
 @media screen and (max-width: 760px) {
-  .audit-filter-surface {
-    padding: 0;
-  }
-
-  .audit-filter-surface__top,
-  :deep(.audit-search-toolbar) {
-    grid-template-columns: 1fr;
-  }
-
-  .audit-filter-field {
-    grid-template-columns: 1fr;
-    gap: 8px;
-  }
-
-  .audit-filter-surface__export,
-  :deep(.audit-search-toolbar .tools-bar__filter--append) {
-    width: 100%;
-  }
+  .audit-filter-surface { grid-template-columns: minmax(0, 1fr) auto; }
+  .audit-filter-surface__export { grid-area: 1 / 2; }
+  .audit-filter-surface :deep(.toolsBar.audit-search-toolbar) { grid-area: 2 / 1 / 3 / -1; margin-top: 12px; }
 }
 </style>

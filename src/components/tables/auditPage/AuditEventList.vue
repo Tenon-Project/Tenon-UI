@@ -101,7 +101,7 @@ const OUTCOME_OPTIONS: CategoryOption[] = [
 const categoryOptions = computed<CategoryOption[]>(() =>
   registry.value.categories.map((item) => ({
     value: item.id,
-    label: item.labelKey || item.id,
+    label: item.labelKey ? t(item.labelKey) : item.id,
   })),
 )
 
@@ -111,7 +111,7 @@ const moduleOptions = computed<CategoryOption[]>(() => {
     .filter((item) => !selectedCategories.length || selectedCategories.includes(item.category))
     .map((item) => ({
       value: item.id,
-      label: item.labelKey || item.label || item.id,
+      label: item.labelKey ? t(item.labelKey) : item.label || item.id,
     }))
 })
 
@@ -121,13 +121,13 @@ const actionOptions = computed<CategoryOption[]>(() => {
     .filter((item) => !selectedModules.length || selectedModules.includes(item.auditModuleId))
     .map((item) => ({
       value: item.id,
-      label: item.labelKey || item.label || item.id,
+      label: item.labelKey ? t(item.labelKey) : item.label || item.id,
     }))
 })
 
 /** 搜索必须限定分类或模块（与后端校验一致，避免全表扫描）。 */
 const searchBlocked = computed(
-  () => !!filters.value.search.trim() && !filters.value.category.length && !filters.value.moduleId.length,
+  () => !!(filters.value.search || '').trim() && !filters.value.category.length && !filters.value.moduleId.length,
 )
 
 function buildQuery(cursor?: string): AuditEventQuery {
@@ -138,13 +138,16 @@ function buildQuery(cursor?: string): AuditEventQuery {
   if (filters.value.actionId.length) query.actionId = filters.value.actionId.join(',')
   if (filters.value.severity.length) query.severity = filters.value.severity.join(',')
   if (filters.value.outcome.length) query.outcome = filters.value.outcome.join(',')
-  if (filters.value.search.trim()) query.search = filters.value.search.trim()
+  if ((filters.value.search || '').trim()) query.search = (filters.value.search || '').trim()
   if (filters.value.dateRange?.start) query.start = filters.value.dateRange.start
   if (filters.value.dateRange?.end) query.end = filters.value.dateRange.end
   return query
 }
 
+let revision = 0
 async function loadFirstPage() {
+  const version = ++revision
+  loadingMore.value = false
   loading.value = true
   errorMessage.value = ''
   items.value = []
@@ -157,18 +160,21 @@ async function loadFirstPage() {
       nextCursor?: string | null
       hasMore: boolean
     }>(response)
+    if (version !== revision) return
     items.value = data.list || []
     nextCursor.value = data.nextCursor || null
     hasMore.value = Boolean(data.hasMore)
   } catch (error) {
+    if (version !== revision) return
     errorMessage.value = error instanceof Error ? error.message : String(error)
   } finally {
-    loading.value = false
+    if (version === revision) loading.value = false
   }
 }
 
 async function loadMore() {
   if (!nextCursor.value || loadingMore.value) return
+  const version = revision
   loadingMore.value = true
   try {
     const response = await listAuditEvents(buildQuery(nextCursor.value))
@@ -177,15 +183,17 @@ async function loadMore() {
       nextCursor?: string | null
       hasMore: boolean
     }>(response)
+    if (version !== revision) return
     const merged = new Map(items.value.map((item) => [item.eventId, item]))
     ;(data.list || []).forEach((item) => merged.set(item.eventId, item))
     items.value = Array.from(merged.values())
     nextCursor.value = data.nextCursor || null
     hasMore.value = Boolean(data.hasMore)
   } catch (error) {
+    if (version !== revision) return
     errorMessage.value = error instanceof Error ? error.message : String(error)
   } finally {
-    loadingMore.value = false
+    if (version === revision) loadingMore.value = false
   }
 }
 
@@ -204,8 +212,19 @@ async function loadRegistry() {
   }
 }
 
+function labelFor(entries: RegistryModuleOption[] | RegistryActionOption[], id: string, fallback?: string) {
+  const entry = entries.find(row => row.id === id)
+  if (entry?.label) return entry.label
+  if (entry?.labelKey && t(entry.labelKey) !== entry.labelKey) return t(entry.labelKey)
+  return fallback || id || '—'
+}
+
 function openDetail(item: AuditEventListItem) {
-  selectedEvent.value = item
+  selectedEvent.value = {
+    ...item,
+    actionLabel: labelFor(registry.value.actions, item.actionId, item.actionLabel),
+    moduleLabel: labelFor(registry.value.modules, item.moduleId, item.moduleLabel || t('audit.category.' + item.category)),
+  }
   detailVisible.value = true
 }
 
@@ -292,13 +311,20 @@ async function downloadExport() {
 }
 
 watch(filters, () => {
-  if (searchBlocked.value) return
+  if (searchBlocked.value) {
+    revision++
+    loading.value = false
+    loadingMore.value = false
+    nextCursor.value = null
+    hasMore.value = false
+    items.value = []
+    return
+  }
   loadFirstPage()
 }, { deep: true })
 
 onMounted(async () => {
-  await loadRegistry()
-  await loadFirstPage()
+  await Promise.all([loadRegistry(), loadFirstPage()])
 })
 </script>
 
@@ -308,6 +334,7 @@ onMounted(async () => {
       <v-select
         v-model="filters.category"
         :items="categoryOptions"
+        item-title="label"
         :label="t('audit.filters.category')"
         multiple
         chips
@@ -319,6 +346,7 @@ onMounted(async () => {
       <v-select
         v-model="filters.moduleId"
         :items="moduleOptions"
+        item-title="label"
         :label="t('audit.filters.module')"
         multiple
         chips
@@ -330,6 +358,7 @@ onMounted(async () => {
       <v-select
         v-model="filters.actionId"
         :items="actionOptions"
+        item-title="label"
         :label="t('audit.fields.action')"
         multiple
         chips
@@ -365,6 +394,7 @@ onMounted(async () => {
         :label="t('audit.filters.search')"
         :hint="searchBlocked ? t('audit.filters.searchRequiresScope') : ''"
         :error="searchBlocked"
+        :hide-details="!searchBlocked"
         persistent-hint
         density="compact"
         clearable
@@ -416,8 +446,8 @@ onMounted(async () => {
           <td>
             <v-chip size="small" variant="tonal">{{ t(`audit.category.${item.category}`) }}</v-chip>
           </td>
-          <td>{{ item.moduleLabel || item.moduleId }}</td>
-          <td>{{ item.actionLabel || item.actionId }}</td>
+          <td>{{ labelFor(registry.modules, item.moduleId, item.moduleLabel || t('audit.category.' + item.category)) }}</td>
+          <td>{{ labelFor(registry.actions, item.actionId, item.actionLabel) }}</td>
           <td class="audit-events__message">{{ item.message || '-' }}</td>
           <td>
             <v-chip size="small" :color="severityColor(item.severity)" variant="flat">
@@ -429,7 +459,7 @@ onMounted(async () => {
               {{ t(`audit.outcome.${item.outcome}`) }}
             </v-chip>
           </td>
-          <td class="audit-events__actor">{{ item.actorId || '-' }}</td>
+          <td class="audit-events__actor">{{ item.actorId || t('audit.actorKind.system') }}</td>
           <td class="audit-events__target">
             <span v-if="item.targetId">{{ item.targetType }} / {{ item.targetId }}</span>
             <span v-else>-</span>
@@ -502,7 +532,7 @@ onMounted(async () => {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-  align-items: flex-start;
+  align-items: center;
   margin-bottom: 16px;
 }
 
@@ -525,6 +555,15 @@ onMounted(async () => {
   background: rgba(var(--v-theme-primary), 0.06);
 }
 
+.audit-events__table :deep(th),
+.audit-events__row > td {
+  white-space: nowrap;
+}
+.audit-events__row > td:not(.audit-events__message) {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .audit-events__time,
 .audit-events__actor,
 .audit-events__target {
@@ -532,7 +571,7 @@ onMounted(async () => {
 }
 
 .audit-events__message {
-  max-width: 320px;
+  max-width: clamp(180px, 18vw, 320px);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

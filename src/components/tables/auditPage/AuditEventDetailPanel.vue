@@ -73,7 +73,9 @@ async function loadDetail() {
   detail.value = null
   try {
     const response = await getAuditEvent(props.item.eventId)
-    detail.value = unwrapApiResponse<AuditEventDetail>(response)
+    const data = unwrapApiResponse<AuditEventDetail>(response)
+    if (data.eventId !== props.item?.eventId) return
+    detail.value = { ...data, actionLabel: props.item.actionLabel || data.actionLabel, moduleLabel: props.item.moduleLabel || data.moduleLabel }
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : String(error)
   } finally {
