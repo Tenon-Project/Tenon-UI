@@ -631,6 +631,37 @@ describe('InstallProgressPanel', () => {
     wrapper.unmount()
   })
 
+  it('renders the auto-elevate switch in the retry form, prefilled from the task, and sends the flipped value', async () => {
+    apiMocks.getTaskApi.mockResolvedValue({
+      data: { task_id: 'task-1', action: 1, status: 4, auto_elevate_root: true, target_host: '192.0.2.50', error_message: 'SSH auth failed', logs: [] },
+    })
+    apiMocks.startApi.mockResolvedValue({ data: { task_id: 'task-2' } })
+    twoFactorMocks.collectOperationTwoFactorCode.mockResolvedValue('123456')
+
+    const wrapper = mount(InstallProgressPanel, {
+      props: { nodeUuid: 'node-1', taskId: 'task-1' },
+      global: { stubs },
+    })
+    await flushPromises()
+    await wrapper.findAll('button').find((b) => b.text().includes('retryWithNewCredential'))!.trigger('click')
+    await nextTick()
+
+    const card = wrapper.find('.install-progress__retry-card')
+    const switches = card.findAll('input[type="checkbox"]')
+    // 密码认证下重试表单与主表单一致：配置 SSH 登录密钥、允许未知主机、自动提权到 root
+    expect(switches.length).toBe(3)
+    expect((switches[2].element as HTMLInputElement).checked).toBe(true)
+
+    // 用户在弹窗内翻转开关：提交时发送翻转后的值
+    await switches[2].setValue(false)
+    await wrapper.find('input[aria-label="node.control.install.form.password"]').setValue('secret')
+    await wrapper.findAll('button').find((b) => b.text().includes('common.actions.confirm'))!.trigger('click')
+    await flushPromises()
+
+    expect(apiMocks.startApi).toHaveBeenCalledWith('node-1', expect.objectContaining({ auto_elevate_root: false }))
+    wrapper.unmount()
+  })
+
   it('falls back to defaults when no saved credential exists', async () => {
     apiMocks.getTaskApi.mockResolvedValue({
       data: { task_id: 'task-1', action: 1, status: 4, target_host: '192.0.2.50', error_message: 'SSH auth failed', logs: [] },

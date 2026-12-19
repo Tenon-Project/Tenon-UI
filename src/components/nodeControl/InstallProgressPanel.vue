@@ -162,7 +162,7 @@ const activeStageIndex = computed(() => {
     const step = String(log.step || '')
     if (step === 'complete') highest = Math.max(highest, 4)
     else if (step === 'waiting_online') highest = Math.max(highest, 3)
-    else if (step.startsWith('put_text:') || DEPLOY_STEPS.has(step)) highest = Math.max(highest, 2)
+    else if (step === 'put_text' || step.startsWith('put_text:') || DEPLOY_STEPS.has(step)) highest = Math.max(highest, 2)
     else if (step === 'prepare') highest = Math.max(highest, 1)
     else if (step === 'queued') highest = Math.max(highest, 0)
   }
@@ -897,6 +897,13 @@ onBeforeUnmount(() => {
               color="primary"
               hide-details
               :label="t('node.control.install.form.allowUnknownHost')"
+            />
+            <v-switch
+              v-model="retryAutoElevateRoot"
+              density="compact"
+              color="primary"
+              hide-details
+              :label="t('node.control.install.form.autoElevateRoot')"
             />
           </v-col>
         </v-row>

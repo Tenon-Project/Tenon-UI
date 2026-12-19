@@ -68,7 +68,9 @@ export function formatInstallStepLabel(
 ): string {
   const step = String(rawStep || '').trim()
   if (!step) return '--'
-  if (step.startsWith('put_text:')) {
+  // 后端 put_text 步骤现为定长 token（不再拼远程路径，规避 varchar(64) 溢出）；
+  // 旧任务日志仍可能携带 `put_text:<path>`，两种形状都映射到同一标签。
+  if (step === 'put_text' || step.startsWith('put_text:')) {
     return t('node.control.install.wizard.stepLabels.put_text')
   }
   const key = `node.control.install.wizard.stepLabels.${step}`
