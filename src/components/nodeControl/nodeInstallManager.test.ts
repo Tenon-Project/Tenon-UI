@@ -66,6 +66,14 @@ vi.mock('@/scripts/utils/dialogs', () => ({
   },
 }))
 
+const twoFactorMocks = vi.hoisted(() => ({
+  collectOperationTwoFactorCode: vi.fn(),
+}))
+
+vi.mock('@/shared/two-factor/operationGate', () => ({
+  collectOperationTwoFactorCode: () => twoFactorMocks.collectOperationTwoFactorCode(),
+}))
+
 vi.mock('@/scripts/utils/message', () => ({
   default: {
     showError: vi.fn(),
@@ -81,10 +89,20 @@ import dialogs from '@/scripts/utils/dialogs'
 import message from '@/scripts/utils/message'
 import NodeInstallManager from './nodeInstallManager.vue'
 
+const NODE_UUID = 'fc2bd0c4-b444-422e-9753-42a5bd2fc28b'
+/** 同一节点在地址栏里的另一种写法：不带连字符。 */
+const COMPACT_NODE_UUID = 'fc2bd0c4b444422e975342a5bd2fc28b'
+
 const stubs = {
   'v-alert': { template: '<div><slot /></div>' },
   'v-btn': { template: '<button :data-testid="$attrs[\'data-testid\']" @click="$emit(\'click\')"><slot /></button>' },
+  'v-card': { template: '<div class="v-card-stub"><slot /></div>' },
+  'v-card-text': { template: '<div><slot /></div>' },
   'v-chip': { template: '<span><slot /></span>' },
+  'v-dialog': {
+    props: ['modelValue'],
+    template: '<div v-if="modelValue" class="v-dialog-stub"><slot /></div>',
+  },
   'v-icon': { template: '<i><slot /></i>' },
   'v-progress-circular': { template: '<span />' },
   'v-progress-linear': { template: '<div />' },
@@ -107,6 +125,8 @@ describe('nodeInstallManager', () => {
     apiMocks.deleteApi.mockReset()
     ;(dialogs.confirm as any).mockReset()
     ;(dialogs.showVerifyTwoFactorDialog as any).mockReset()
+    twoFactorMocks.collectOperationTwoFactorCode.mockReset()
+    twoFactorMocks.collectOperationTwoFactorCode.mockResolvedValue('')
     ;(message.showError as any).mockReset()
     ;(message.showSuccess as any).mockReset()
   })
@@ -143,14 +163,11 @@ describe('nodeInstallManager', () => {
     })
     apiMocks.startApi.mockResolvedValue({ data: { task_id: 'task-1' } })
     ;(dialogs.confirm as any).mockResolvedValue(true)
-    ;(dialogs.showVerifyTwoFactorDialog as any).mockResolvedValue('123456')
+    twoFactorMocks.collectOperationTwoFactorCode.mockResolvedValue('123456')
 
     const wrapper = mount(NodeInstallManager, {
       props: {
         nodeUuid: 'node-123',
-        nodeBaseInfo: {
-          node_name: '测试节点',
-        },
       },
       global: {
         stubs,
@@ -170,11 +187,12 @@ describe('nodeInstallManager', () => {
     await flushPromises()
 
     expect(dialogs.confirm).toHaveBeenCalled()
-    expect(dialogs.showVerifyTwoFactorDialog).toHaveBeenCalled()
+    expect(twoFactorMocks.collectOperationTwoFactorCode).toHaveBeenCalled()
     expect(apiMocks.startApi).toHaveBeenCalledWith('node-123', {
       action: 'install',
       code: '123456',
       allow_unknown_host: false,
+      auto_elevate_root: true,
       use_saved_credential: false,
       ssh: {
         host: '10.0.0.8',
@@ -210,6 +228,7 @@ describe('nodeInstallManager', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('task-1')
     expect(wrapper.text()).toContain('download_binary')
+    expect(wrapper.get('[role="log"]').text()).toContain('下载二进制')
   })
 
   it('deletes the saved credential after confirmation and otp verification', async () => {
@@ -227,7 +246,7 @@ describe('nodeInstallManager', () => {
     apiMocks.listTasksApi.mockResolvedValue({ data: { list: [] } })
     apiMocks.deleteApi.mockResolvedValue({ data: {} })
     ;(dialogs.confirm as any).mockResolvedValue(true)
-    ;(dialogs.showVerifyTwoFactorDialog as any).mockResolvedValue('654321')
+    twoFactorMocks.collectOperationTwoFactorCode.mockResolvedValue('654321')
 
     const wrapper = mount(NodeInstallManager, {
       props: {
@@ -239,11 +258,13 @@ describe('nodeInstallManager', () => {
     })
 
     await flushPromises()
-    await wrapper.find('[data-testid="node-install-delete-credential"]').trigger('click')
+    const deleteButton = wrapper.find('[data-testid="node-install-delete-credential"]')
+    expect(deleteButton.attributes('color')).toBe('error')
+    await deleteButton.trigger('click')
     await flushPromises()
 
     expect(dialogs.confirm).toHaveBeenCalled()
-    expect(dialogs.showVerifyTwoFactorDialog).toHaveBeenCalled()
+    expect(twoFactorMocks.collectOperationTwoFactorCode).toHaveBeenCalled()
     expect(apiMocks.deleteApi).toHaveBeenCalledWith('node-123', '654321')
     expect(message.showSuccess).toHaveBeenCalled()
   })
@@ -255,9 +276,6 @@ describe('nodeInstallManager', () => {
     const wrapper = mount(NodeInstallManager, {
       props: {
         nodeUuid: 'node-123',
-        nodeBaseInfo: {
-          node_name: '测试节点',
-        },
       },
       global: {
         stubs,
@@ -336,7 +354,8 @@ describe('nodeInstallManager', () => {
 
     expect(wrapper.text()).toContain('task-waiting')
     expect(wrapper.text()).toContain('node.control.install.status.waiting_online')
-    expect(wrapper.text()).toContain('node.control.install.actions.cancel')
+    expect(wrapper.find('.node-install-active-task [aria-label="node.control.install.actions.cancel"]').exists()).toBe(true)
+    expect(wrapper.find('.node-install-active-task').text()).not.toContain('node.control.install.status.waiting_online')
   })
 
   it('renders compact private-key import controls for private-key auth', async () => {
@@ -398,5 +417,122 @@ describe('nodeInstallManager', () => {
       null,
       'node.control.install.messages.privateKeyLoaded(name=id_ed25519)',
     )
+  })
+
+  it('shows a progress entry for the latest install task and opens its progress', async () => {
+    apiMocks.getCredentialApi.mockResolvedValue({ data: { exists: false } })
+    apiMocks.listTasksApi.mockResolvedValue({
+      data: { list: [{ task_id: 'task-failed', node_uuid: 'node-123', action: 1, status: 4, target_host: '10.0.0.8' }] },
+    })
+    apiMocks.getTaskApi.mockResolvedValue({
+      data: { task_id: 'task-failed', node_uuid: 'node-123', action: 1, status: 4, target_host: '10.0.0.8', error_message: 'boom', logs: [] },
+    })
+
+    const wrapper = mount(NodeInstallManager, {
+      props: { nodeUuid: 'node-123' },
+      global: { stubs },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="node-install-progress-dialog"]').exists()).toBe(false)
+    const entry = wrapper.find('[data-testid="node-install-progress"]')
+    expect(entry.exists()).toBe(true)
+    expect(entry.attributes('aria-label')).toBe('node.control.install.wizard.steps.progress')
+    expect(wrapper.find('.node-install-panel__toolbar [data-testid="node-install-progress"]').exists()).toBe(false)
+
+    await entry.trigger('click')
+    await flushPromises()
+
+    expect(apiMocks.getTaskApi).toHaveBeenLastCalledWith('node-123', 'task-failed')
+    const dialog = wrapper.find('[data-testid="node-install-progress-dialog"]')
+    expect(dialog.exists()).toBe(true)
+    expect(dialog.text()).toContain('boom')
+    expect(dialog.text()).toContain('retryWithNewCredential')
+  })
+
+  it('keeps the progress entry on the latest install task when a newer uninstall exists', async () => {
+    apiMocks.getCredentialApi.mockResolvedValue({ data: { exists: false } })
+    apiMocks.listTasksApi.mockResolvedValue({
+      data: {
+        list: [
+          { task_id: 'task-uninstall', node_uuid: 'node-123', action: 3, status: 3 },
+          { task_id: 'task-install', node_uuid: 'node-123', action: 1, status: 4 },
+        ],
+      },
+    })
+    apiMocks.getTaskApi.mockResolvedValue({ data: { task_id: 'task-install', status: 4, logs: [] } })
+
+    const wrapper = mount(NodeInstallManager, {
+      props: { nodeUuid: 'node-123' },
+      global: { stubs },
+    })
+    await flushPromises()
+
+    await wrapper.find('[data-testid="node-install-progress"]').trigger('click')
+    await flushPromises()
+
+    expect(apiMocks.getTaskApi).toHaveBeenLastCalledWith('node-123', 'task-install')
+  })
+
+  it('hides the progress entry when the node has no install task', async () => {
+    apiMocks.getCredentialApi.mockResolvedValue({ data: { exists: false } })
+    apiMocks.listTasksApi.mockResolvedValue({
+      data: { list: [{ task_id: 'task-uninstall', node_uuid: 'node-123', action: 3, status: 3 }] },
+    })
+
+    const wrapper = mount(NodeInstallManager, {
+      props: { nodeUuid: 'node-123' },
+      global: { stubs },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="node-install-progress"]').exists()).toBe(false)
+  })
+
+  it('ingests stream updates only for the current node, whatever spelling the link used', async () => {
+    apiMocks.getCredentialApi.mockResolvedValue({ data: { exists: false } })
+    apiMocks.listTasksApi.mockResolvedValue({ data: { list: [] } })
+
+    const wrapper = mount(NodeInstallManager, {
+      props: { nodeUuid: COMPACT_NODE_UUID },
+      global: { stubs },
+    })
+    await flushPromises()
+    const client = MockNodeInstallTaskStreamClient.instances[0]
+    expect(client).toBeDefined()
+
+    client!.emit({ task_id: 'task-other', node_uuid: '11111111-2222-3333-4444-555555555555', action: 1, status: 2 })
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('task-other')
+
+    // 任务流里是接口返回的标准写法，与地址栏里不带连字符的写法指向同一节点。
+    client!.emit({ task_id: 'task-own', node_uuid: NODE_UUID, action: 1, status: 2, target_host: '10.0.0.8' })
+    await flushPromises()
+    expect(wrapper.text()).toContain('task-own')
+  })
+
+  it('silently reconciles snapshots on initial subscription and reconnect', async () => {
+    apiMocks.getCredentialApi.mockResolvedValue({ data: { exists: false } })
+    apiMocks.listTasksApi.mockResolvedValue({ data: { list: [] } })
+
+    const wrapper = mount(NodeInstallManager, {
+      props: { nodeUuid: 'node-123' },
+      global: { stubs },
+    })
+    await flushPromises()
+    expect(apiMocks.listTasksApi).toHaveBeenCalledTimes(1)
+
+    const client = MockNodeInstallTaskStreamClient.instances[0]
+    client.options.onStatus('open')
+    await flushPromises()
+    expect(apiMocks.listTasksApi).toHaveBeenCalledTimes(2)
+
+    // 断线重连后补拉一次，接住没有订阅期间的任务变更；不弹提示。
+    client.options.onStatus('reconnecting')
+    client.options.onStatus('open')
+    await flushPromises()
+
+    expect(apiMocks.listTasksApi).toHaveBeenCalledTimes(3)
+    expect(message.showSuccess).not.toHaveBeenCalled()
   })
 })

@@ -58,7 +58,7 @@ export const NODE_OPERATION_SPECS: readonly NodeOperationSpec[] = Object.freeze(
   operation({ id: 'files', group: 'operate', labelKey: 'node.control.tabs.files', icon: 'mdi-folder-outline', availability: 'online', requiredPermissions: ['node.file.list', 'node.file.read', 'node.file.write'], componentName: 'FilePanel', load: () => import('../panels/FilePanel.vue') }),
   operation({ id: 'remote-desktop', group: 'operate', labelKey: 'node.control.tabs.remoteDesktop', icon: 'mdi-remote-desktop', availability: 'online', requiredPermissions: ['node.remote_desktop'], componentName: 'RemoteDesktopPanel', load: () => import('../panels/RemoteDesktopPanel.vue') }),
   operation({ id: 'containers', group: 'operate', labelKey: 'node.control.tabs.docker', icon: 'mdi-docker', availability: 'online', requiredPermissions: ['node.docker.read', 'node.docker.write'], componentName: 'DockerPanel', load: () => import('../panels/DockerPanel.vue') }),
-  operation({ id: 'install', group: 'maintain', labelKey: 'node.control.tabs.install', icon: 'mdi-cloud-download-outline', availability: 'always', requiredPermissions: ['node.edit', 'node.maintenance.execute'], componentName: 'InstallPanel', load: () => import('../panels/InstallPanel.vue') }),
+  operation({ id: 'install', group: 'maintain', labelKey: 'node.control.tabs.install', icon: 'mdi-cloud-download-outline', availability: 'always', requiredPermissions: ['node.edit'], componentName: 'InstallPanel', load: () => import('../panels/InstallPanel.vue') }),
   operation({ id: 'system-maintenance', group: 'maintain', labelKey: 'node.control.tabs.systemMaintenance', icon: 'mdi-update', availability: 'always', requiredPermissions: ['node.maintenance.read', 'node.maintenance.execute', 'node.maintenance.manage'], componentName: 'SystemMaintenancePanel', load: () => import('../panels/SystemMaintenancePanel.vue') }),
   operation({ id: 'system-management', group: 'maintain', labelKey: 'node.control.tabs.systemManagement', icon: 'mdi-security-network', availability: 'always', requiredPermissions: ['node.service.read', 'node.firewall.read', 'node.logs.read', 'node.diagnostics.read', 'node.inventory.read', 'node.patch.read', 'node.vulnerability.read'], componentName: 'SystemManagementPanel', load: () => import('../panels/SystemManagementPanel.vue') }),
   operation({ id: 'access-control', group: 'maintain', labelKey: 'node.control.tabs.accessControl', icon: 'mdi-shield-account-outline', availability: 'always', requiredPermissions: ['node.access.manage'], componentName: 'AccessControlPanel', load: () => import('../panels/AccessControlPanel.vue') }),
@@ -117,10 +117,10 @@ const normalizeOperationId = (value: unknown): string => {
   return LEGACY_OPERATION_IDS[candidate] || ''
 }
 
-export const resolveNodeOperationId = (query: NodeOperationQuery, lastOperationId = ''): string => (
+/** 解析 URL 请求的功能域：panel 优先于旧版 tab 参数，两者都未指定时回落到状态页。 */
+export const resolveNodeOperationId = (query: NodeOperationQuery): string => (
   normalizeOperationId(query.panel) ||
   normalizeOperationId(query.tab) ||
-  normalizeOperationId(lastOperationId) ||
   'overview'
 )
 

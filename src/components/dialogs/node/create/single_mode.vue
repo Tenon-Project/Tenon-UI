@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { ref, computed, reactive } from 'vue'
+import { ref, computed, reactive, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import InputTag from '@/components/input/inputTag.vue'
 import SelectNodeGroup from '@/components/input/selectNodeGroup.vue'
 import SelectAuthRestrictionsMethod from '@/components/input/selectAuthRestrictionsMethod.vue'
 import validate from '@/scripts/utils/validate'
-import message from '@/scripts/utils/message'
 import node_manager from '@/shared/api/node_manager'
 import { startNodeInstallApi, type NodeInstallAuthMethod } from '@/shared/api/node_install'
+import { collectOperationTwoFactorCode } from '@/shared/two-factor/operationGate'
 
 const { t } = useI18n()
 
@@ -41,7 +41,8 @@ const installForm = reactive({
   sshPassphrase: '',
   allowUnknownHost: false,
   enableDocker: false,
-  otpCode: '',
+  provisionSshKey: false,
+  autoElevate: true,
 })
 const installErrors = ref<string[]>([])
 
@@ -53,6 +54,52 @@ const authValueLabel = computed(() => {
     default: return ''
   }
 })
+
+// 节点 IP 联动：表单里「允许的IP地址」与 SSH「目标主机」是同一台机器的两个入口，
+// 任一处填入有效 IP 时另一处自动带出；两处已有不同值时视为手动修改，不再互写。
+// host→auth 方向在 sshHost 的 watch 中处理（含开关切换后的空值回填）；
+// auth→host 方向由 value 的 watch 持续处理，本函数仅补齐启用/切换方式时的空值回填。
+// 极端序列（先清空 host 再切换开关）不做反向回填，由提交时 host 必填校验兜底。
+function fillAuthValueFromHost() {
+  const auth = authRestrictions.value
+  if (!auth.enable || auth.method !== 2) return
+  const host = (installForm.sshHost || '').trim()
+  const value = (auth.value ?? '').trim()
+  if (host && !value && validate.validateIpAddress(host)) {
+    auth.value = host
+  }
+}
+
+watch(
+  () => installForm.sshHost,
+  (host, oldHost) => {
+    const current = (host || '').trim()
+    if (!current || !validate.validateIpAddress(current)) return
+    const auth = authRestrictions.value
+    if (!auth.enable || auth.method !== 2) return
+    const value = (auth.value ?? '').trim()
+    if (!value || value === (oldHost ?? '').trim()) {
+      auth.value = current
+    }
+  }
+)
+
+watch(
+  () => authRestrictions.value.value,
+  (value, oldValue) => {
+    const current = (value ?? '').trim()
+    if (!current || !validate.validateIpAddress(current)) return
+    const host = (installForm.sshHost ?? '').trim()
+    if (!host || host === (oldValue ?? '').trim()) {
+      installForm.sshHost = current
+    }
+  }
+)
+
+watch(
+  () => [authRestrictions.value.enable, authRestrictions.value.method],
+  () => fillAuthValueFromHost()
+)
 
 function clearAuthErrors() {
   authMethodErrors.value = []
@@ -120,10 +167,6 @@ function validateInstallForm(): boolean {
     installErrors.value = [t('node.control.install.validation.privateKeyRequired')]
     return false
   }
-  if (!installForm.otpCode) {
-    installErrors.value = [t('user.init.validation.verifyCodeRequired')]
-    return false
-  }
   return true
 }
 
@@ -135,6 +178,13 @@ async function submit() {
   }
   if (!validateAuthValue()) return
   if (autoInstall.value && !validateInstallForm()) return
+
+  let code = ''
+  if (autoInstall.value) {
+    const twoFactorCode = await collectOperationTwoFactorCode()
+    if (twoFactorCode === null) return
+    code = twoFactorCode
+  }
 
   submitting.value = true
   try {
@@ -161,8 +211,11 @@ async function submit() {
 
     const installRes = await startNodeInstallApi(nodeUuid, {
       action: 'install',
-      code: installForm.otpCode,
+      code,
       allow_unknown_host: installForm.allowUnknownHost,
+      enable_docker: installForm.enableDocker,
+      ...(installForm.provisionSshKey && (installForm.sshAuthMethod === 'password') ? { provision_ssh_key: true } : {}),
+      auto_elevate_root: installForm.autoElevate,
       use_saved_credential: false,
       ssh: {
         host: installForm.sshHost,
@@ -276,6 +329,8 @@ defineExpose({ submit })
           required
           :label="authValueLabel"
           :error-messages="authValueErrors"
+          :hint="$t('node.security.allowedIpSyncHint')"
+          persistent-hint
           @update:model-value="authValueErrors = []"
         />
       </div>
@@ -320,6 +375,7 @@ defineExpose({ submit })
           />
           <v-text-field
             v-model="installForm.sshPort"
+            class="single-node-install__port"
             density="comfortable"
             variant="outlined"
             type="number"
@@ -329,6 +385,7 @@ defineExpose({ submit })
           />
           <v-text-field
             v-model="installForm.sshUsername"
+            class="single-node-install__username"
             density="comfortable"
             variant="outlined"
             required
@@ -337,6 +394,7 @@ defineExpose({ submit })
           />
           <v-select
             v-model="installForm.sshAuthMethod"
+            class="single-node-install__auth-method"
             density="comfortable"
             variant="outlined"
             required
@@ -350,6 +408,7 @@ defineExpose({ submit })
           <v-text-field
             v-if="installForm.sshAuthMethod === 'password'"
             v-model="installForm.sshPassword"
+            class="single-node-install__secret"
             type="password"
             density="comfortable"
             variant="outlined"
@@ -371,6 +430,7 @@ defineExpose({ submit })
           <v-text-field
             v-if="installForm.sshAuthMethod === 'private_key'"
             v-model="installForm.sshPassphrase"
+            class="single-node-install__passphrase"
             type="password"
             density="comfortable"
             variant="outlined"
@@ -378,21 +438,6 @@ defineExpose({ submit })
             hide-details="auto"
           />
         </div>
-      </div>
-
-      <div class="single-node-install__linear-group" data-testid="single-node-install-security-group">
-        <div class="single-node-install__group-title">
-          <v-icon icon="mdi-two-factor-authentication" size="15" />
-          <span>{{ $t('node.control.install.sections.security') }}</span>
-        </div>
-        <v-text-field
-          v-model="installForm.otpCode"
-          density="comfortable"
-          variant="outlined"
-          required
-          :label="$t('common.feedback.verifyCode')"
-          hide-details="auto"
-        />
       </div>
 
       <div class="single-node-install__linear-group single-node-install__linear-group--advanced" data-testid="single-node-install-advanced-group">
@@ -413,6 +458,17 @@ defineExpose({ submit })
           hide-details
           inset
           :label="$t('node.control.install.wizard.enableDocker')"
+        />
+        <v-switch v-if="installForm.sshAuthMethod === 'password'" v-model="installForm.provisionSshKey"
+          color="primary" density="compact" hide-details inset
+          :label="$t('node.control.install.form.provisionSshKey')" />
+        <v-switch v-model="installForm.autoElevate"
+          density="compact"
+          hide-details
+          inset
+          :label="$t('node.control.install.form.autoElevateRoot')"
+          :hint="$t('node.control.install.form.autoElevateRootHint')"
+          persistent-hint
         />
       </div>
       <v-alert v-if="installErrors.length" type="error" variant="tonal" density="compact" class="single-node-install__alert">
@@ -535,15 +591,13 @@ defineExpose({ submit })
 
 .single-node-install__ssh-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(84px, 0.4fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 
 .single-node-install__host,
-.single-node-install__private-key {
-  grid-column: 1 / -1;
-}
-
+.single-node-install__private-key,
+.single-node-install__passphrase,
 .single-node-install__alert {
   grid-column: 1 / -1;
 }

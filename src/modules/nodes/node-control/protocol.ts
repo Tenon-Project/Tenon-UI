@@ -18,7 +18,7 @@ export interface NodeControlBaseInfo {
   node_uuid: string
   node_name: string
   node_online: boolean
-  node_description: string
+  node_description: string | null
   node_group_id: number | null
   node_group: string | null
   node_tags: unknown[]
@@ -115,6 +115,8 @@ export interface NodeControlMessage {
 
 export interface NodeControlInboundMessageMap {
   init: NodeControlInitPayload
+  /** 客户端补读概览后自行合成的事件，网关不会推送。 */
+  'overview:refresh': NodeControlInitPayload
   'node:update_usage_data': unknown
   'node:online': NodeControlStatusPayload | undefined
   'node:offline': NodeControlStatusPayload | undefined

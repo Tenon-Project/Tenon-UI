@@ -16,6 +16,5 @@ withDefaults(defineProps<{
 <template>
   <node-install-manager
     :node-uuid="baseInfo?.node_uuid || nodeUuid"
-    :node-base-info="baseInfo"
   />
 </template>

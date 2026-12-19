@@ -80,23 +80,27 @@ describe('node operation registry', () => {
     expect(new Set(NODE_WORKSPACE_KEPT_PANEL_NAMES).size).toBe(NODE_OPERATION_SPECS.length)
   })
 
-  it('restores panel query state before local state and decodes existing agent deep links', () => {
-    expect(resolveNodeOperationId({ panel: 'files', tab: 'Docker' }, 'terminal')).toBe('files')
-    expect(resolveNodeOperationId({ tab: 'SystemMaintenance' }, 'terminal')).toBe('system-maintenance')
-    expect(resolveNodeOperationId({}, 'remote-desktop')).toBe('remote-desktop')
-    expect(resolveNodeOperationId({ panel: 'unknown' }, 'unknown')).toBe('overview')
+  it('restores the requested panel from the query and decodes existing agent deep links', () => {
+    expect(resolveNodeOperationId({ panel: 'files', tab: 'Docker' })).toBe('files')
+    expect(resolveNodeOperationId({ tab: 'SystemMaintenance' })).toBe('system-maintenance')
+    expect(resolveNodeOperationId({})).toBe('overview')
+    expect(resolveNodeOperationId({ panel: 'unknown' })).toBe('overview')
   })
 
   it('hides privileged panels fail-closed when effectivePermissions is null or empty', () => {
     const overview = findNodeOperation('overview')
     const terminal = findNodeOperation('terminal')
     const accessControl = findNodeOperation('access-control')
+    const install = findNodeOperation('install')
     expect(isNodeOperationVisible(overview, null)).toBe(true)
     expect(isNodeOperationVisible(terminal, null)).toBe(false)
     expect(isNodeOperationVisible(accessControl, null)).toBe(false)
     expect(isNodeOperationVisible(terminal, [])).toBe(false)
     expect(isNodeOperationVisible(terminal, ['node.terminal.connect'])).toBe(true)
     expect(isNodeOperationVisible(accessControl, ['*'])).toBe(true)
+    // 远程安装的全部接口都要求 node.edit，入口权限与之保持一致。
+    expect(isNodeOperationVisible(install, ['node.edit'])).toBe(true)
+    expect(isNodeOperationVisible(install, ['node.view', 'node.maintenance.execute'])).toBe(false)
   })
 
   it('loads an implementation for every registered operation', async () => {

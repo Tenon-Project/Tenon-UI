@@ -6,6 +6,7 @@ export default defineConfig({
     'tests/security/plugin-runtime.spec.ts',
     'tests/security/route-permission.spec.ts',
     'tests/security/token-storage.spec.ts',
+    'tests/security/node-install-status.spec.ts',
   ],
   testIgnore: ['tests/e2e/node-gateway-live.spec.ts'],
   timeout: 30_000,

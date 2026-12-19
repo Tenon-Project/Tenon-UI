@@ -2,7 +2,7 @@
  * 节点远程安装状态与步骤格式化共享工具，供 InstallProgressPanel 与 nodeInstallManager 共用。
  */
 
-export type NodeInstallStatusKey = 'pending' | 'running' | 'success' | 'failed' | 'canceled' | 'waiting_online'
+export type NodeInstallStatusKey = 'pending' | 'running' | 'success' | 'failed' | 'canceled' | 'waiting_online' | 'waiting_sudo_password'
 
 export function normalizeInstallStatus(status: number | string | undefined): NodeInstallStatusKey {
   const num = Number(status)
@@ -13,10 +13,11 @@ export function normalizeInstallStatus(status: number | string | undefined): Nod
     4: 'failed',
     5: 'canceled',
     6: 'waiting_online',
+    7: 'waiting_sudo_password',
   }
   if (map[num]) return map[num]
   const raw = String(status || 'pending')
-  if (['pending', 'running', 'success', 'failed', 'canceled', 'waiting_online'].includes(raw)) {
+  if (['pending', 'running', 'success', 'failed', 'canceled', 'waiting_online', 'waiting_sudo_password'].includes(raw)) {
     return raw as NodeInstallStatusKey
   }
   return 'pending'
@@ -32,6 +33,8 @@ export function installStatusColor(status: number | string | undefined): string 
       return 'grey'
     case 'waiting_online':
       return 'info'
+    case 'waiting_sudo_password':
+      return 'warning'
     default:
       return 'primary'
   }
@@ -47,13 +50,15 @@ export function installStatusIcon(status: number | string | undefined): string {
       return 'mdi-cancel'
     case 'waiting_online':
       return 'mdi-clock-outline'
+    case 'waiting_sudo_password':
+      return 'mdi-key-variant'
     default:
       return ''
   }
 }
 
 export function isInstallRunningStatus(status: number | string | undefined): boolean {
-  return ['pending', 'running', 'waiting_online'].includes(normalizeInstallStatus(status))
+  return ['pending', 'running', 'waiting_online', 'waiting_sudo_password'].includes(normalizeInstallStatus(status))
 }
 
 export function formatInstallStepLabel(

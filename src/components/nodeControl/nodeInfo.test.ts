@@ -22,6 +22,8 @@ describe('nodeInfo', () => {
         node_base_info: {
           node_name: 'node-1',
           node_uuid: 'node-1',
+          node_online: false,
+          node_group_id: null,
           node_group: null,
           node_description: null,
           node_tags: [],

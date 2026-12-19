@@ -81,7 +81,15 @@ export class NodeControlClient implements NodeControlPort {
     await this._openSocket(generation)
   }
 
-  private async _loadOverview(generation: number, nodeUuid: string) {
+  /**
+   * 重新读取节点基础信息与最新快照，结果经 `overview:refresh` 推送。
+   * 与建连时的 `init` 分开：补读只用来填满概览，不重置连接和上下线状态。
+   */
+  refreshOverview(): Promise<void> {
+    return this._loadOverview(this.connectGeneration, this.nodeUuid, 'overview:refresh')
+  }
+
+  private async _loadOverview(generation: number, nodeUuid: string, action: 'init' | 'overview:refresh' = 'init') {
     try {
       const res = await getNodeOverviewApi(nodeUuid)
       if (generation !== this.connectGeneration || !this.reconnectEnabled) return
@@ -90,7 +98,7 @@ export class NodeControlClient implements NodeControlPort {
       const normalized = 'base_info' in payload
         ? payload
         : { base_info: payload, usage: payload.usage ?? null }
-      this._emit('init', normalized)
+      this._emit(action, normalized)
     } catch (error) {
       console.warn('[NodeControl] overview load failed', error)
     }

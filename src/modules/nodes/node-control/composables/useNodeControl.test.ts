@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => {
   return {
     connect: vi.fn(),
     disconnect: vi.fn(),
+    refreshOverview: vi.fn((): Promise<void> => Promise.resolve()),
     subscribe: vi.fn((action: string, handler: (data: unknown) => void) => {
       handlers[action] = handler
       return vi.fn(() => {
@@ -28,6 +29,7 @@ vi.mock('../api/NodeControlClient', () => ({
   NodeControlClient: class MockNodeControlClient {
     connect = (nodeUuid: string) => mocks.connect(nodeUuid)
     disconnect = () => mocks.disconnect()
+    refreshOverview = () => mocks.refreshOverview()
     subscribe = (action: string, handler: (data: unknown) => void) =>
       mocks.subscribe(action, handler)
     subscribeConnection = (handler: (snapshot: { status: string; nodeUuid: string; reconnectAttempt: number; error: string | null }) => void) =>
@@ -35,7 +37,14 @@ vi.mock('../api/NodeControlClient', () => ({
   },
 }))
 
-import { useNodeControl } from './useNodeControl'
+import { OVERVIEW_REFRESH_MIN_INTERVAL_MS, useNodeControl } from './useNodeControl'
+
+/** 概览里还没有节点基础信息时的真实响应形状：base_info 是对象，系统信息与用量为空。 */
+const unreportedBaseInfo = { node_uuid: 'node-123', node_name: 'node-123', node_online: false, node_system_info: null }
+
+// 补读有最小间隔，用可控时钟验证“间隔内的帧不触发、间隔后的帧才触发”。
+let now = 0
+vi.spyOn(Date, 'now').mockImplementation(() => now)
 
 const Host = defineComponent({
   setup() {
@@ -68,8 +77,10 @@ const EmptyTargetHost = defineComponent({
 
 describe('useNodeControl', () => {
   beforeEach(() => {
+    now = 0
     mocks.connect.mockClear()
     mocks.disconnect.mockClear()
+    mocks.refreshOverview.mockClear()
     mocks.subscribe.mockClear()
     mocks.subscribeConnection.mockClear()
     Object.keys(mocks.handlers).forEach((key) => {
@@ -163,6 +174,114 @@ describe('useNodeControl', () => {
     mocks.handlers['node:offline'](undefined)
     await nextTick()
     expect(wrapper.vm.online).toBe(false)
+
+    wrapper.unmount()
+  })
+
+  it('reloads the overview when a node comes online before its system info was reported', async () => {
+    const wrapper = mount(Host)
+    await nextTick()
+    expect(mocks.refreshOverview).not.toHaveBeenCalled()
+
+    // 未上报过的节点上线：页面手里的概览没有系统信息也没有用量，补读一次把状态页填满。
+    mocks.handlers.init({ base_info: unreportedBaseInfo, usage: null })
+    mocks.handlers['node:online']({ node_uuid: 'node-123', node_online: true })
+    await nextTick()
+    expect(wrapper.vm.online).toBe(true)
+    expect(mocks.refreshOverview).toHaveBeenCalledTimes(1)
+
+    wrapper.unmount()
+  })
+
+  it('does not reload the overview when a node with complete info comes back online', async () => {
+    const wrapper = mount(Host)
+    await nextTick()
+    mocks.handlers.init({
+      base_info: { node_uuid: 'node-123', node_name: 'node-123', node_online: false, node_system_info: { hostname: 'gpu-server' } },
+      usage: { cpu: 12 },
+    })
+    mocks.handlers['node:online']({ node_uuid: 'node-123', node_online: true })
+    mocks.handlers['node:update_usage_data']({ cpu: 13 })
+    await nextTick()
+    expect(mocks.refreshOverview).not.toHaveBeenCalled()
+
+    wrapper.unmount()
+  })
+
+  it('fills node info and usage from the refreshed overview while keeping the online state from events', async () => {
+    const wrapper = mount(Host)
+    await nextTick()
+    mocks.handlers.init({ base_info: unreportedBaseInfo, usage: null })
+    mocks.handlers['node:online']({ node_uuid: 'node-123', node_online: true })
+
+    // 补读到的快照取自上线之前、仍标着离线：在线状态以事件为准，不能被快照翻回去。
+    mocks.handlers['overview:refresh']({
+      base_info: {
+        node_uuid: 'node-123',
+        node_name: 'node-123',
+        node_online: false,
+        node_system_info: { hostname: 'gpu-server' },
+      },
+      usage: { cpu: 12 },
+    })
+    await nextTick()
+    expect(wrapper.vm.online).toBe(true)
+    expect(wrapper.vm.baseInfo).toEqual({
+      node_uuid: 'node-123',
+      node_name: 'node-123',
+      node_online: true,
+      node_system_info: { hostname: 'gpu-server' },
+    })
+    expect(wrapper.vm.usageData).toEqual({ cpu: 12 })
+
+    // 信息齐了之后的用量帧不再触发补读。
+    now += OVERVIEW_REFRESH_MIN_INTERVAL_MS
+    mocks.handlers['node:update_usage_data']({ cpu: 13 })
+    await nextTick()
+    expect(mocks.refreshOverview).toHaveBeenCalledTimes(1)
+
+    wrapper.unmount()
+  })
+
+  it('reloads on later usage frames while node info is still missing, one request at a time', async () => {
+    let finishRefresh: () => void = () => {}
+    mocks.refreshOverview.mockReturnValueOnce(new Promise<void>((resolve) => {
+      finishRefresh = resolve
+    }))
+    const wrapper = mount(Host)
+    await nextTick()
+    mocks.handlers.init({ base_info: unreportedBaseInfo, usage: null })
+    mocks.handlers['node:online']({ node_uuid: 'node-123', node_online: true })
+    await nextTick()
+    expect(mocks.refreshOverview).toHaveBeenCalledTimes(1)
+
+    // 上一次补读还没回来时又来了用量帧：不叠加请求。
+    now += OVERVIEW_REFRESH_MIN_INTERVAL_MS - 500
+    mocks.handlers['node:update_usage_data']({ cpu: 1 })
+    await nextTick()
+    expect(mocks.refreshOverview).toHaveBeenCalledTimes(1)
+
+    // 基础信息在握手之后才上报：这次补读回来时仍然没有，间隔内先不重读。
+    finishRefresh()
+    await Promise.resolve()
+    mocks.handlers['overview:refresh']({ base_info: unreportedBaseInfo, usage: { cpu: 1 } })
+    mocks.handlers['node:update_usage_data']({ cpu: 2 })
+    await nextTick()
+    expect(mocks.refreshOverview).toHaveBeenCalledTimes(1)
+
+    // 间隔过后下一帧用量到达再读一次。
+    now += OVERVIEW_REFRESH_MIN_INTERVAL_MS
+    mocks.handlers['node:update_usage_data']({ cpu: 3 })
+    await nextTick()
+    expect(mocks.refreshOverview).toHaveBeenCalledTimes(2)
+
+    // 节点离线后不再补读。
+    mocks.handlers['node:offline']({ node_uuid: 'node-123', node_online: false })
+    now += OVERVIEW_REFRESH_MIN_INTERVAL_MS
+    mocks.handlers['node:update_usage_data']({ cpu: 4 })
+    await nextTick()
+    expect(wrapper.vm.online).toBe(false)
+    expect(mocks.refreshOverview).toHaveBeenCalledTimes(2)
 
     wrapper.unmount()
   })

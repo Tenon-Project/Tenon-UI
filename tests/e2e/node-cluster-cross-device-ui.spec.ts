@@ -318,6 +318,8 @@ async function assertNoHorizontalOrTextOverflow(page: Page, label: string, scope
 }
 
 async function navigateWorkspace(page: Page, routeName: string, label: RegExp, navigation: 'rail' | 'select'): Promise<void> {
+  // crossfade 过渡期间新旧导航并存，先等待工作区收敛到单实例再交互。
+  await expect(page.locator('.cluster-workspace')).toHaveCount(1)
   if (navigation === 'rail') {
     await page.getByRole('navigation', { name: '集群工作区功能' }).getByRole('button', { name: label }).click()
   } else {
@@ -356,7 +358,10 @@ async function assertAllWorkspaceRoutesReachable(page: Page, navigation: 'rail' 
   ] as const
   for (const [routeName, label] of sections) {
     await navigateWorkspace(page, routeName, label, navigation)
-    await expect(page).toHaveURL(new RegExp(`/node_manager/cluster/workspace/[^?]+\\?group_id=${GROUP_ID}$`))
+    // 开发服务器首次按需编译路由 chunk 可能超过默认 10s，这里只放宽等待，不放宽断言目标。
+    await expect(page).toHaveURL(new RegExp(`/node_manager/cluster/workspace/[^?]+\\?group_id=${GROUP_ID}$`), { timeout: 30_000 })
+    // crossfade 过渡期间新旧视图并存，等待过渡收敛到单一内容容器。
+    await expect(page.locator('.cluster-workspace__content')).toHaveCount(1)
     await expect(page.locator('.cluster-workspace__content')).toBeVisible()
   }
 }
@@ -376,7 +381,8 @@ test.describe('节点与集群跨设备 UI 回归', () => {
 
       await expect(page.getByRole('heading', { name: '节点列表' })).toBeVisible()
       await expect(page.getByText('生产节点一号', { exact: true })).toBeVisible()
-      await page.getByRole('button', { name: '添加节点' }).click()
+      await expect(page.locator('.tools-bar__add')).toHaveAccessibleName('添加节点')
+      await page.locator('.tools-bar__add').click()
 
       const addNodeDialog = page.getByRole('dialog')
       await expect(addNodeDialog).toBeVisible()
@@ -389,6 +395,85 @@ test.describe('节点与集群跨设备 UI 回归', () => {
       await expect(addNodeDialog).toBeHidden()
       await assertNoHorizontalOrTextOverflow(page, `节点列表 / ${viewport.name}`)
     }
+
+    expect(pageErrors).toEqual([])
+  })
+
+  test('添加节点高级选项开关用主题色区分开与关', async ({ page }) => {
+    const pageErrors: string[] = []
+    page.on('pageerror', error => pageErrors.push(error.message))
+    await loginAsCrossDeviceOperator(page)
+    await mockNodeAndClusterApi(page)
+
+    await page.setViewportSize(viewports[0])
+    await page.goto('/node_manager/nodeList')
+    await expect(page.getByRole('heading', { name: '节点列表' })).toBeVisible()
+    await expect(page.getByText('生产节点一号', { exact: true })).toBeVisible()
+    await page.locator('.tools-bar__add').click()
+
+    const addNodeDialog = page.getByRole('dialog')
+    await addNodeDialog.locator('.single-node-install .single-node-option-row input[type="checkbox"]').click()
+
+    const advancedGroup = addNodeDialog.getByTestId('single-node-install-advanced-group')
+    await expect(advancedGroup.getByText('高级选项', { exact: true })).toBeVisible()
+    const switches = advancedGroup.locator('.v-switch')
+    await expect(switches).toHaveCount(3)
+    // 第三个是「自动提权到 root 安装」，默认开启；前两个默认关闭。
+    await expect(switches.nth(0).locator('input[type="checkbox"]')).not.toBeChecked()
+    await expect(switches.nth(1).locator('input[type="checkbox"]')).not.toBeChecked()
+    await expect(switches.nth(2).locator('input[type="checkbox"]')).toBeChecked()
+
+    for (let index = 0; index < 3; index += 1) {
+      const control = switches.nth(index)
+      const track = control.locator('.v-switch__track')
+      const input = control.locator('input[type="checkbox"]')
+      if (await input.isChecked()) await input.click()
+      await expect(input).not.toBeChecked()
+      await expect(track).not.toHaveClass(/bg-primary/)
+      const offColor = await track.evaluate(element => getComputedStyle(element).backgroundColor)
+
+      await input.click()
+      await expect(input).toBeChecked()
+      await expect(track).toHaveClass(/bg-primary/)
+      await expect
+        .poll(() => track.evaluate(element => getComputedStyle(element).backgroundColor))
+        .not.toBe(offColor)
+    }
+
+    expect(pageErrors).toEqual([])
+  })
+
+  test('自动安装表单不常驻二次验证输入，SSH 字段等宽排布', async ({ page }) => {
+    const pageErrors: string[] = []
+    page.on('pageerror', error => pageErrors.push(error.message))
+    await loginAsCrossDeviceOperator(page)
+    await mockNodeAndClusterApi(page)
+
+    await page.setViewportSize(viewports[0])
+    await page.goto('/node_manager/nodeList')
+    await expect(page.getByText('生产节点一号', { exact: true })).toBeVisible()
+    await page.locator('.tools-bar__add').click()
+
+    const addNodeDialog = page.getByRole('dialog')
+    await addNodeDialog.locator('.single-node-install .single-node-option-row input[type="checkbox"]').click()
+
+    const sshGroup = addNodeDialog.getByTestId('single-node-install-ssh-group')
+    await expect(sshGroup).toBeVisible()
+    await expect(addNodeDialog.getByTestId('single-node-install-security-group')).toHaveCount(0)
+    await expect(sshGroup.getByLabel('验证码')).toHaveCount(0)
+
+    const hostBox = await sshGroup.getByLabel(/目标主机/).boundingBox()
+    const portBox = await sshGroup.getByLabel(/端口/).boundingBox()
+    const usernameBox = await sshGroup.getByLabel(/用户名/).boundingBox()
+    const passwordBox = await sshGroup.getByLabel(/密码/).boundingBox()
+    expect(hostBox && portBox && usernameBox && passwordBox).toBeTruthy()
+    expect(Math.abs(portBox!.width - usernameBox!.width)).toBeLessThan(4)
+    expect(Math.abs(portBox!.width - passwordBox!.width)).toBeLessThan(4)
+    expect(hostBox!.width).toBeGreaterThan(portBox!.width)
+    expect(passwordBox!.x).toBeGreaterThan(portBox!.x)
+
+    const formBox = await sshGroup.boundingBox()
+    expect(formBox && passwordBox!.x + passwordBox!.width).toBeLessThanOrEqual(formBox!.x + formBox!.width + 1)
 
     expect(pageErrors).toEqual([])
   })
@@ -427,18 +512,18 @@ test.describe('节点与集群跨设备 UI 回归', () => {
       await assertNoHorizontalOrTextOverflow(page, `集群概览 / ${viewport.name}`)
 
       await navigateWorkspace(page, 'clusterExecution', /命令执行/, viewport.workspaceNavigation)
-      await expect(page).toHaveURL(new RegExp(`/node_manager/cluster/workspace/execution\\?group_id=${GROUP_ID}$`))
+      await expect(page).toHaveURL(new RegExp(`/node_manager/cluster/workspace/execution\\?group_id=${GROUP_ID}$`), { timeout: 30_000 })
       await expect(page.locator('.cluster-run-workspace')).toBeVisible()
       await assertNoHorizontalOrTextOverflow(page, `集群命令 / ${viewport.name}`)
 
       await navigateWorkspace(page, 'clusterFileSend', /文件分发/, viewport.workspaceNavigation)
-      await expect(page).toHaveURL(new RegExp(`/node_manager/cluster/workspace/files\\?group_id=${GROUP_ID}$`))
+      await expect(page).toHaveURL(new RegExp(`/node_manager/cluster/workspace/files\\?group_id=${GROUP_ID}$`), { timeout: 30_000 })
       await expect(page.getByRole('heading', { name: '文件分发' })).toBeVisible()
       await page.getByLabel('目标目录').fill('/srv/release')
       await assertNoHorizontalOrTextOverflow(page, `文件分发 / ${viewport.name}`)
 
       await navigateWorkspace(page, 'playbooks', /运维流程/, viewport.workspaceNavigation)
-      await expect(page).toHaveURL(new RegExp(`/node_manager/cluster/workspace/playbooks\\?group_id=${GROUP_ID}$`))
+      await expect(page).toHaveURL(new RegExp(`/node_manager/cluster/workspace/playbooks\\?group_id=${GROUP_ID}$`), { timeout: 30_000 })
       await expect(page.getByRole('heading', { name: '运维流程' })).toBeVisible()
       await page.getByText('流程列表', { exact: true }).click()
       await page.getByRole('button', { name: '运行', exact: true }).click()

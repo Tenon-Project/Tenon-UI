@@ -16,6 +16,7 @@ import {createDefaultSafeConfig, SAFE_CONFIG_GROUPS, FILE_MANAGER_ROOT_OPTION, D
 import type {NodeSafeConfig, SafeConfigGroup} from "@/scripts/node/nodeConfig";
 import { apiNodesPath } from "@/shared/api/paths";
 import { withDownloadTicket } from "@/shared/realtime/client";
+import { collectOperationTwoFactorCode } from "@/shared/two-factor/operationGate";
 
 type ImportRow = [string, string[], string | null, string | null, boolean, string | null, string | null]
 
@@ -57,7 +58,6 @@ export default defineComponent({
       ] as SafeConfigGroup[],
       fileManagerRoot: FILE_MANAGER_ROOT_OPTION,
       autoInstall: false,
-      batchOtpCode: '',
       batchInstallResults: [] as NodeBatchInstallTaskResult[],
       batchInstalling: false,
       // SSH 模板：批量安装时用模板为每节点生成 SSH（机房同密码场景）
@@ -72,6 +72,8 @@ export default defineComponent({
         passphrase: '',
         allowUnknownHost: false,
         enableDocker: false,
+        provisionSshKey: false,
+        autoElevateRoot: true,
       },
     }
   },
@@ -118,8 +120,16 @@ export default defineComponent({
       if (this.autoInstall) {
         return this.submitBatchInstall()
       }
+      this.saveImport()
+    },
+    async saveImport() {
+      const code = await collectOperationTwoFactorCode()
+      if (code === null) {
+        this.$emit('error')
+        return
+      }
       this.loading = true
-      node_manager.save_import_node_list(this.results.datas, this.batchOtpCode).then(async response => {
+      node_manager.save_import_node_list(this.results.datas, code).then(async response => {
         const data = await this.resolveImportConfigData(response.data as SaveImportResponse)
         node_manager.generate_node_config_pack(
           data?.server_host ? data.server_host : location.href,
@@ -142,16 +152,20 @@ export default defineComponent({
       const response = await node_manager.consume_import_node_config_ticket(data.config_ticket)
       return response.data as SaveImportResponse
     },
-    submitBatchInstall() {
-      if (!this.batchOtpCode) {
-        return message.showError(this, this.$t('user.init.validation.verifyCodeRequired'))
-      }
+    async submitBatchInstall() {
       const tpl = this.sshTemplate
       if (!tpl.hostPattern) {
+        this.$emit('error')
         return message.showError(this, this.$t('node.control.install.validation.hostRequired'))
       }
       if (tpl.authMethod === 'password' && !tpl.password) {
+        this.$emit('error')
         return message.showError(this, this.$t('node.control.install.validation.passwordRequired'))
+      }
+      const code = await collectOperationTwoFactorCode()
+      if (code === null) {
+        this.$emit('error')
+        return
       }
       const nodes: NodeBatchInstallNodeItem[] = this.results.datas.map((row, idx) => {
         const host = tpl.hostPattern.replace(/\{n\}/g, String(tpl.startIp + idx))
@@ -177,10 +191,12 @@ export default defineComponent({
           ssh,
           allow_unknown_host: tpl.allowUnknownHost,
           enable_docker: tpl.enableDocker,
+          ...(tpl.provisionSshKey && (tpl.authMethod === 'password') ? { provision_ssh_key: true } : {}),
+          auto_elevate_root: tpl.autoElevateRoot,
         }
       })
       this.batchInstalling = true
-      batchNodeInstallApi({ code: this.batchOtpCode, nodes }).then(res => {
+      batchNodeInstallApi({ code, nodes }).then(res => {
         this.batchInstalling = false
         const data = res.data
         if (data?.tasks) {
@@ -365,11 +381,6 @@ export default defineComponent({
         <v-switch v-model="autoInstall" color="primary" hide-details density="compact" />
       </div>
 
-      <div v-if="!autoInstall" class="mt-3">
-        <v-text-field v-model="batchOtpCode" required density="comfortable" variant="outlined"
-          :label="$t('common.feedback.verifyCode')" hide-details="auto" />
-      </div>
-
       <div v-if="autoInstall" class="mt-3">
         <!-- SSH 模板（机房同密码场景，host 用 {n} 占位） -->
         <v-row dense>
@@ -407,15 +418,17 @@ export default defineComponent({
               density="comfortable" variant="outlined" rows="1"
               :label="$t('node.control.install.form.privateKey')" hide-details="auto" />
           </v-col>
-          <v-col cols="12">
-            <v-text-field v-model="batchOtpCode" required density="comfortable" variant="outlined"
-              :label="$t('common.feedback.verifyCode')" hide-details="auto" />
-          </v-col>
         </v-row>
         <v-switch v-model="sshTemplate.allowUnknownHost" density="compact" hide-details
           :label="$t('node.control.install.form.allowUnknownHost')" class="mt-1" />
         <v-switch v-model="sshTemplate.enableDocker" density="compact" hide-details
           :label="$t('node.control.install.wizard.enableDocker')" />
+        <v-switch v-if="sshTemplate.authMethod === 'password'" v-model="sshTemplate.provisionSshKey"
+          color="primary" density="compact" hide-details inset
+          :label="$t('node.control.install.form.provisionSshKey')" />
+        <v-switch v-model="sshTemplate.autoElevateRoot" density="compact" hide-details
+          :label="$t('node.control.install.form.autoElevateRoot')"
+          :hint="$t('node.control.install.form.autoElevateRootHint')" persistent-hint />
         <v-alert type="info" variant="tonal" density="compact" class="mt-2">
           {{ $t('node.control.install.wizard.batchPreview', { count: results.datas.length, example: sshTemplate.hostPattern.replace(/\{n\}/g, String(sshTemplate.startIp)) }) }}
         </v-alert>

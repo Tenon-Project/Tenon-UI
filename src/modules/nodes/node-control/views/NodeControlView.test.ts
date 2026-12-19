@@ -82,6 +82,13 @@ vi.mock('../operations/registry', async (importOriginal) => {
         template: `<div data-testid="panel-${id}">${id}<button data-testid="grant-changed" @click="$emit('permissions-changed')">changed</button></div>`,
       }
     }
+    if (id === 'overview') {
+      return {
+        name: componentName,
+        props: ['canInstall'],
+        template: `<div data-testid="panel-${id}" :data-can-install="String(canInstall)">${id}</div>`,
+      }
+    }
     return { name: componentName, template: `<div data-testid="panel-${id}">${id}</div>` }
   }
   const specs = Object.freeze(actual.NODE_OPERATION_SPECS.map((spec) => Object.freeze({
@@ -171,10 +178,38 @@ describe('NodeControlView workspace', () => {
     expect(mocks.replace).toHaveBeenLastCalledWith({
       query: { panel: 'terminal', request_id: 'request-1', uuid: 'node-123' },
     })
-    expect(localStorage.getItem('tenon:node-control:last-panel')).toBe('terminal')
   })
 
-  it('keeps the saved panel preference when authorization no longer covers it', async () => {
+  it('opens the status panel when the link names no panel and nothing was stored before', async () => {
+    const wrapper = mount(NodeControlView, {
+      props: { nodeUuid: 'node-123' },
+      global: { mocks: { $t: (key: string) => key }, stubs },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="panel-overview"]').exists()).toBe(true)
+    expect(mocks.panelLoads).toEqual({ overview: 1 })
+  })
+
+  it('opens the status panel for a node whose link names no panel, even after another panel was used', async () => {
+    mocks.route.query = { panel: 'system-maintenance' }
+    const wrapper = mount(NodeControlView, {
+      props: { nodeUuid: 'node-123' },
+      global: { mocks: { $t: (key: string) => key }, stubs },
+    })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="panel-system-maintenance"]').exists()).toBe(true)
+
+    // 换到一个没有指定功能域的节点：不得沿用上一个节点停留的功能域。
+    mocks.route.query = {}
+    await wrapper.setProps({ nodeUuid: 'node-999' })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="panel-overview"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="panel-system-maintenance"]').exists()).toBe(false)
+  })
+
+  it('falls back to the status panel when authorization no longer covers the active panel', async () => {
     const wrapper = mount(NodeControlView, {
       props: { nodeUuid: 'node-123' },
       global: { mocks: { $t: (key: string) => key }, stubs },
@@ -183,16 +218,15 @@ describe('NodeControlView workspace', () => {
 
     await wrapper.find('[data-operation-id="terminal"]').trigger('click')
     await flushPromises()
-    expect(localStorage.getItem('tenon:node-control:last-panel')).toBe('terminal')
+    expect(wrapper.find('[data-testid="panel-terminal"]').exists()).toBe(true)
 
-    // 换到权限更小的节点：终端被隐藏并回退，但用户的面板偏好不被回退结果覆盖。
+    // 换到权限更小的节点：终端不再可见，回退到状态页。
     mocks.getNodeInfoApi.mockResolvedValue({ data: { effectivePermissions: ['node.view'] } })
     await wrapper.setProps({ nodeUuid: 'node-999' })
     await flushPromises()
 
     expect(wrapper.find('[data-testid="panel-terminal"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="panel-overview"]').exists()).toBe(true)
-    expect(localStorage.getItem('tenon:node-control:last-panel')).toBe('terminal')
   })
 
   it('links the node target band to its scoped cluster workspace', async () => {
@@ -328,8 +362,9 @@ describe('NodeControlView workspace', () => {
     expect(wrapper.find('[data-testid="connection-state"]').exists()).toBe(false)
   })
 
-  it('migrates the existing last-tab preference into the new panel state', async () => {
+  it('ignores panel and tab preferences left by earlier versions', async () => {
     localStorage.setItem('tenon:node-control:last-tab', 'Files')
+    localStorage.setItem('tenon:node-control:last-panel', 'system-maintenance')
 
     const wrapper = mount(NodeControlView, {
       props: { nodeUuid: 'node-123' },
@@ -337,8 +372,51 @@ describe('NodeControlView workspace', () => {
     })
     await flushPromises()
 
-    expect(wrapper.find('[data-testid="panel-files"]').exists()).toBe(true)
-    expect(localStorage.getItem('tenon:node-control:last-panel')).toBe('files')
+    expect(wrapper.find('[data-testid="panel-overview"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="panel-files"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="panel-system-maintenance"]').exists()).toBe(false)
+  })
+
+  it('keeps an operation that does not need the node online interactive before any node content has arrived', async () => {
+    mocks.route.query = { panel: 'install' }
+    state.connected.value = false
+    state.connectionStatus.value = 'connecting'
+    state.online.value = false
+    // 从未上线的节点：没有可展示内容，但远程安装恰恰是为它准备的。
+    state.baseInfo.value = null
+
+    const wrapper = mount(NodeControlView, {
+      props: { nodeUuid: 'node-123' },
+      global: { mocks: { $t: (key: string) => key }, stubs },
+    })
+    await flushPromises()
+
+    const stage = wrapper.find('[data-testid="node-workspace-stage"]')
+    expect(wrapper.find('[data-testid="panel-install"]').exists()).toBe(true)
+    expect(wrapper.find('.node-workspace__overlay').exists()).toBe(false)
+    expect(stage.attributes('inert')).toBeUndefined()
+
+    state.baseInfo.value = DEFAULT_BASE_INFO
+  })
+
+  it('only hands install permission to the status panel once node permissions grant it', async () => {
+    mocks.getNodeInfoApi.mockResolvedValue({ data: { effectivePermissions: ['*'] } })
+    let wrapper = mount(NodeControlView, {
+      props: { nodeUuid: 'node-123' },
+      global: { mocks: { $t: (key: string) => key }, stubs },
+    })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="panel-overview"]').attributes('data-can-install')).toBe('true')
+    wrapper.unmount()
+
+    // 只有查看权限：状态页拿不到安装权限，也就不会去请求需要 node.edit 的安装接口。
+    mocks.getNodeInfoApi.mockResolvedValue({ data: { effectivePermissions: ['node.view'] } })
+    wrapper = mount(NodeControlView, {
+      props: { nodeUuid: 'node-123' },
+      global: { mocks: { $t: (key: string) => key }, stubs },
+    })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="panel-overview"]').attributes('data-can-install')).toBe('false')
   })
 
   it('mounts only the overview until node permissions resolve, so restricted panels never load early', async () => {

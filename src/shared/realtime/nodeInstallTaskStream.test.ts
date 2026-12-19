@@ -66,7 +66,7 @@ describe('node install task SSE client', () => {
   })
 
   it('opens the ticketed SSE endpoint and forwards task events', async () => {
-    const client = createNodeInstallTaskStreamClient()
+    const client = createNodeInstallTaskStreamClient({ nodeUuid: 'node-a' })
     const handler = vi.fn<(event: NodeInstallTaskChangedEvent) => void>()
     client.onEvent(handler)
 
@@ -79,7 +79,7 @@ describe('node install task SSE client', () => {
     })
     expect(FakeEventSource.instances).toHaveLength(1)
     expect(FakeEventSource.instances[0].url).toBe(
-      'http://localhost/api/nodes/installs/streams/tasks/sse?ws_ticket=install-ticket-1',
+      'http://localhost/api/nodes/installs/streams/tasks/sse?ws_ticket=install-ticket-1&node_uuid=node-a',
     )
 
     FakeEventSource.instances[0].emit(NODE_INSTALL_TASK_STREAM_EVENT, JSON.stringify({
@@ -119,5 +119,39 @@ describe('node install task SSE client', () => {
 
     expect(FakeEventSource.instances).toHaveLength(2)
     expect(FakeEventSource.instances[1].url).toContain('ws_ticket=install-ticket-2')
+  })
+
+  it('stops without reconnecting when the ticket is denied for missing permission', async () => {
+    const onError = vi.fn<(error: Error) => void>()
+    mocks.createWsTicketApi.mockReset()
+    mocks.createWsTicketApi.mockRejectedValue(
+      Object.assign(new Error('Request failed with status code 403'), { response: { status: 403 } }),
+    )
+    const client = createNodeInstallTaskStreamClient({ reconnectBaseDelayMs: 100, onError })
+
+    await client.connect()
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    // 没有 node.edit 的用户取不到票：只尝试一次，不弹出一串重试失败。
+    expect(onError).toHaveBeenCalledTimes(1)
+    expect(mocks.createWsTicketApi).toHaveBeenCalledTimes(1)
+    expect(FakeEventSource.instances).toHaveLength(0)
+    expect(client.currentStatus).toBe('failed')
+  })
+
+  it('keeps retrying the ticket when the failure is not a permission denial', async () => {
+    const onError = vi.fn<(error: Error) => void>()
+    mocks.createWsTicketApi.mockReset()
+    mocks.createWsTicketApi
+      .mockRejectedValueOnce(new Error('Network Error'))
+      .mockResolvedValueOnce({ data: { ticket: 'install-ticket-2', expires: 30 } })
+    const client = createNodeInstallTaskStreamClient({ reconnectBaseDelayMs: 100, onError })
+
+    await client.connect()
+    await vi.advanceTimersByTimeAsync(100)
+
+    expect(onError).toHaveBeenCalledTimes(1)
+    expect(mocks.createWsTicketApi).toHaveBeenCalledTimes(2)
+    expect(FakeEventSource.instances).toHaveLength(1)
   })
 })

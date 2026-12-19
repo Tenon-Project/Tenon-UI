@@ -3,41 +3,39 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import format from "@/scripts/utils/format"
 import { displayBrowserDateTime } from '@/shared/time/datetime'
+import type { NodeControlBaseInfo } from '@/modules/nodes/node-control/protocol'
 
 const { t } = useI18n()
 
 const props = defineProps<{
-  node_base_info: any
+  node_base_info: NodeControlBaseInfo | null
 }>()
 
 const baseItems = computed(() => {
-  const items = [
-    { label: t('node.control.info.nodeName'), value: props.node_base_info.node_name },
-    { label: t('node.control.info.nodeUuid'), value: props.node_base_info.node_uuid, mono: true },
-  ]
-  if (props.node_base_info.node_group) {
-    items.push({ label: t('node.control.info.group'), value: props.node_base_info.node_group })
-  }
-  if (props.node_base_info.node_description) {
+  const items: { label: string; value: string | null | undefined }[] = []
+  if (props.node_base_info?.node_description) {
     items.push({ label: t('node.control.info.description'), value: props.node_base_info.node_description })
   }
   return items
 })
 
 const systemItems = computed(() => {
-  const systemInfo = props.node_base_info.node_system_info
+  const systemInfo = props.node_base_info?.node_system_info
   if (!systemInfo) return []
   return [
-    { label: t('node.control.info.hostname'), value: systemInfo.hostname },
-    { label: t('node.control.info.osType'), value: systemInfo.system_type },
     { label: t('node.control.info.osVersion'), value: systemInfo.system_build_version ? `${systemInfo.system_version} (Build:${systemInfo.system_build_version})` : systemInfo.system_version },
-    { label: t('node.control.info.architecture'), value: systemInfo.cpu_architecture },
     { label: t('node.control.info.bootTime'), value: displayBrowserDateTime(systemInfo.system_boot_time) },
     { label: t('node.control.info.coreCount'), value: systemInfo.core_count },
     { label: t('node.control.info.threadCount'), value: systemInfo.processor_count },
-    { label: t('node.control.info.memory'), value: format.formatBytes(systemInfo.memory_total) },
-    { label: t('node.control.info.swap'), value: format.formatBytes(systemInfo.swap_total) },
+    { label: t('node.control.info.memory'), value: format.formatBytes(Number(systemInfo.memory_total)) },
+    { label: t('node.control.info.swap'), value: format.formatBytes(Number(systemInfo.swap_total)) },
   ]
+})
+
+/** 协议侧 tags 为防御性 unknown[]，展示层只渲染字符串项。 */
+const tagValues = computed(() => {
+  const tags = props.node_base_info?.node_tags ?? []
+  return tags.filter((tag): tag is string => typeof tag === 'string')
 })
 </script>
 
@@ -50,18 +48,18 @@ const systemItems = computed(() => {
         class="node-info__item"
       >
         <span>{{ item.label }}</span>
-        <strong :class="{ 'node-info__mono': item.mono }">{{ item.value || "--" }}</strong>
+        <strong>{{ item.value || "--" }}</strong>
       </div>
     </div>
 
-    <div v-if="node_base_info.node_tags.length !== 0" class="node-info__tags">
+    <div v-if="tagValues.length !== 0" class="node-info__tags">
       <span>{{ $t('node.control.info.tags') }}</span>
       <div>
-        <v-chip v-for="tag in node_base_info.node_tags" :key="tag" color="secondary" size="x-small">{{ tag }}</v-chip>
+        <v-chip v-for="tag in tagValues" :key="tag" color="secondary" size="x-small">{{ tag }}</v-chip>
       </div>
     </div>
 
-    <div id="system_info" class="node-info__grid node-info__grid--system" v-if="node_base_info.node_system_info">
+    <div id="system_info" class="node-info__grid node-info__grid--system" v-if="node_base_info && node_base_info.node_system_info">
       <div
         v-for="item in systemItems"
         :key="item.label"
@@ -119,10 +117,6 @@ const systemItems = computed(() => {
   font-size: 12px;
   font-weight: 650;
   line-height: 1.45;
-}
-
-.node-info__mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
 }
 
 .node-info__tags {

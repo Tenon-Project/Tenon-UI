@@ -15,17 +15,15 @@ import SwitchViewsButton from "@/components/nodeList/SwitchViewsButton.vue"
 import NodeOperationalSummary from "@/components/nodeList/NodeOperationalSummary.vue"
 import NodeQuickDetailDrawer from "@/components/nodeList/NodeQuickDetailDrawer.vue"
 import { useWebsiteSettingStore } from "@/store/webSiteSetting"
-import { useUserStore } from "@/store/userInfo"
-import dialogs from "@/scripts/utils/dialogs"
 import confirmDialog from "@/scripts/utils/confirmDialog"
 import message from "@/scripts/utils/message"
 import { showRequestError } from "@/scripts/utils/apiError"
+import { collectOperationTwoFactorCode } from "@/shared/two-factor/operationGate"
 
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const webSiteSettingStore = useWebsiteSettingStore()
-const userStore = useUserStore()
 
 const emit = defineEmits<{
   (e: 'show_token', type: string, data: any): void
@@ -38,7 +36,8 @@ const currentPage = ref<number>(1)
 const maxPage = ref<number>(0)
 const nodeListData = ref<any[]>([])
 const nodeSummary = ref<Record<string, number>>({ total: 0, online: 0, offline: 0, uninitialized: 0, warning: 0 })
-const loading = ref<boolean>(false)
+// 首屏就在加载：挂载后立刻发请求，初值若为 false 会先画一帧「暂无节点」再换成骨架屏。
+const loading = ref<boolean>(true)
 const displayMode = ref<string>("")
 const params = ref<any>({})
 const resetTokenResult = ref<{ flag: boolean; token: string; nodeName: string }>({ flag: false, token: '', nodeName: '' })
@@ -154,19 +153,6 @@ const hasActiveFilters = computed<boolean>(() => {
   })
 })
 
-/**
- * 高风险操作统一按需获取 2FA 验证码。
- */
-async function collectOperationTwoFactorCode(): Promise<string | null> {
-  if (userStore.enable2FA || webSiteSettingStore.serverConfig?.forceTwoFactorBind) {
-    try {
-      return await dialogs.showVerifyTwoFactorDialog()
-    } catch {
-      return null
-    }
-  }
-  return ''
-}
 
 function getNodeList(searchVal = "", page = 1) {
   params.value.search = searchVal || params.value.search || ''

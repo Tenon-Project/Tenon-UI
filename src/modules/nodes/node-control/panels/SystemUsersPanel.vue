@@ -487,7 +487,7 @@ const tagColor = (tag: string): string => {
       <v-spacer />
       <v-btn
         v-if="canManage && selectedUsernames.length"
-        color="warning"
+        color="error"
         variant="tonal"
         prepend-icon="mdi-delete-sweep-outline"
         :disabled="submitting"
@@ -589,7 +589,7 @@ const tagColor = (tag: string): string => {
                         :data-test="`system-users-more-${row.username}`" />
                     </template>
                     <v-list>
-                      <v-list-item prepend-icon="mdi-delete-outline" :title="t('node.control.systemUsers.actions.delete')"
+                      <v-list-item class="text-error" prepend-icon="mdi-delete-outline" :title="t('node.control.systemUsers.actions.delete')"
                         :data-test="`system-users-delete-${row.username}`"
                         @click="deleteUserForm = { username: row.username, remove_home: false }; showDeleteDialog = true" />
                     </v-list>

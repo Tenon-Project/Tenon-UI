@@ -18,8 +18,6 @@ import {
   resolveNodeOperationId,
 } from '../operations/registry'
 
-const LAST_PANEL_KEY = 'tenon:node-control:last-panel'
-const LEGACY_LAST_TAB_KEY = 'tenon:node-control:last-tab'
 const props = defineProps<{
   nodeUuid: string
 }>()
@@ -39,27 +37,8 @@ const {
   systemManagementEvent,
 } = useNodeControl(toRef(props, 'nodeUuid'))
 
-const loadLastPanel = (): string => {
-  try {
-    return localStorage.getItem(LAST_PANEL_KEY) || localStorage.getItem(LEGACY_LAST_TAB_KEY) || ''
-  } catch {
-    return ''
-  }
-}
-
-/**
- * 首屏请求的功能域（来自 URL 或上次停留面板）。
- *
- * 权限尚未就绪时不能直接挂载它：受限面板一旦加载就会发起自己的请求，
- * 等于在授权判定之前把功能暴露出去。这里先挂 overview（唯一在权限未知时
- * 允许展示的功能域），等权限到位后再决定是否切过去。
- */
-const requestedOperationId = resolveNodeOperationId(route.query, loadLastPanel())
-const pendingOperationId = shallowRef<string | null>(requestedOperationId)
 const activeOperationId = shallowRef('overview')
 const activeComponent = shallowRef<Component | null>(null)
-/** 被权限隐藏而回退的功能域不写入面板偏好，避免临时失去权限就丢掉用户选择。 */
-let suppressPreferenceWrite = false
 const panelLoading = shallowRef(false)
 const panelError = shallowRef<string | null>(null)
 const loadedPanelComponents = new Map<string, Component>()
@@ -87,10 +66,6 @@ const operationAvailable = computed(() => {
  * 整屏遮住，观感上就是「刷一下连接中」。
  */
 const hasPresentedContent = computed(() => Boolean(baseInfo.value))
-/** 阻塞式覆盖层只在没有任何可展示内容时出现。 */
-const showBlockingOverlay = computed(() => !hasPresentedContent.value && Boolean(unavailableReason.value))
-/** 面板暂时不可用（掉线或节点离线）时禁用交互，但保留已缓存实例。 */
-const stageInert = computed(() => (operationAvailable.value ? undefined : true))
 
 /**
  * 不可用原因；仅用于「尚未拿到任何内容」时的阻塞占位。
@@ -106,6 +81,17 @@ const unavailableReason = computed<'error' | 'connecting' | 'offline' | null>(()
   if (!online.value) return 'offline'
   return operationAvailable.value ? null : 'offline'
 })
+/**
+ * 阻塞式覆盖层只在没有任何可展示内容、且当前功能确实不可用时出现。
+ *
+ * 不依赖节点在线的功能（远程安装、授权等）对从未上线的节点同样可用，
+ * 离线占位不能挡在它前面，否则新节点装不上客户端就没有恢复入口。
+ */
+const showBlockingOverlay = computed(() => (
+  !hasPresentedContent.value && Boolean(unavailableReason.value) && !operationAvailable.value
+))
+/** 面板暂时不可用（掉线或节点离线）时禁用交互，但保留已缓存实例。 */
+const stageInert = computed(() => (operationAvailable.value ? undefined : true))
 /**
  * 解析应当展示的功能域：优先保持请求的功能域，被权限隐藏时退回首个可见功能域。
  *
@@ -134,15 +120,6 @@ const selectOperation = (operationId: string) => {
 }
 
 watch(activeOperationId, async (operationId) => {
-  // 权限未就绪时挂载的只是占位 overview，不能把它写成用户的面板偏好。
-  if (pendingOperationId.value === null && !suppressPreferenceWrite) {
-    try {
-      localStorage.setItem(LAST_PANEL_KEY, operationId)
-    } catch {
-      // 浏览器禁用存储时仍保持当前会话内的导航状态。
-    }
-  }
-  suppressPreferenceWrite = false
   const generation = ++panelLoadGeneration
   panelError.value = null
   const cachedComponent = loadedPanelComponents.get(operationId)
@@ -228,19 +205,28 @@ const panelListeners = computed<Record<string, () => void>>(() => {
   return listeners
 })
 
+/** 只有声明了专属入参的功能域才拿到对应绑定，其余功能域不接收多余属性。 */
+const panelBindings = computed<Record<string, unknown>>(() => {
+  if (activeOperationId.value === 'overview') {
+    return {
+      canInstall: permissionsStatus.value === 'ready'
+        && isNodeOperationVisible(findNodeOperation('install'), nodeEffectivePermissions.value),
+    }
+  }
+  if (activeOperationId.value === 'system-users') {
+    return { effectivePermissions: nodeEffectivePermissions.value }
+  }
+  return {}
+})
+
 watch(
   () => [route.query.panel, route.query.tab, nodeEffectivePermissions.value, permissionsStatus.value] as const,
   () => {
     // 权限未就绪：保持 overview，任何受限功能域都不挂载。
     if (permissionsStatus.value === 'loading') return
-    const requested = resolveNodeOperationId(
-      route.query,
-      pendingOperationId.value ?? activeOperationId.value,
-    )
+    const requested = resolveNodeOperationId(route.query)
     const visibleId = resolveVisibleOperationId(requested, nodeEffectivePermissions.value)
-    pendingOperationId.value = null
     if (visibleId !== activeOperationId.value) {
-      suppressPreferenceWrite = requested !== visibleId
       activeOperationId.value = visibleId
     }
   },
@@ -305,7 +291,7 @@ watch(
           <keep-alive :include="keptPanelNames">
             <component
               :is="activeComponent || placeholderPanel"
-              v-bind="activeOperationId === 'system-users' ? { effectivePermissions: nodeEffectivePermissions } : {}"
+              v-bind="panelBindings"
               :client="client"
               :base-info="baseInfo"
               :node-uuid="baseInfo?.node_uuid || nodeUuid"
@@ -326,8 +312,8 @@ watch(
         <div v-else-if="panelError" class="node-workspace__overlay node-workspace__overlay--top">
           <v-alert type="error" variant="tonal">{{ panelError }}</v-alert>
         </div>
-        <!-- 从没连上过：此时没有内容可展示，覆盖层才是合适的表达。概览自带离线层，不叠加。 -->
-        <div v-else-if="showBlockingOverlay && activeOperationId !== 'overview'" class="node-workspace__overlay">
+        <!-- 从没连上过且当前功能不可用：此时没有内容可展示，覆盖层才是合适的表达。 -->
+        <div v-else-if="showBlockingOverlay" class="node-workspace__overlay">
           <node-offline-overlay :flag="unavailableReason === 'offline'" />
           <div v-if="unavailableReason === 'connecting'" class="node-workspace__connecting">
             <v-progress-circular indeterminate size="20" />

@@ -130,7 +130,7 @@ onMounted(refresh)
           <template #append>
             <v-chip :color="rule.enabled ? 'success' : 'default'" size="small">{{ rule.enabled ? '已启用' : '已停用' }}</v-chip>
             <v-btn v-if="canEdit(rule)" icon="mdi-pencil" size="small" variant="text" title="编辑规则" @click="openEdit(rule)" />
-            <v-btn v-if="canEdit(rule)" icon="mdi-delete" size="small" variant="text" title="删除规则" :loading="saving" @click="remove(rule)" />
+            <v-btn v-if="canEdit(rule)" icon="mdi-delete" color="error" aria-label="删除规则" size="small" variant="text" title="删除规则" :loading="saving" @click="remove(rule)" />
           </template>
         </v-list-item>
       </v-list>

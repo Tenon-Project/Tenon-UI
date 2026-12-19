@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import InstallProgressPanel from '@/components/nodeControl/InstallProgressPanel.vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { displayBrowserDateTime } from '@/shared/time/datetime'
 import dialogs from '@/scripts/utils/dialogs'
 import message from '@/scripts/utils/message'
 import { showRequestError } from '@/scripts/utils/apiError'
+import { collectOperationTwoFactorCode } from '@/shared/two-factor/operationGate'
+import { isSameUuid } from '@/shared/utils/uuid'
 import {
   cancelNodeInstallApi,
   deleteNodeInstallCredentialApi,
@@ -24,7 +27,6 @@ import {
   createNodeInstallTaskStreamClient,
   type NodeInstallTaskChangedEvent,
   type NodeInstallTaskStreamClient,
-  type NodeInstallTaskStreamStatus,
 } from '@/shared/realtime/nodeInstallTaskStream'
 import {
   formatInstallLogTime,
@@ -39,6 +41,8 @@ type InstallFormState = {
   action: NodeInstallAction
   useSavedCredential: boolean
   allowUnknownHost: boolean
+  provisionSshKey: boolean
+  autoElevateRoot: boolean
   ssh: {
     host: string
     port: number | string
@@ -52,7 +56,6 @@ type InstallFormState = {
 
 const props = defineProps<{
   nodeUuid: string
-  nodeBaseInfo?: Record<string, unknown> | null
 }>()
 
 const loading = ref(false)
@@ -61,18 +64,26 @@ const deletingCredential = ref(false)
 const cancelingTaskId = ref('')
 const taskLoading = ref(false)
 const taskDetailLoading = ref(false)
-const streamStatus = ref<NodeInstallTaskStreamStatus>('idle')
 const savedCredential = ref<NodeInstallCredentialSnapshot>({ exists: false })
+const progressId = ref('')
 const tasks = ref<NodeInstallTaskItem[]>([])
 const selectedTaskId = ref('')
 const selectedTask = ref<NodeInstallTaskDetail | null>(null)
 const privateKeyFileInput = ref<HTMLInputElement | null>(null)
 let streamClient: NodeInstallTaskStreamClient | null = null
+let listRevision = 0
+let detailRevision = 0
+let eventRevision = 0
+const logList = ref<HTMLElement | null>(null)
+
+const streamFailed = ref(false)
 
 const form = reactive<InstallFormState>({
   action: 'install',
   useSavedCredential: false,
   allowUnknownHost: false,
+  provisionSshKey: false,
+  autoElevateRoot: true,
   ssh: {
     host: '',
     port: 22,
@@ -92,24 +103,24 @@ const authMethodErrors = ref<string[]>([])
 const passwordErrors = ref<string[]>([])
 const privateKeyErrors = ref<string[]>([])
 
-const nodeName = computed(() => String(props.nodeBaseInfo?.node_name || props.nodeUuid || ''))
 const hasSavedCredential = computed(() => Boolean(savedCredential.value?.exists))
-const streamStatusLabel = computed(() => t(`node.control.install.stream.${streamStatus.value}`))
-const streamStatusColor = computed(() => {
-  switch (streamStatus.value) {
-    case 'open':
-      return 'success'
-    case 'connecting':
-    case 'reconnecting':
-      return 'info'
-    case 'failed':
-      return 'error'
-    default:
-      return undefined
-  }
-})
 const selectedTaskLogs = computed(() => selectedTask.value?.logs ?? [])
+watch(selectedTaskLogs, async () => {
+  const el = logList.value
+  if (el && el.scrollHeight - el.scrollTop - el.clientHeight > 32) return
+  await nextTick()
+  if (logList.value) logList.value.scrollTop = logList.value.scrollHeight
+})
 const activeTask = computed(() => tasks.value.find((task) => isRunningStatus(task.status)) ?? null)
+const liveLogs = computed(() => {
+  const task = activeTask.value
+  if (!task) return []
+  if (task.task_id === selectedTaskId.value && selectedTaskLogs.value.length) return selectedTaskLogs.value.slice(-5)
+  return task.log ? [task.log] : []
+})
+const latestInstallTask = computed<NodeInstallTaskItem | null>(() => (
+  tasks.value.find((task) => task.task_id && Number(task.action) !== 3) ?? null
+))
 
 const actionOptions = computed(() => [
   { title: t('node.control.install.actions.install'), value: 'install' },
@@ -163,13 +174,15 @@ function formatStatus(status: number | string | undefined): string {
       return t('node.control.install.status.canceled')
     case 6:
       return t('node.control.install.status.waiting_online')
+    case 7:
+      return t('node.control.install.status.waiting_sudo_password')
     default:
       return '--'
   }
 }
 
 function isRunningStatus(status: number | string | undefined): boolean {
-  return [1, 2, 6].includes(Number(status ?? 0))
+  return [1, 2, 6, 7].includes(Number(status ?? 0))
 }
 
 function taskStatusColor(status: number | string | undefined): string {
@@ -231,9 +244,14 @@ function normalizeTaskItem(task: NodeInstallTaskItem | NodeInstallTaskChangedEve
 }
 
 function mergeTaskSnapshot(snapshot: NodeInstallTaskItem | NodeInstallTaskChangedEvent) {
+  if (!isSameUuid(snapshot.node_uuid, props.nodeUuid)) return
   const next = normalizeTaskItem(snapshot)
   if (!next.task_id) return
   const index = tasks.value.findIndex((item) => item.task_id === next.task_id)
+  const previous = tasks.value[index]
+  if (previous?.finished_at && isRunningStatus(next.status)) return
+  if (previous?.log && !next.log) next.log = previous.log
+  eventRevision++
   if (index === -1) {
     tasks.value = [next, ...tasks.value]
   } else {
@@ -247,9 +265,10 @@ function mergeTaskSnapshot(snapshot: NodeInstallTaskItem | NodeInstallTaskChange
     const selected = selectedTask.value && selectedTask.value.task_id === next.task_id
       ? { ...selectedTask.value, ...next }
       : { ...next }
-    if (next.log) {
+    if (snapshot.log) {
       const logs = [...(selectedTask.value?.logs ?? [])]
-      logs.push(next.log as NodeInstallTaskLog)
+      const entry = snapshot.log as NodeInstallTaskLog
+      if (entry.sequence == null || !logs.some(item => item.sequence === entry.sequence)) logs.push(entry)
       ;(selected as NodeInstallTaskDetail).logs = logs
     }
     selectedTask.value = selected as NodeInstallTaskDetail
@@ -331,13 +350,16 @@ async function loadCredential() {
 }
 
 async function loadTasks(selectFirst = true) {
+  const request = ++listRevision
+  const before = eventRevision
   taskLoading.value = true
   try {
     const response = await listNodeInstallTasksApi(props.nodeUuid, { page: 1, pageSize: 20 })
     const data = extractResponseData<{ list?: NodeInstallTaskItem[] }>(response)
     const nextTasks = Array.isArray(data?.list) ? data.list.map((task) => normalizeTaskItem(task)) : []
+    if (request !== listRevision || before !== eventRevision) return
     tasks.value = nextTasks
-    if (selectFirst && nextTasks.length > 0) {
+    if ((selectFirst || !selectedTaskId.value) && nextTasks.length > 0) {
       await loadTaskDetail(String(nextTasks[0].task_id || ''))
     } else if (nextTasks.length === 0) {
       setSelectedTask(null)
@@ -345,7 +367,7 @@ async function loadTasks(selectFirst = true) {
   } catch (error) {
     showRequestError(message, null, error, t('common.feedback.operationFailed'))
   } finally {
-    taskLoading.value = false
+    if (request === listRevision) taskLoading.value = false
   }
 }
 
@@ -354,10 +376,21 @@ async function loadTaskDetail(taskId: string) {
     setSelectedTask(null)
     return
   }
+  const request = ++detailRevision
+  const before = eventRevision
   taskDetailLoading.value = true
   try {
     const response = await getNodeInstallTaskApi(props.nodeUuid, taskId)
     const data = extractResponseData<NodeInstallTaskDetail>(response)
+    if (request !== detailRevision) return
+    if (before !== eventRevision && selectedTask.value?.task_id === taskId) {
+      const logs = [...(data.logs ?? [])]
+      for (const item of selectedTask.value.logs ?? []) {
+        if (!logs.some(entry => entry.sequence === item.sequence)) logs.push(item)
+      }
+      setSelectedTask({ ...data, ...selectedTask.value, logs })
+      return
+    }
     if (Array.isArray(data.logs)) {
       data.logs = data.logs.map((item) => ({ ...item }))
     }
@@ -365,20 +398,25 @@ async function loadTaskDetail(taskId: string) {
   } catch (error) {
     showRequestError(message, null, error, t('common.feedback.operationFailed'))
   } finally {
-    taskDetailLoading.value = false
+    if (request === detailRevision) taskDetailLoading.value = false
+  }
+}
+
+/** 重新拉取凭证、任务列表与选中任务的详情。 */
+async function reloadTaskData(): Promise<void> {
+  await Promise.all([
+    loadCredential(),
+    loadTasks(false),
+  ])
+  if (selectedTaskId.value) {
+    await loadTaskDetail(selectedTaskId.value)
   }
 }
 
 async function refreshAll() {
   loading.value = true
   try {
-    await Promise.all([
-      loadCredential(),
-      loadTasks(false),
-    ])
-    if (selectedTaskId.value) {
-      await loadTaskDetail(selectedTaskId.value)
-    }
+    await reloadTaskData()
     message.showSuccess(null, t('node.control.install.messages.refreshed'))
   } finally {
     loading.value = false
@@ -390,8 +428,10 @@ async function ensureStreamClient() {
     streamClient.close()
   }
   streamClient = createNodeInstallTaskStreamClient({
+    nodeUuid: props.nodeUuid,
     onStatus: (status) => {
-      streamStatus.value = status
+      streamFailed.value = status === 'failed'
+      if (status === 'open') void reloadTaskData()
     },
     onError: (error) => {
       showRequestError(message, null, error, t('common.feedback.operationFailed'))
@@ -399,6 +439,10 @@ async function ensureStreamClient() {
   })
   streamClient.onEvent((event) => {
     mergeTaskSnapshot(event)
+    if (event.finished_at && event.log && event.node_uuid && isSameUuid(event.node_uuid, props.nodeUuid)) {
+      void loadCredential()
+      if (event.task_id === selectedTaskId.value) void loadTaskDetail(event.task_id)
+    }
   })
   await streamClient.connect()
 }
@@ -424,12 +468,8 @@ async function startInstall() {
   )
   if (!confirmed) return
 
-  let code = ''
-  try {
-    code = await dialogs.showVerifyTwoFactorDialog()
-  } catch {
-    return
-  }
+  const code = await collectOperationTwoFactorCode()
+  if (code === null) return
 
   starting.value = true
   try {
@@ -437,6 +477,8 @@ async function startInstall() {
       action: form.action,
       code,
       allow_unknown_host: form.allowUnknownHost,
+      ...(form.provisionSshKey && (form.action !== 'uninstall' && (form.useSavedCredential ? savedCredential.value?.auth_method === 1 : form.ssh.auth_method === 'password')) ? { provision_ssh_key: true } : {}),
+      auto_elevate_root: form.autoElevateRoot,
       use_saved_credential: form.useSavedCredential,
     }
     if (!form.useSavedCredential) {
@@ -457,6 +499,7 @@ async function startInstall() {
       loadCredential(),
       loadTasks(false),
     ])
+    form.provisionSshKey = false
     if (data?.task_id) {
       await loadTaskDetail(String(data.task_id))
     }
@@ -499,12 +542,8 @@ async function deleteCredential() {
   )
   if (!confirmed) return
 
-  let code = ''
-  try {
-    code = await dialogs.showVerifyTwoFactorDialog()
-  } catch {
-    return
-  }
+  const code = await collectOperationTwoFactorCode()
+  if (code === null) return
 
   deletingCredential.value = true
   try {
@@ -523,9 +562,20 @@ function selectTask(task: NodeInstallTaskItem) {
   void loadTaskDetail(task.task_id)
 }
 
+/** 重试会生成新任务：进度面板跟随新任务，任务列表同步选中它。 */
+async function followRetry(taskId: string) {
+  progressId.value = taskId
+  await loadTasks(true)
+}
+
 watch(
   () => props.nodeUuid,
   () => {
+    listRevision++
+    detailRevision++
+    progressId.value = ''
+    tasks.value = []
+    setSelectedTask(null)
     if (!props.nodeUuid) return
     void initialize()
   },
@@ -545,14 +595,40 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="node-install-panel">
+    <v-dialog
+      :model-value="Boolean(progressId)"
+      max-width="960"
+      @update:model-value="progressId = ''"
+    >
+      <v-card v-if="progressId" data-testid="node-install-progress-dialog">
+        <div class="node-install-progress__header">
+          <span class="node-install-panel__title">
+            <v-icon icon="mdi-progress-clock" size="18" />
+            <span>{{ t('node.control.install.wizard.steps.progress') }}</span>
+          </span>
+          <v-btn
+            icon="mdi-close"
+            variant="text"
+            size="small"
+            :aria-label="t('common.actions.close')"
+            @click="progressId = ''"
+          />
+        </div>
+        <v-card-text class="pt-0">
+          <InstallProgressPanel
+            :node-uuid="nodeUuid"
+            :task-id="progressId"
+            :initial-task="latestInstallTask?.task_id === progressId ? latestInstallTask : null"
+            @task-change="followRetry"
+          />
+        </v-card-text>
+      </v-card>
+    </v-dialog>
     <header class="node-install-panel__toolbar">
       <div>
         <div class="node-install-panel__title">
           <v-icon icon="mdi-cloud-download-outline" size="18" />
           <span>{{ t('node.control.install.sections.form') }}</span>
-        </div>
-        <div class="node-install-panel__subtitle">
-          {{ nodeName }}
         </div>
       </div>
       <div class="node-install-panel__toolbar-actions">
@@ -723,12 +799,24 @@ onBeforeUnmount(() => {
           inset
           :label="t('node.control.install.form.allowUnknownHost')"
         />
+        <v-switch v-if="form.action !== 'uninstall' && (form.useSavedCredential ? savedCredential?.auth_method === 1 : form.ssh.auth_method === 'password')" v-model="form.provisionSshKey"
+          color="primary" density="compact" hide-details inset
+          :label="t('node.control.install.form.provisionSshKey')" />
+        <v-switch v-model="form.autoElevateRoot"
+          class="node-install-form__switch"
+          color="primary"
+          hide-details
+          inset
+          :label="t('node.control.install.form.autoElevateRoot')"
+          :hint="t('node.control.install.form.autoElevateRootHint')"
+          persistent-hint
+        />
         <v-btn
           data-testid="node-install-start"
           color="primary"
           prepend-icon="mdi-rocket-launch-outline"
           :loading="starting"
-          :disabled="form.useSavedCredential && !hasSavedCredential"
+          :disabled="!!activeTask || (form.useSavedCredential && !hasSavedCredential)"
           @click="startInstall"
         >
           {{ t('node.control.install.actions.start') }}
@@ -746,6 +834,9 @@ onBeforeUnmount(() => {
           v-if="hasSavedCredential"
           data-testid="node-install-delete-credential"
           icon="mdi-delete-outline"
+          color="error"
+          :title="t('common.actions.delete')"
+          :aria-label="t('common.actions.delete')"
           variant="text"
           size="small"
           :loading="deletingCredential"
@@ -797,7 +888,7 @@ onBeforeUnmount(() => {
           <v-icon icon="mdi-format-list-bulleted" size="16" />
           <span>{{ t('node.control.install.sections.tasks') }}</span>
         </div>
-        <v-chip size="small" variant="tonal" :color="streamStatusColor">{{ streamStatusLabel }}</v-chip>
+        <span v-if="streamFailed" class="text-error text-caption" role="status">{{ t('node.control.install.stream.failed') }}</span>
       </div>
 
       <div
@@ -805,42 +896,21 @@ onBeforeUnmount(() => {
         class="node-install-active-task"
       >
         <div class="node-install-active-task__header">
-          <div class="node-install-active-task__title">
-            <v-chip :color="taskStatusColor(activeTask.status)" size="small" variant="tonal">
-              <v-progress-circular
-                v-if="isRunningStatus(activeTask.status)"
-                indeterminate
-                size="12"
-                width="2"
-                class="mr-1"
-              />
-              <v-icon v-else-if="taskStatusIcon(activeTask.status)" :icon="taskStatusIcon(activeTask.status)" size="14" class="mr-1" />
-              {{ formatStatus(activeTask.status) }}
-            </v-chip>
-            <strong>{{ formatAction(activeTask.action) }}</strong>
-            <span v-if="activeTask.target_host" class="node-install-active-task__host node-install-panel__mono">
-              {{ activeTask.target_host }}
-            </span>
-          </div>
           <v-btn
             v-if="isRunningStatus(activeTask.status)"
             color="error"
             size="small"
-            variant="tonal"
-            rounded="lg"
-            prepend-icon="mdi-stop-circle-outline"
+            variant="text"
+            icon="mdi-stop-circle-outline"
+            :title="t('node.control.install.actions.cancel')"
+            :aria-label="t('node.control.install.actions.cancel')"
             :loading="cancelingTaskId === activeTask.task_id"
             @click="cancelTask(activeTask)"
-          >
-            {{ t('node.control.install.actions.cancel') }}
-          </v-btn>
+          />
         </div>
         <div class="node-install-active-task__progress-meta">
           <span class="node-install-active-task__message">
-            {{ activeTask.error_message || activeTask.log?.message || formatStepLabel(activeTask.step as string | undefined) }}
-          </span>
-          <span v-if="activeTask.progress?.total" class="node-install-panel__mono">
-            {{ Math.min(100, Math.round(((activeTask.progress.current || 0) / activeTask.progress.total) * 100)) }}%
+            {{ activeTask.error_message || (liveLogs.at(-1)?.step ? formatStepLabel(liveLogs.at(-1)?.step) : t('node.control.install.wizard.steps.progress')) }}
           </span>
         </div>
         <v-progress-linear
@@ -851,6 +921,12 @@ onBeforeUnmount(() => {
           rounded
           bg-opacity="0.14"
         />
+        <div v-if="liveLogs.length" class="node-install-live-logs" role="log" :aria-label="t('node.control.install.tasks.logs')">
+          <div v-for="log in liveLogs" :key="log.sequence || log.created_at">
+            <time v-if="log.created_at">{{ formatLogTime(log.created_at) }}</time>
+            {{ log.message || formatStepLabel(log.step) }}
+          </div>
+        </div>
       </div>
 
       <div
@@ -894,7 +970,18 @@ onBeforeUnmount(() => {
             <td>
               <div class="node-install-table__actions" @click.stop>
                 <v-btn
+                  v-if="task.task_id && task.task_id === latestInstallTask?.task_id"
+                  data-testid="node-install-progress"
+                  icon="mdi-progress-clock"
+                  variant="text"
+                  size="small"
+                  :title="t('node.control.install.wizard.steps.progress')"
+                  :aria-label="t('node.control.install.wizard.steps.progress')"
+                  @click="progressId = task.task_id || ''"
+                />
+                <v-btn
                   icon="mdi-text-box-search-outline"
+                  :aria-label="t('node.control.install.actions.viewDetail')"
                   variant="text"
                   size="small"
                   :title="t('node.control.install.actions.viewDetail')"
@@ -902,7 +989,8 @@ onBeforeUnmount(() => {
                 />
                 <v-btn
                   v-if="isRunningStatus(task.status)"
-                  icon="mdi-cancel"
+                  icon="mdi-stop-circle-outline"
+                  :aria-label="t('node.control.install.actions.cancel')"
                   variant="text"
                   size="small"
                   color="error"
@@ -927,10 +1015,6 @@ onBeforeUnmount(() => {
               {{ selectedTask.task_id }}
             </div>
           </div>
-          <v-chip size="small" variant="tonal" :color="taskStatusColor(selectedTask.status)">
-            <v-icon v-if="taskStatusIcon(selectedTask.status)" :icon="taskStatusIcon(selectedTask.status)" size="13" class="mr-1" />
-            {{ formatStatus(selectedTask.status) }}
-          </v-chip>
         </div>
 
         <v-skeleton-loader
@@ -940,14 +1024,6 @@ onBeforeUnmount(() => {
         <template v-else>
           <v-table density="compact" class="node-install-table node-install-table--detail">
             <tbody>
-              <tr>
-                <td>{{ t('node.control.install.tasks.fields.node') }}</td>
-                <td>{{ selectedTask.node_name || '--' }}</td>
-              </tr>
-              <tr>
-                <td>{{ t('node.control.install.tasks.fields.target') }}</td>
-                <td>{{ selectedTask.target_host || '--' }}</td>
-              </tr>
               <tr>
                 <td>{{ t('node.control.install.tasks.fields.platform') }}</td>
                 <td>{{ selectedTask.target_os || '--' }} / {{ selectedTask.target_arch || '--' }}</td>
@@ -984,7 +1060,7 @@ onBeforeUnmount(() => {
             <div v-if="!selectedTaskLogs.length" class="node-install-detail__empty">
               {{ t('node.control.install.tasks.noLogs') }}
             </div>
-            <div v-else class="node-install-detail__log-list">
+            <div v-else ref="logList" class="node-install-detail__log-list">
               <div
                 v-for="log in selectedTaskLogs"
                 :key="`${log.sequence || 0}-${log.step || ''}`"
@@ -1036,6 +1112,14 @@ onBeforeUnmount(() => {
   gap: 8px;
 }
 
+.node-install-progress__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 8px 0 16px;
+}
+
 .node-install-panel__title {
   display: flex;
   align-items: center;
@@ -1079,7 +1163,7 @@ onBeforeUnmount(() => {
 }
 
 .node-install-form__action-row {
-  grid-template-columns: minmax(220px, 1fr) auto;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
   padding-top: 2px;
 }
 
@@ -1193,6 +1277,22 @@ onBeforeUnmount(() => {
   gap: 4px;
 }
 
+.node-install-live-logs {
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: rgba(var(--v-theme-on-surface), .045);
+  font: 12px/1.6 ui-monospace, monospace;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+.node-install-live-logs time {
+  margin-inline-end: 8px;
+  opacity: .7;
+}
+
 .node-install-active-task {
   display: flex;
   flex-direction: column;
@@ -1209,18 +1309,6 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
-}
-
-.node-install-active-task__title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.node-install-active-task__host {
-  color: rgba(var(--v-theme-on-surface), 0.6);
-  font-size: 12px;
 }
 
 .node-install-active-task__progress-meta {
@@ -1355,9 +1443,14 @@ onBeforeUnmount(() => {
   font-size: 11.5px;
 }
 
+@media screen and (max-width: 900px) {
+  .node-install-form__action-row {
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  }
+}
+
 @media screen and (max-width: 1180px) {
   .node-install-form__primary-row,
-  .node-install-form__action-row,
   .node-install-form__fields {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

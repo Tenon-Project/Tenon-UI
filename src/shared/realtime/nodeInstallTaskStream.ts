@@ -39,6 +39,7 @@ export type NodeInstallTaskStreamStatus = "idle" | "connecting" | "open" | "reco
 export type NodeInstallTaskStreamStatusHandler = (status: NodeInstallTaskStreamStatus) => void
 
 export interface NodeInstallTaskStreamClientOptions {
+  nodeUuid?: string
   fetchTicket?: () => Promise<NodeInstallTaskStreamTicket>
   onError?: (error: Error) => void
   onStatus?: NodeInstallTaskStreamStatusHandler
@@ -80,6 +81,12 @@ const toAbsoluteUrl = (url: string): string => {
   return url
 }
 
+/** 取票是否被权限拒绝：服务端对没有节点编辑权限的用户返回 403。 */
+const isPermissionDenied = (error: unknown): boolean => {
+  if (!error || typeof error !== "object" || !("response" in error)) return false
+  return (error as { response?: { status?: number } }).response?.status === 403
+}
+
 export const fetchNodeInstallTaskStreamTicket = async (): Promise<NodeInstallTaskStreamTicket> => {
   const res = await createWsTicketApi({
     purpose: NODE_INSTALL_TASK_STREAM_PURPOSE,
@@ -104,6 +111,7 @@ export class NodeInstallTaskStreamClient {
   private explicitlyClosed = false
   private readonly handlers = new Set<NodeInstallTaskStreamHandler>()
   private readonly options: {
+    nodeUuid?: string
     fetchTicket: () => Promise<NodeInstallTaskStreamTicket>
     onError?: (error: Error) => void
     onStatus?: NodeInstallTaskStreamStatusHandler
@@ -114,6 +122,7 @@ export class NodeInstallTaskStreamClient {
 
   constructor(options: NodeInstallTaskStreamClientOptions = {}) {
     this.options = {
+      nodeUuid: options.nodeUuid,
       fetchTicket: options.fetchTicket ?? fetchNodeInstallTaskStreamTicket,
       onError: options.onError,
       onStatus: options.onStatus,
@@ -155,16 +164,28 @@ export class NodeInstallTaskStreamClient {
       ticket = await this.options.fetchTicket()
     } catch (err) {
       this.emitError(err instanceof Error ? err : new Error(String(err)))
+      if (isPermissionDenied(err)) {
+        // 权限被拒不会因重试而改变：直接进入失败态，不再退避重连。
+        this.reconnectAttempts = this.options.maxReconnectAttempts
+        this.setStatus("failed")
+        return
+      }
       this.scheduleReconnect()
       return
     }
+    if (this.explicitlyClosed) return
     if (!ticket || typeof ticket.url !== "string" || !ticket.url) {
       this.emitError(new Error("fetchTicket returned invalid ticket"))
       this.scheduleReconnect()
       return
     }
 
-    const url = toAbsoluteUrl(ticket.url)
+    let url = toAbsoluteUrl(ticket.url)
+    if (this.options.nodeUuid) {
+      const scoped = new URL(url)
+      scoped.searchParams.set('node_uuid', this.options.nodeUuid)
+      url = scoped.toString()
+    }
     this.teardownTransport()
     try {
       const source = new EventSource(url)

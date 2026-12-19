@@ -27,19 +27,17 @@ const addMode = ref(webSiteSettingStore.viewMode.nodeAddMode)
 const wizardStep = ref<1 | 2>(1)
 const installNodeUuid = ref('')
 const installTaskId = ref('')
-const installNodeName = ref('')
 const installStatus = ref('pending')
 const notifiedSuccess = ref(false)
 
 const showInstallProgress = computed(() => wizardStep.value === 2 && Boolean(installTaskId.value))
-const isInstallRunning = computed(() => ['pending', 'running', 'waiting_online'].includes(installStatus.value))
+const isInstallRunning = computed(() => ['pending', 'running', 'waiting_online', 'waiting_sudo_password'].includes(installStatus.value))
 const isInstallSuccess = computed(() => installStatus.value === 'success')
 
 function resetWizardState() {
   wizardStep.value = 1
   installNodeUuid.value = ''
   installTaskId.value = ''
-  installNodeName.value = ''
   installStatus.value = 'pending'
   notifiedSuccess.value = false
 }
@@ -67,7 +65,6 @@ function onSuccess(args?: any) {
   if (args?.install && args?.task_id && args?.node_uuid) {
     installNodeUuid.value = args.node_uuid
     installTaskId.value = args.task_id
-    installNodeName.value = args.node_name || ''
     installStatus.value = 'pending'
     notifiedSuccess.value = false
     wizardStep.value = 2
@@ -125,17 +122,6 @@ function backToFill() {
       <v-card-title class="add-node-dialog__title">
         <div class="add-node-dialog__title-left">
           <span>{{ showInstallProgress ? t('node.control.install.wizard.steps.progress') : t('node.create.title') }}</span>
-          <div v-if="showInstallProgress" class="add-node-dialog__wizard-steps">
-            <span class="add-node-dialog__wizard-step add-node-dialog__wizard-step--done">
-              <v-icon icon="mdi-check-circle" size="14" />
-              {{ t('node.control.install.wizard.steps.fill') }}
-            </span>
-            <v-icon icon="mdi-chevron-right" size="14" class="add-node-dialog__wizard-sep" />
-            <span class="add-node-dialog__wizard-step add-node-dialog__wizard-step--active">
-              <span class="add-node-dialog__wizard-num">2</span>
-              {{ t('node.control.install.wizard.steps.progress') }}
-            </span>
-          </div>
         </div>
         <v-btn icon="mdi-close" size="small" variant="text" rounded="lg" :aria-label="t('common.actions.close')" @click="close" />
       </v-card-title>
@@ -144,7 +130,6 @@ function backToFill() {
         <InstallProgressPanel
           :node-uuid="installNodeUuid"
           :task-id="installTaskId"
-          :node-name="installNodeName"
           @status-change="onInstallStatusChange"
           @task-change="onInstallTaskChange"
           @success="onInstallFinished"
@@ -243,47 +228,6 @@ function backToFill() {
   min-width: 0;
 }
 
-.add-node-dialog__wizard-steps {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.add-node-dialog__wizard-step {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: rgba(var(--v-theme-on-surface), 0.56);
-}
-
-.add-node-dialog__wizard-step--done {
-  color: rgb(var(--v-theme-success));
-}
-
-.add-node-dialog__wizard-step--active {
-  color: rgb(var(--v-theme-primary));
-  font-weight: 600;
-}
-
-.add-node-dialog__wizard-num {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 10.5px;
-  font-weight: 700;
-  background: rgba(var(--v-theme-primary), 0.16);
-  color: rgb(var(--v-theme-primary));
-}
-
-.add-node-dialog__wizard-sep {
-  opacity: 0.4;
-}
-
 .add-node-dialog__tabs {
   padding: 0 18px;
   border-bottom: 1px solid rgba(var(--v-border-color), 0.08);
@@ -334,10 +278,6 @@ function backToFill() {
   .add-node-dialog__actions {
     padding-left: 14px;
     padding-right: 14px;
-  }
-
-  .add-node-dialog__wizard-steps {
-    display: none;
   }
 
   .add-node-dialog__bg-hint {

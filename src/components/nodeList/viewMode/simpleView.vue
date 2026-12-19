@@ -53,15 +53,6 @@ export default defineComponent({
     >
       <div class="machine-item__header">
         <div class="machine-title">
-          <button
-            class="machine-status-dot"
-            :class="`machine-status-dot--${statusMeta(item).key}`"
-            type="button"
-            :title="statusMeta(item).label"
-            @click="$emit('action:click_status', statusMeta(item).key)"
-          >
-            <v-icon :icon="statusMeta(item).icon" size="16"/>
-          </button>
           <div class="machine-title__text">
             <div class="machine-name-row">
               <button
@@ -124,6 +115,8 @@ export default defineComponent({
           />
           <v-btn
             icon="mdi:mdi-trash-can-outline"
+            color="error"
+            :aria-label="$t('node.list.actions.deleteNode')"
             variant="text"
             size="x-small"
             class="machine-action__btn machine-action__btn--error"
@@ -215,37 +208,6 @@ export default defineComponent({
   flex: 1;
   align-items: center;
   gap: 10px;
-}
-
-.machine-status-dot {
-  display: inline-flex;
-  width: 32px;
-  height: 32px;
-  flex: 0 0 32px;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  font: inherit;
-  cursor: pointer;
-}
-
-.machine-status-dot--online {
-  border-color: rgba(var(--v-theme-success), 0.25);
-  background: rgba(var(--v-theme-success), 0.12);
-  color: rgb(var(--v-theme-success));
-}
-
-.machine-status-dot--offline {
-  border-color: rgba(var(--v-theme-error), 0.22);
-  background: rgba(var(--v-theme-error), 0.1);
-  color: rgb(var(--v-theme-error));
-}
-
-.machine-status-dot--uninitialized {
-  border-color: rgba(var(--v-theme-warning), 0.24);
-  background: rgba(var(--v-theme-warning), 0.12);
-  color: rgb(var(--v-theme-warning));
 }
 
 .machine-title__text {
@@ -356,6 +318,7 @@ export default defineComponent({
   color: rgb(var(--v-theme-warning)) !important;
 }
 
+.machine-action__btn--error,
 .machine-action__btn--error:hover {
   color: rgb(var(--v-theme-error)) !important;
 }

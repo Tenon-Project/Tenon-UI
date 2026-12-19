@@ -18,8 +18,16 @@ export interface NodeInstallStartPayload {
   action?: NodeInstallAction | "1" | "2" | "3"
   code: string
   allow_unknown_host?: boolean
+  enable_docker?: boolean
+  auto_elevate_root?: boolean
+  provision_ssh_key?: boolean
   use_saved_credential?: boolean
   ssh?: NodeInstallSshPayload
+}
+
+export interface NodeInstallSudoPasswordPayload {
+  password: string
+  code?: string
 }
 
 export interface NodeInstallTaskLog {
@@ -38,8 +46,12 @@ export interface NodeInstallTaskItem {
   node_name?: string
   action?: number
   status?: number
+  needs_sudo_password?: boolean
   allow_unknown_host?: boolean
   use_saved_credential?: boolean
+  enable_docker?: boolean
+  auto_elevate_root?: boolean
+  provision_ssh_key?: boolean
   target_host?: string
   target_arch?: string
   target_os?: string
@@ -84,6 +96,8 @@ export interface NodeBatchInstallNodeItem {
   ssh: NodeInstallSshPayload
   allow_unknown_host?: boolean
   enable_docker?: boolean
+  auto_elevate_root?: boolean
+  provision_ssh_key?: boolean
 }
 
 export interface NodeBatchInstallPayload {
@@ -121,6 +135,17 @@ export const cancelNodeInstallApi = (nodeUuid: string, taskId: string) => {
   return axios.post(nodeInstallPath(nodeUuid, "/cancel"), { task_id: taskId })
 }
 
+export const submitNodeInstallSudoPasswordApi = (
+  nodeUuid: string,
+  taskId: string,
+  payload: NodeInstallSudoPasswordPayload,
+) => {
+  return axios.post(
+    apiNodesPath(`/${encodeURIComponent(nodeUuid)}/install/tasks/${encodeURIComponent(taskId)}/sudo-password`),
+    payload,
+  )
+}
+
 export const listNodeInstallTasksApi = (nodeUuid: string, params: NodeInstallTaskListParams = {}) => {
   return axios.get(nodeInstallPath(nodeUuid, "/tasks"), { params })
 }
@@ -142,6 +167,7 @@ export const deleteNodeInstallCredentialApi = (nodeUuid: string, code: string) =
 export default {
   startNodeInstallApi,
   cancelNodeInstallApi,
+  submitNodeInstallSudoPasswordApi,
   listNodeInstallTasksApi,
   getNodeInstallTaskApi,
   getNodeInstallCredentialApi,
