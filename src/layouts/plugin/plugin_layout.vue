@@ -842,9 +842,17 @@ async function onAgreementConfirm() {
 async function retryPendingAction(action: string, pluginId: string, confirmedSandbox = false, enableDependencies = false) {
   const approvedPermissions = permissionApprovedForPendingAction.value; permissionApprovedForPendingAction.value = []
   if (action === 'enable') {
-    const res = await enablePluginApi(pluginId, confirmedSandbox, enableDependencies)
-    if (await handleActionResponse(res, 'enable', pluginId, confirmedSandbox, enableDependencies)) return
-    await finishPluginAction('enable', res, pluginId)
+    if (lifecycleActionLoading.value[pluginId]) return
+    lifecycleActionLoading.value[pluginId] = true
+    try {
+      const res = await enablePluginApi(pluginId, confirmedSandbox, enableDependencies)
+      if (await handleActionResponse(res, 'enable', pluginId, confirmedSandbox, enableDependencies)) return
+      await finishPluginAction('enable', res, pluginId)
+    } catch (error) {
+      showRequestError(message, null, error, t('plugin.messages.enableFailed'))
+    } finally {
+      lifecycleActionLoading.value[pluginId] = false
+    }
   } else if (action === 'reload') {
     const res = await reloadPluginApi(pluginId, confirmedSandbox)
     if (await handleActionResponse(res, 'reload', pluginId, confirmedSandbox)) return
@@ -1287,10 +1295,13 @@ onBeforeUnmount(() => {
                 </v-list-item-subtitle>
 
                 <template v-slot:append>
+                  <span v-if="lifecycleActionLoading[plugin.id]" role="status" class="d-flex align-center mr-3 text-primary text-body-2">
+                    <v-progress-circular indeterminate size="18" width="2" class="mr-2" />
+                    {{ t(isPluginEnabled(plugin) ? 'plugin.lifecycle.processing' : 'plugin.lifecycle.enabling') }}
+                  </span>
                   <v-switch
                     :model-value="isPluginEnabled(plugin)"
-                    :loading="!!lifecycleActionLoading[plugin.id]"
-                    :disabled="plugin.status === 'uninstalling'"
+                    :disabled="!!lifecycleActionLoading[plugin.id] || plugin.status === 'uninstalling'"
                     color="primary"
                     density="compact"
                     hide-details

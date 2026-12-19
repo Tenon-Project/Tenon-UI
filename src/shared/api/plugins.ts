@@ -1,3 +1,4 @@
+import { PollingClient } from '@/shared/polling'
 import axios from "@/shared/api/http";
 import type { PluginDashboardLayoutItem, ApprovePermissionsOptions } from "@/types/plugin";
 
@@ -55,10 +56,35 @@ export const getPluginGitTaskApi = (taskId: string) => {
   return axios.get(`/api/plugins/git-tasks/${taskId}`)
 }
 
-export const enablePluginApi = (pluginId: string, confirmSandboxDisable = false, enableDependencies = false) => {
-  return axios.post(`/api/plugins/${pluginId}/enable`, {
+export const enablePluginApi = async (pluginId: string, confirmSandboxDisable = false, enableDependencies = false) => {
+  const url = `/api/plugins/${pluginId}/enable`
+  const response = await axios.post(url, {
     confirm_sandbox_disable: confirmSandboxDisable,
     enable_dependencies: enableDependencies
+  }, { headers: { Prefer: 'respond-async' } })
+  if (!response.data?.pending) return response
+  const task = response.data.task_id
+  return new Promise<typeof response>((resolve, reject) => {
+    const timeout = window.setTimeout(() => {
+      poller.stop()
+      reject(new Error('插件启用任务已超时，请刷新查看状态'))
+    }, 3600_000)
+    const poller = new PollingClient(async signal => {
+      try {
+        const result = await axios.get(`${url}/${task}`, { signal })
+        if (result.data?.pending) return
+        window.clearTimeout(timeout)
+        poller.stop()
+        resolve(result)
+      } catch (error) {
+        if (signal.aborted) return
+        if ((error as { code?: string }).code === "ERR_NETWORK") throw error
+        window.clearTimeout(timeout)
+        poller.stop()
+        reject(error)
+      }
+    }, { interval: 1500, maxInterval: 6000, backoffMultiplier: 1.6, enabled: () => !document.hidden })
+    poller.start()
   })
 }
 
