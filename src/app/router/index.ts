@@ -23,6 +23,7 @@ const ErrorView = () => import("@/views/Error.vue")
 const DefaultAppBarButton = () => import("@/components/header/AppBar_Btn/default.vue")
 const InstallView = () => import("@/views/Install.vue")
 const ContainerImagesView = () => import("@/views/admin/ContainerImages.vue")
+const PackageProxyView = () => import("@/views/admin/PackageProxy.vue")
 // 生产部署可以把 Panel SPA 挂在反向代理的受控子路径下（例如 /panel/），
 // 同一公共域名的根路径则可继续留给 Gitea/Git 数据面。必须使用 Vite 注入的
 // BASE_URL；旧的 process.env.BASE_URL 在 Vite 的浏览器包中并不可靠。
@@ -91,6 +92,19 @@ const routes: RouteRecordRaw[] = [
       titleKey: "routes.containerImages",
       permission: "container_image.manage",
       menu: { id: 'admin.containerImages', icon: 'mdi-docker', order: 96, section: 'system' }
+    }
+  },
+  {
+    path: "/admin/package-proxy",
+    name: "packageProxy",
+    components: {
+      default: PackageProxyView,
+      appBarBtn: DefaultAppBarButton
+    },
+    meta: {
+      titleKey: "routes.packageProxy",
+      permission: "package_proxy.read",
+      menu: { id: 'admin.packageProxy', icon: 'mdi-package-variant-closed', order: 97, section: 'system' }
     }
   },
   {
