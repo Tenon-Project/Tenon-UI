@@ -53,6 +53,18 @@ const placeholderPanel: Component = defineComponent({
 
 const activeOperation = computed(() => findNodeOperation(activeOperationId.value))
 const hasNodeTarget = computed(() => Boolean(props.nodeUuid.trim()))
+/**
+ * 节点侧功能开关（safe flag），来自概览的 base_info.safe_flags。
+ *
+ * 用于隐藏节点本身未开启的功能域（如 process_list 关闭时隐藏进程面板）。
+ * 概览尚未到达时为 null：声明了 requiredSafeFlags 的功能域将 fail-closed 隐藏。
+ */
+const nodeSafeFlags = computed<Readonly<Record<string, unknown>> | null>(() => {
+  const flags = baseInfo.value?.safe_flags
+  return flags && typeof flags === 'object' && !Array.isArray(flags)
+    ? (flags as Readonly<Record<string, unknown>>)
+    : null
+})
 const operationAvailable = computed(() => {
   if (activeOperation.value.availability === 'always') return true
   if (activeOperation.value.availability === 'connected') return connected.value
@@ -82,13 +94,26 @@ const unavailableReason = computed<'error' | 'connecting' | 'offline' | null>(()
   return operationAvailable.value ? null : 'offline'
 })
 /**
+ * 请求的功能域依赖节点侧开关（safe flag），但握手内容尚未到达：
+ * 该面板此刻无法提供，应以「连接中/离线」阻塞占位，而不是静默退回概览页，
+ * 让用户知道所请求的功能域在等待节点状态。节点状态已知（baseInfo 到达）后
+ * 此条件不再成立——此时隐藏/展示由 safe flag 的可见性判定接管。
+ */
+const requestedOperationBlockedByUnknownNodeState = computed(() => {
+  if (baseInfo.value) return false
+  const requested = findNodeOperation(resolveNodeOperationId(route.query))
+  return Boolean(requested.requiredSafeFlags && requested.requiredSafeFlags.length > 0)
+})
+/**
  * 阻塞式覆盖层只在没有任何可展示内容、且当前功能确实不可用时出现。
  *
  * 不依赖节点在线的功能（远程安装、授权等）对从未上线的节点同样可用，
  * 离线占位不能挡在它前面，否则新节点装不上客户端就没有恢复入口。
  */
 const showBlockingOverlay = computed(() => (
-  !hasPresentedContent.value && Boolean(unavailableReason.value) && !operationAvailable.value
+  !hasPresentedContent.value
+  && Boolean(unavailableReason.value)
+  && (!operationAvailable.value || requestedOperationBlockedByUnknownNodeState.value)
 ))
 /** 面板暂时不可用（掉线或节点离线）时禁用交互，但保留已缓存实例。 */
 const stageInert = computed(() => (operationAvailable.value ? undefined : true))
@@ -103,15 +128,16 @@ const resolveVisibleOperationId = (
   preferred: string,
   permissions: readonly string[] | null,
 ): string => {
+  const safeFlags = nodeSafeFlags.value
   const preferredSpec = findNodeOperation(preferred)
-  if (isNodeOperationVisible(preferredSpec, permissions)) return preferredSpec.id
-  const fallback = NODE_OPERATION_SPECS.find((spec) => isNodeOperationVisible(spec, permissions))
+  if (isNodeOperationVisible(preferredSpec, permissions, safeFlags)) return preferredSpec.id
+  const fallback = NODE_OPERATION_SPECS.find((spec) => isNodeOperationVisible(spec, permissions, safeFlags))
   return fallback ? fallback.id : 'overview'
 }
 
 const selectOperation = (operationId: string) => {
   const nextOperation = findNodeOperation(operationId)
-  if (!isNodeOperationVisible(nextOperation, nodeEffectivePermissions.value)) return
+  if (!isNodeOperationVisible(nextOperation, nodeEffectivePermissions.value, nodeSafeFlags.value)) return
   if (nextOperation.id === activeOperationId.value) return
   activeOperationId.value = nextOperation.id
   const query: LocationQueryRaw = { ...route.query, panel: nextOperation.id, uuid: props.nodeUuid }
@@ -210,7 +236,7 @@ const panelBindings = computed<Record<string, unknown>>(() => {
   if (activeOperationId.value === 'overview') {
     return {
       canInstall: permissionsStatus.value === 'ready'
-        && isNodeOperationVisible(findNodeOperation('install'), nodeEffectivePermissions.value),
+        && isNodeOperationVisible(findNodeOperation('install'), nodeEffectivePermissions.value, nodeSafeFlags.value),
     }
   }
   if (activeOperationId.value === 'system-users') {
@@ -220,7 +246,7 @@ const panelBindings = computed<Record<string, unknown>>(() => {
 })
 
 watch(
-  () => [route.query.panel, route.query.tab, nodeEffectivePermissions.value, permissionsStatus.value] as const,
+  () => [route.query.panel, route.query.tab, nodeEffectivePermissions.value, permissionsStatus.value, nodeSafeFlags.value] as const,
   () => {
     // 权限未就绪：保持 overview，任何受限功能域都不挂载。
     if (permissionsStatus.value === 'loading') return
@@ -267,6 +293,7 @@ watch(
       <node-operation-navigation
         :active-operation-id="activeOperationId"
         :effective-permissions="nodeEffectivePermissions"
+        :safe-flags="nodeSafeFlags"
         @select="selectOperation"
       />
 

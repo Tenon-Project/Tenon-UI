@@ -182,7 +182,7 @@ describe('buildLineOption', () => {
 
     const grid = option.grid as Record<string, number>
     // 图例固定在 bottom: 0，网格底部必须留出比图例更高的空间，
-    // 否则 24h 时间刻度会被图例覆盖（曾在 UPS 抽屉里压成一条）。
+    // 否则 24h 时间刻度会被图例覆盖（曾在监控抽屉里压成一条）。
     expect(grid.bottom).toBeGreaterThanOrEqual(34)
   })
 

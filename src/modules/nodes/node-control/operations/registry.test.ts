@@ -92,15 +92,33 @@ describe('node operation registry', () => {
     const terminal = findNodeOperation('terminal')
     const accessControl = findNodeOperation('access-control')
     const install = findNodeOperation('install')
+    const nodeSafeFlags = { connect_terminal: true }
     expect(isNodeOperationVisible(overview, null)).toBe(true)
     expect(isNodeOperationVisible(terminal, null)).toBe(false)
     expect(isNodeOperationVisible(accessControl, null)).toBe(false)
     expect(isNodeOperationVisible(terminal, [])).toBe(false)
-    expect(isNodeOperationVisible(terminal, ['node.terminal.connect'])).toBe(true)
+    expect(isNodeOperationVisible(terminal, ['node.terminal.connect'], nodeSafeFlags)).toBe(true)
     expect(isNodeOperationVisible(accessControl, ['*'])).toBe(true)
     // 远程安装的全部接口都要求 node.edit，入口权限与之保持一致。
     expect(isNodeOperationVisible(install, ['node.edit'])).toBe(true)
     expect(isNodeOperationVisible(install, ['node.view', 'node.maintenance.execute'])).toBe(false)
+  })
+
+  it('hides node-side gated panels fail-closed unless the node enables their safe flags', () => {
+    const overview = findNodeOperation('overview')
+    const terminal = findNodeOperation('terminal')
+    const processes = findNodeOperation('processes')
+    const permissions = ['*']
+    // 节点状态未知（null）或开关未启用（{}）都按隐藏处理：面板在节点未开启时完全不可用，
+    // 展示出来只会让用户撞上空面板或报错，直接隐藏。
+    expect(isNodeOperationVisible(terminal, permissions, null)).toBe(false)
+    expect(isNodeOperationVisible(terminal, permissions, {})).toBe(false)
+    expect(isNodeOperationVisible(terminal, permissions, { connect_terminal: false })).toBe(false)
+    expect(isNodeOperationVisible(terminal, permissions, { connect_terminal: true })).toBe(true)
+    expect(isNodeOperationVisible(processes, permissions, { process_list: true })).toBe(true)
+    expect(isNodeOperationVisible(processes, permissions, { process_list: false, file_manager: true })).toBe(false)
+    // 无节点侧开关的功能域不受 safe flag 影响。
+    expect(isNodeOperationVisible(overview, permissions, null)).toBe(true)
   })
 
   it('loads an implementation for every registered operation', async () => {

@@ -1639,6 +1639,7 @@ export default deepMergeLocale({
       authRestrictionMethodRequired: '認証制限タイプが必要です',
       authRestrictionValueRequired: '認証制限値が必要です',
       permissionDenied: 'このノードを操作する権限がありません',
+      featureDisabledOnNode: 'この機能はノード側で無効になっています。ノード側で有効化してから再試行してください',
       alarmUpdated: 'アラーム設定を更新しました',
       remoteDesktopCreated: 'リモートデスクトップセッションを作成しました',
       remoteDesktopClosed: 'リモートデスクトップセッションを閉じました',
@@ -3636,6 +3637,8 @@ export default deepMergeLocale({
         killTree: 'プロセスツリー終了',
         confirmTitle: 'プロセス {process}(PID:{pid}) を終了しますか',
         confirmText: 'この操作は元に戻せません。慎重に操作してください。',
+        empty: 'プロセスデータなし',
+        loadFailed: 'プロセス一覧の取得に失敗しました。しばらくしてから再試行してください',
       },
       event: {
         searchByType: '種別で検索',

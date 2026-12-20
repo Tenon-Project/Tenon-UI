@@ -40,6 +40,7 @@ vi.mock('@/shared/polling/PollingClient', () => ({
 }))
 
 import ProcessList from '@/components/nodeControl/processList.vue'
+import { i18n } from '@/i18n'
 
 const PROCESS_ROW = {
   pid: 4321,
@@ -60,9 +61,9 @@ const stubs = {
     template: '<input />',
   },
   'v-data-table-virtual': {
-    props: ['items', 'headers', 'search', 'loading', 'height'],
+    props: ['items', 'headers', 'search', 'loading', 'height', 'noDataText'],
     template: `
-      <div>
+      <div data-virtual-table :data-table-loading="String(loading)">
         <div v-for="item in items" :key="item.pid" data-row-name>
           {{ item.name }}
           <slot name="item.actions" :item="item" />
@@ -74,6 +75,7 @@ const stubs = {
   'v-chip': { template: '<span><slot /></span>' },
   'v-btn': { template: '<button @click="$emit(\'click\')"><slot /></button>' },
   'v-skeleton-loader': { template: '<div />' },
+  'v-alert': { template: '<div data-error-alert><slot /></div>' },
 }
 
 describe('processList', () => {
@@ -137,5 +139,61 @@ describe('processList', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('new-node-proc')
     expect(wrapper.text()).not.toContain('python3')
+  })
+
+  it('stops the loading skeleton after a failed first fetch and shows the error text', async () => {
+    apiMocks.getNodeProcessesApi.mockReset()
+    apiMocks.getNodeProcessesApi.mockRejectedValueOnce({
+      response: { data: { status: false, code: 'NODE_FEATURE_DISABLED', message: '节点端未开启该功能' } },
+    })
+
+    const wrapper = mount(ProcessList, {
+      props: { node_uuid: 'node-1', online: true },
+      global: { stubs, mocks: { $t: (key: string) => key } },
+    })
+    await flushPromises()
+
+    // 首帧失败后骨架屏必须停止（旧逻辑「空列表=加载中」会永久转圈），并给出错误文案。
+    expect(wrapper.find('[data-virtual-table]').attributes('data-table-loading')).toBe('false')
+    const alert = wrapper.find('[data-error-alert]')
+    expect(alert.exists()).toBe(true)
+    expect(alert.text()).toBe(i18n.global.t('node.control.process.loadFailed'))
+  })
+
+  it('shows a stable empty state instead of a permanent skeleton when the list loads empty', async () => {
+    apiMocks.getNodeProcessesApi.mockReset()
+    apiMocks.getNodeProcessesApi.mockResolvedValueOnce({ data: { process_list: [] } })
+
+    const wrapper = mount(ProcessList, {
+      props: { node_uuid: 'node-1', online: true },
+      global: { stubs, mocks: { $t: (key: string) => key } },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('[data-virtual-table]').attributes('data-table-loading')).toBe('false')
+    expect(wrapper.find('[data-error-alert]').exists()).toBe(false)
+  })
+
+  it('clears the error state and refetches when the node goes offline then back online', async () => {
+    apiMocks.getNodeProcessesApi.mockReset()
+    apiMocks.getNodeProcessesApi
+      .mockRejectedValueOnce({ response: { data: { status: false, code: 'NODE_FEATURE_DISABLED', message: '节点端未开启该功能' } } })
+      .mockResolvedValueOnce({ data: { process_list: [PROCESS_ROW] } })
+
+    const wrapper = mount(ProcessList, {
+      props: { node_uuid: 'node-1', online: true },
+      global: { stubs, mocks: { $t: (key: string) => key } },
+    })
+    await flushPromises()
+    expect(wrapper.find('[data-error-alert]').exists()).toBe(true)
+
+    await wrapper.setProps({ online: false })
+    await wrapper.setProps({ online: true })
+    await flushPromises()
+
+    expect(apiMocks.getNodeProcessesApi).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-error-alert]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('python3')
+    expect(wrapper.find('[data-virtual-table]').attributes('data-table-loading')).toBe('false')
   })
 })

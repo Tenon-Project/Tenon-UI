@@ -1639,6 +1639,7 @@ export default deepMergeLocale({
       authRestrictionMethodRequired: '认证限制类型未填写',
       authRestrictionValueRequired: '认证限制值未填写',
       permissionDenied: '当前无权限操作该节点',
+      featureDisabledOnNode: '节点端未开启该功能，请在节点侧启用后重试',
       alarmUpdated: '告警设置已更新',
       remoteDesktopCreated: '远程桌面会话已创建',
       remoteDesktopClosed: '远程桌面会话已关闭',
@@ -3641,6 +3642,8 @@ export default deepMergeLocale({
         killTree: '结束进程树',
         confirmTitle: '确定要结束{process}(PID:{pid})进程吗',
         confirmText: '该操作无法撤销，请谨慎操作',
+        empty: '暂无进程数据',
+        loadFailed: '进程列表获取失败，请稍后重试',
       },
       event: {
         searchByType: '按类型搜索',

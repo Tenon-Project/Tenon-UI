@@ -1638,6 +1638,7 @@ export default deepMergeLocale({
       authRestrictionMethodRequired: '認證限制類型未填寫',
       authRestrictionValueRequired: '認證限制值未填寫',
       permissionDenied: '目前無權限操作該節點',
+      featureDisabledOnNode: '節點端未開啟該功能，請在節點側啟用後重試',
       alarmUpdated: '告警設定已更新',
       remoteDesktopCreated: '遠端桌面工作階段已建立',
       remoteDesktopClosed: '遠端桌面工作階段已關閉',
@@ -3635,6 +3636,8 @@ export default deepMergeLocale({
         killTree: '結束程序樹',
         confirmTitle: '確定要結束 {process}(PID:{pid}) 程序嗎',
         confirmText: '此操作無法復原，請謹慎操作',
+        empty: '暫無程序數據',
+        loadFailed: '程序列表獲取失敗，請稍後重試',
       },
       event: {
         searchByType: '按類型搜尋',

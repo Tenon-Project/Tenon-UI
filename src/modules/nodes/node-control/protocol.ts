@@ -23,6 +23,8 @@ export interface NodeControlBaseInfo {
   node_group: string | null
   node_tags: unknown[]
   node_system_info: NodeControlSystemInfo | null
+  /** 节点握手持久化的功能开关集合（safe flag）。前端据此隐藏节点侧未启用的功能域。 */
+  safe_flags: Record<string, unknown> | null
   [key: string]: unknown
 }
 

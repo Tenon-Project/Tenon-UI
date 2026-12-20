@@ -24,6 +24,15 @@ const DEFAULT_BASE_INFO: Record<string, unknown> = {
   node_group_id: 12,
   node_group: 'default',
   node_tags: [],
+  // 节点握手持久化的功能开关：默认全部开启，代表「功能域可用」的基线节点。
+  // 需要验证「节点侧未开启即隐藏」的用例应显式覆盖此字段。
+  safe_flags: {
+    process_list: true,
+    connect_terminal: true,
+    file_manager: true,
+    remote_desktop: true,
+    docker_manager: true,
+  },
   node_system_info: {
     hostname: 'worker-01',
     system_type: 'Linux',
@@ -462,6 +471,42 @@ describe('NodeControlView workspace', () => {
 
     expect(wrapper.find('[data-testid="panel-terminal"]').exists()).toBe(true)
     expect(mocks.panelLoads.terminal).toBe(1)
+  })
+
+  it('hides node-side disabled operations from the panel and navigation, restoring them once the node enables them', async () => {
+    mocks.route.query = { panel: 'processes' }
+    state.baseInfo.value = {
+      ...DEFAULT_BASE_INFO,
+      safe_flags: {
+        process_list: false,
+        connect_terminal: false,
+        file_manager: false,
+        remote_desktop: false,
+        docker_manager: false,
+      },
+    }
+    const wrapper = mount(NodeControlView, {
+      props: { nodeUuid: 'node-123' },
+      global: { mocks: { $t: (key: string) => key }, stubs },
+    })
+    await flushPromises()
+
+    // 节点侧 process_list 未开启：进程面板既不挂载也不加载，退回概览；
+    // 导航栏同样不出现该入口，用户不会点到一个必然报错的空面板。
+    expect(mocks.panelLoads.processes).toBeUndefined()
+    expect(wrapper.find('[data-testid="panel-processes"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="panel-overview"]').exists()).toBe(true)
+    expect(wrapper.find('[data-operation-id="processes"]').exists()).toBe(false)
+    expect(wrapper.find('[data-operation-id="terminal"]').exists()).toBe(false)
+
+    // 节点重新握手并带回已开启的开关：功能域随即恢复，无需刷新页面。
+    state.baseInfo.value = { ...DEFAULT_BASE_INFO }
+    await flushPromises()
+    expect(wrapper.find('[data-operation-id="processes"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="panel-processes"]').exists()).toBe(true)
+    // 测试桩的 load() 在每次重渲染时都会被再次调用（真实实现走打包器缓存的
+    // import()，无实际开销），因此只断言「开关生效前从未加载、生效后已加载」。
+    expect(mocks.panelLoads.processes).toBeGreaterThan(0)
   })
 
   it('keeps the newest node permissions when an older response arrives late', async () => {

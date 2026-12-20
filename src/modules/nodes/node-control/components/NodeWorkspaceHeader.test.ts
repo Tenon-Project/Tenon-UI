@@ -43,6 +43,7 @@ describe('NodeWorkspaceHeader', () => {
           node_group: '',
           node_group_id: null,
           node_tags: [],
+          safe_flags: {},
           node_system_info: null,
         },
       },

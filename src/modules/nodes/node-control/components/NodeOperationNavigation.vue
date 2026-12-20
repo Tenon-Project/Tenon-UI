@@ -15,6 +15,8 @@ const ICON_RAIL_MAX_WIDTH = 1100
 const props = defineProps<{
   activeOperationId: string
   effectivePermissions?: readonly string[] | null
+  /** 节点侧功能开关（safe flag）：用于隐藏节点本身未开启的功能域。 */
+  safeFlags?: Readonly<Record<string, unknown>> | null
 }>()
 
 const emit = defineEmits<{
@@ -36,7 +38,8 @@ if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
 
 const operationsForGroup = (group: typeof NODE_OPERATION_GROUPS[number]) => (
   NODE_OPERATION_SPECS.filter(
-    (spec) => spec.group === group && isNodeOperationVisible(spec, props.effectivePermissions),
+    (spec) => spec.group === group
+      && isNodeOperationVisible(spec, props.effectivePermissions, props.safeFlags),
   )
 )
 

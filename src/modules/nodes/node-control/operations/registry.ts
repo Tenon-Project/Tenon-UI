@@ -32,6 +32,15 @@ export interface NodeOperationSpec {
   /** 功能域可见所需的最小权限码集合（满足其一即显示 Tab；留空表示有 node.view 即显示）。 */
   readonly requiredPermissions?: readonly string[]
   /**
+   * 节点侧功能开关（safe flag）集合，满足其一即显示 Tab。
+   *
+   * 与 requiredPermissions（用户权限）正交：权限回答「当前用户能不能看」，
+   * 这里回答「节点本身有没有开启该功能」。节点未开启时隐藏 Tab，避免展示
+   * 点了也用不起来的空面板（如进程列表在 process_list 关闭时）。
+   * 缺省（未声明）表示该面板不受节点开关门控（面板侧能力或已优雅降级）。
+   */
+  readonly requiredSafeFlags?: readonly string[]
+  /**
    * 面板 SFC 的组件名。
    *
    * 工作区内的所有面板都由 KeepAlive 保留实例：切换面板只做启用/停用切换，
@@ -53,11 +62,11 @@ export const NODE_OPERATION_SPECS: readonly NodeOperationSpec[] = Object.freeze(
   operation({ id: 'performance', group: 'observe', labelKey: 'node.control.tabs.performanceRecords', icon: 'mdi-chart-line', availability: 'connected', requiredPermissions: ['node.telemetry.read', 'node.view'], componentName: 'PerformancePanel', load: () => import('../panels/PerformancePanel.vue') }),
   operation({ id: 'events', group: 'observe', labelKey: 'node.control.tabs.event', icon: 'mdi-bell-outline', availability: 'always', requiredPermissions: ['node.view'], componentName: 'EventPanel', load: () => import('../panels/EventPanel.vue') }),
   operation({ id: 'alarm-rules', group: 'observe', labelKey: 'node.control.tabs.alarmRules', icon: 'mdi-alert-outline', availability: 'always', requiredPermissions: ['node.alarm.read', 'node.alarm.manage'], componentName: 'AlarmRulesPanel', load: () => import('../panels/AlarmRulesPanel.vue') }),
-  operation({ id: 'processes', group: 'operate', labelKey: 'node.control.tabs.processList', icon: 'mdi-format-list-bulleted', availability: 'online', requiredPermissions: ['node.process.read', 'node.process.kill'], componentName: 'ProcessPanel', load: () => import('../panels/ProcessPanel.vue') }),
-  operation({ id: 'terminal', group: 'operate', labelKey: 'node.control.tabs.terminal', icon: 'mdi-console', availability: 'online', requiredPermissions: ['node.terminal.connect'], componentName: 'TerminalPanel', load: () => import('../panels/TerminalPanel.vue') }),
-  operation({ id: 'files', group: 'operate', labelKey: 'node.control.tabs.files', icon: 'mdi-folder-outline', availability: 'online', requiredPermissions: ['node.file.list', 'node.file.read', 'node.file.write'], componentName: 'FilePanel', load: () => import('../panels/FilePanel.vue') }),
-  operation({ id: 'remote-desktop', group: 'operate', labelKey: 'node.control.tabs.remoteDesktop', icon: 'mdi-remote-desktop', availability: 'online', requiredPermissions: ['node.remote_desktop'], componentName: 'RemoteDesktopPanel', load: () => import('../panels/RemoteDesktopPanel.vue') }),
-  operation({ id: 'containers', group: 'operate', labelKey: 'node.control.tabs.docker', icon: 'mdi-docker', availability: 'online', requiredPermissions: ['node.docker.read', 'node.docker.write'], componentName: 'DockerPanel', load: () => import('../panels/DockerPanel.vue') }),
+  operation({ id: 'processes', group: 'operate', labelKey: 'node.control.tabs.processList', icon: 'mdi-format-list-bulleted', availability: 'online', requiredPermissions: ['node.process.read', 'node.process.kill'], requiredSafeFlags: ['process_list'], componentName: 'ProcessPanel', load: () => import('../panels/ProcessPanel.vue') }),
+  operation({ id: 'terminal', group: 'operate', labelKey: 'node.control.tabs.terminal', icon: 'mdi-console', availability: 'online', requiredPermissions: ['node.terminal.connect'], requiredSafeFlags: ['connect_terminal'], componentName: 'TerminalPanel', load: () => import('../panels/TerminalPanel.vue') }),
+  operation({ id: 'files', group: 'operate', labelKey: 'node.control.tabs.files', icon: 'mdi-folder-outline', availability: 'online', requiredPermissions: ['node.file.list', 'node.file.read', 'node.file.write'], requiredSafeFlags: ['file_manager'], componentName: 'FilePanel', load: () => import('../panels/FilePanel.vue') }),
+  operation({ id: 'remote-desktop', group: 'operate', labelKey: 'node.control.tabs.remoteDesktop', icon: 'mdi-remote-desktop', availability: 'online', requiredPermissions: ['node.remote_desktop'], requiredSafeFlags: ['remote_desktop'], componentName: 'RemoteDesktopPanel', load: () => import('../panels/RemoteDesktopPanel.vue') }),
+  operation({ id: 'containers', group: 'operate', labelKey: 'node.control.tabs.docker', icon: 'mdi-docker', availability: 'online', requiredPermissions: ['node.docker.read', 'node.docker.write'], requiredSafeFlags: ['docker_manager'], componentName: 'DockerPanel', load: () => import('../panels/DockerPanel.vue') }),
   operation({ id: 'install', group: 'maintain', labelKey: 'node.control.tabs.install', icon: 'mdi-cloud-download-outline', availability: 'always', requiredPermissions: ['node.edit'], componentName: 'InstallPanel', load: () => import('../panels/InstallPanel.vue') }),
   operation({ id: 'system-maintenance', group: 'maintain', labelKey: 'node.control.tabs.systemMaintenance', icon: 'mdi-update', availability: 'always', requiredPermissions: ['node.maintenance.read', 'node.maintenance.execute', 'node.maintenance.manage'], componentName: 'SystemMaintenancePanel', load: () => import('../panels/SystemMaintenancePanel.vue') }),
   operation({ id: 'system-management', group: 'maintain', labelKey: 'node.control.tabs.systemManagement', icon: 'mdi-security-network', availability: 'always', requiredPermissions: ['node.service.read', 'node.firewall.read', 'node.logs.read', 'node.diagnostics.read', 'node.inventory.read', 'node.patch.read', 'node.vulnerability.read'], componentName: 'SystemManagementPanel', load: () => import('../panels/SystemManagementPanel.vue') }),
@@ -65,20 +74,38 @@ export const NODE_OPERATION_SPECS: readonly NodeOperationSpec[] = Object.freeze(
   operation({ id: 'system-users', group: 'maintain', labelKey: 'node.control.tabs.systemUsers', icon: 'mdi-account-group-outline', availability: 'online', requiredPermissions: ['node.system_user.view', 'node.system_user.manage'], componentName: 'SystemUsersPanel', load: () => import('../panels/SystemUsersPanel.vue') }),
 ])
 
-/** 依据当前节点有效权限集合判定功能域 Tab 是否显示（fail-closed：权限未就绪或失败时仅保留 overview）。 */
+/**
+ * 依据「用户有效权限」与「节点侧功能开关」判定功能域 Tab 是否显示。
+ *
+ * 两个维度均 fail-closed：权限未就绪或失败时仅保留 overview；节点开关未
+ * 就绪（safe_flags 为空/缺失）时隐藏所有声明了 requiredSafeFlags 的功能域，
+ * 避免在拿不到节点能力时展示节点实际用不起来的面板。
+ */
 export const isNodeOperationVisible = (
   spec: NodeOperationSpec,
   effectivePermissions?: readonly string[] | null,
+  nodeSafeFlags?: Readonly<Record<string, unknown>> | null,
 ): boolean => {
-  if (!spec.requiredPermissions || spec.requiredPermissions.length === 0) {
-    return true
+  // 维度一：用户权限（满足其一即显示；未声明表示仅需 node.view）。
+  if (spec.requiredPermissions && spec.requiredPermissions.length > 0) {
+    if (!effectivePermissions) {
+      return spec.id === 'overview'
+    }
+    const allowed = new Set(effectivePermissions)
+    if (!allowed.has('*') && !spec.requiredPermissions.some((code) => allowed.has(code))) {
+      return false
+    }
   }
-  if (!effectivePermissions) {
-    return spec.id === 'overview'
+  // 维度二：节点侧功能开关（满足其一即显示；未声明表示不受开关门控）。
+  if (spec.requiredSafeFlags && spec.requiredSafeFlags.length > 0) {
+    if (!nodeSafeFlags) {
+      return false
+    }
+    if (!spec.requiredSafeFlags.some((flag) => nodeSafeFlags[flag] === true)) {
+      return false
+    }
   }
-  const allowed = new Set(effectivePermissions)
-  if (allowed.has('*')) return true
-  return spec.requiredPermissions.some((code) => allowed.has(code))
+  return true
 }
 
 /** KeepAlive 的 include 列表：工作区内所有面板都保留实例。 */

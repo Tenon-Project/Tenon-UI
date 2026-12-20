@@ -34,6 +34,11 @@ interface NodeProcessRow {
 
 const process_list = ref<NodeProcessRow[]>([])
 const loading = ref(false)
+/** 首帧是否已完成（成功或失败）。骨架屏只应在「还没拿到首帧」时显示，
+ *  否则「加载成功但列表为空」会被误判为加载中而永远转圈。 */
+const initialLoaded = ref(false)
+/** 最近一次拉取失败的本地化错误文案；成功时清空。 */
+const fetchError = ref<string | null>(null)
 const search = ref<string>("")
 let poller: PollingClient | null = null
 let initialFetch: AbortController | null = null
@@ -71,8 +76,23 @@ async function fetchProcessList(signal?: AbortSignal, options: { fresh?: boolean
     // 杀进程后的 fresh 刷新可能与更早的周期轮询乱序返回，丢弃过期响应。
     if (requestId !== latestRequestId || requestNodeUuid !== props.node_uuid) return
     applyProcessList(res?.data)
+    fetchError.value = null
+  } catch (err: unknown) {
+    // 过期响应或主动 abort 不算失败：不覆盖错误态，也不误清空数据。
+    if (requestId !== latestRequestId || requestNodeUuid !== props.node_uuid) return
+    if (signal?.aborted) return
+    // 403（节点侧未开启该功能）等错误已由全局层 toast 提示，
+    // 这里仅记录文案供表格上方一次性展示，不重复弹层。
+    const errData = (err as { response?: { data?: unknown } })?.response?.data
+    fetchError.value = getApiMessage(
+      (errData && typeof errData === 'object' ? errData : { message: err instanceof Error ? err.message : '' }) as Record<string, unknown>,
+      t('node.control.process.loadFailed'),
+    )
   } finally {
-    if (requestId === latestRequestId) loading.value = false
+    if (requestId === latestRequestId) {
+      loading.value = false
+      initialLoaded.value = true
+    }
   }
 }
 
@@ -185,7 +205,11 @@ watch(() => [props.online, props.node_uuid], ([val]) => {
     stopPolling()
     return
   }
+  // 换节点或重新上线：上一节点的首帧/错误态不再适用，回到「加载中」语义。
   if (!panelActive) return
+  initialLoaded.value = false
+  fetchError.value = null
+  process_list.value = []
   activateProcessStream()
 })
 </script>
@@ -203,11 +227,24 @@ watch(() => [props.online, props.node_uuid], ([val]) => {
         single-line
       ></v-text-field>
 
+      <!-- 拉取失败（如节点侧未开启该功能）时一次性提示，不重复弹层；
+           骨架屏只覆盖「尚未拿到首帧」的阶段，避免空列表永久 loading。 -->
+      <v-alert
+        v-if="initialLoaded && fetchError"
+        type="error"
+        density="compact"
+        variant="tonal"
+        class="mt-2"
+      >
+        {{ fetchError }}
+      </v-alert>
+
       <v-data-table-virtual
         :headers="headers"
         :items="process_list"
         :search="search"
-        :loading="process_list.length < 1 && online"
+        :loading="loading && !initialLoaded"
+        :no-data-text="$t('node.control.process.empty')"
         :loading-text="$t('node.control.process.loading')"
         height="clamp(20rem, 62vh, 46rem)"
       >

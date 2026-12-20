@@ -27,6 +27,7 @@ describe('nodeInfo', () => {
           node_group: null,
           node_description: null,
           node_tags: [],
+          safe_flags: {},
           node_system_info: {
             hostname: 'node-1',
             system_type: 'Linux',

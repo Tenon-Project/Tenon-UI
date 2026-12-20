@@ -1639,6 +1639,7 @@ export default deepMergeLocale({
       authRestrictionMethodRequired: 'Authentication restriction type is required',
       authRestrictionValueRequired: 'Authentication restriction value is required',
       permissionDenied: 'You do not have permission to operate this node',
+      featureDisabledOnNode: 'This feature is disabled on the node. Enable it on the node and retry',
       alarmUpdated: 'Alarm settings updated',
       remoteDesktopCreated: 'Remote desktop session created',
       remoteDesktopClosed: 'Remote desktop session closed',
@@ -3636,6 +3637,8 @@ export default deepMergeLocale({
         killTree: 'Kill Process Tree',
         confirmTitle: 'End process {process}(PID:{pid})?',
         confirmText: 'This action cannot be undone. Please proceed carefully.',
+        empty: 'No process data',
+        loadFailed: 'Failed to load the process list. Please try again later.',
       },
       event: {
         searchByType: 'Search by type',

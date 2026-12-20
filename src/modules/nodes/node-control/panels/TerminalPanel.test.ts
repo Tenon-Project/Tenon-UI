@@ -23,6 +23,7 @@ describe('TerminalPanel', () => {
           node_group_id: null,
           node_group: null,
           node_tags: [],
+          safe_flags: {},
           node_system_info: {
             hostname: 'worker-01',
             system_type: 'Linux',
