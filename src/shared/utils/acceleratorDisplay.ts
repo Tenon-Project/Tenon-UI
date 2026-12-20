@@ -7,7 +7,7 @@
  */
 
 /** 无可用数据时展示的占位符，与页面其余资源列保持一致。 */
-const PLACEHOLDER = '—'
+export const ACCELERATOR_PLACEHOLDER = '—'
 
 export function acceleratorMemoryPercent(memory?: { used?: number; total?: number }): number | null {
   const { used, total } = memory ?? {}
@@ -88,7 +88,7 @@ export function acceleratorBackendLabel(value: unknown): string {
  */
 export function acceleratorSummaryLabel(count: unknown, usage: unknown): string {
   const deviceCount = typeof count === 'number' && Number.isFinite(count) && count > 0 ? count : 0
-  if (!deviceCount) return PLACEHOLDER
+  if (!deviceCount) return ACCELERATOR_PLACEHOLDER
   const text = typeof usage === 'string' ? usage.trim() : ''
   return text ? `${text} · ${deviceCount}` : String(deviceCount)
 }

@@ -3943,6 +3943,7 @@ export default deepMergeLocale({
         rootUsage: 'ルート使用率',
         accelerator: 'アクセラレーター',
         acceleratorAverage: 'アクセラレーター平均',
+        acceleratorNoReading: '計測値なし',
         total: '合計',
         used: '使用済み',
         available: '利用可能',

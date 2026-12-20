@@ -19,6 +19,66 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
 }
 
+/**
+ * 用量快照的顶层字段（网关与 REST overview 同源，见 gateway telemetry ingest）。
+ * 实时帧按「至少携带一个已知字段」校验，拒绝无关事件载荷写入状态页。
+ */
+const USAGE_SNAPSHOT_FIELDS: ReadonlySet<string> = new Set([
+  'accelerators',
+  'cpu_core',
+  'cpu_usage',
+  'disk_io',
+  'disk_space',
+  'loadavg',
+  'memory',
+  'memory_used',
+  'network_io',
+  'swap',
+  'timestamp',
+])
+
+/**
+ * 从实时帧提取合法的用量快照。
+ *
+ * 网关把每个遥测样本的完整快照经 `node:update_usage_data` 推给浏览器；
+ * 帧数据形状非法（缺失所有已知数据字段）时返回 null，调用方保留旧值。
+ * `timestamp` 只用于排序与去重，不构成快照存在的证据：仅含 timestamp 的帧
+ * 会被误判为「未采集到任何读数」并清空既有读数。
+ */
+function extractUsageSnapshot(data: unknown): Record<string, unknown> | null {
+  if (!isRecord(data)) return null
+  for (const key of Object.keys(data)) {
+    if (key !== 'timestamp' && USAGE_SNAPSHOT_FIELDS.has(key)) return data
+  }
+  return null
+}
+
+/**
+ * 解析快照时间戳为毫秒数。
+ *
+ * 网关按 RFC3339Nano 写 `timestamp`（小数秒精度可变，同秒下 `Z` 与 `.123Z`
+ * 的字典序与时间序相反），必须经 Date.parse 比较；解析失败返回 null，
+ * 调用方回退原有覆盖语义。
+ */
+function snapshotEpochMs(value: unknown): number | null {
+  if (typeof value !== 'string') return null
+  const parsed = Date.parse(value)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+/**
+ * 延迟到达的 REST 快照可能比刚到的实时帧更旧：仅当其时间戳不早于当前
+ * 实时值时才接受覆盖，避免把展示短暂打回旧值（最迟一个推送周期自愈）。
+ * 任一侧时间戳不可比较时保持原有覆盖语义。
+ */
+function snapshotNotOlderThan(incoming: Record<string, unknown>, current: unknown): boolean {
+  if (!isRecord(current)) return true
+  const next = snapshotEpochMs(incoming.timestamp)
+  const prev = snapshotEpochMs(current.timestamp)
+  if (next === null || prev === null) return true
+  return next >= prev
+}
+
 function extractOnlineState(data: unknown, fallback: boolean): boolean {
   if (isRecord(data)) {
     const payload = data as NodeControlStatusPayload
@@ -68,7 +128,11 @@ export function useNodeControl(nodeUuid: MaybeRefOrGetter<string>) {
     unsub.push(client.subscribe('init', (data) => {
       const payload = isRecord(data) ? (data as unknown as NodeControlInitPayload) : null
       baseInfo.value = payload?.base_info ?? null
-      usageData.value = payload?.usage ?? null
+      // 快照缺失（节点尚无遥测）时保留已有实时值，不用空快照覆盖；
+      // 延迟到达的旧快照同样不得回退较新的实时读数（见 snapshotNotOlderThan）。
+      if (payload?.usage && isRecord(payload.usage) && snapshotNotOlderThan(payload.usage, usageData.value)) {
+        usageData.value = payload.usage
+      }
       online.value = payload?.base_info?.node_online ?? false
       // init 是节点侧确认连接可用的第一条业务消息：只在仍处于握手阶段时
       // 补正连接状态，避免 transport 已就绪但快照停在 connecting。已经进入
@@ -92,7 +156,11 @@ export function useNodeControl(nodeUuid: MaybeRefOrGetter<string>) {
           node_online: online.value,
         }
       }
-      usageData.value = payload?.usage ?? null
+      // 补读发起后实时帧可能已更新用量：只在补读带回非空快照且时间戳不早于
+      // 当前实时值时覆盖，避免延迟的旧快照把读数短暂打回旧值。
+      if (payload?.usage && isRecord(payload.usage) && snapshotNotOlderThan(payload.usage, usageData.value)) {
+        usageData.value = payload.usage
+      }
     }))
 
     /** 节点上线时页面手里的概览还没有它的基础信息或最新用量：补读一次把状态页填满。 */
@@ -124,8 +192,13 @@ export function useNodeControl(nodeUuid: MaybeRefOrGetter<string>) {
 
     unsub.push(client.subscribe('node:online', (data) => { applyOnlineState(data, true) }))
     unsub.push(client.subscribe('node:offline', (data) => { applyOnlineState(data, false) }))
-    // 基础信息在握手之后才上报：上线瞬间的补读可能仍拿不到，等下一帧用量到达再补读。
-    unsub.push(client.subscribe('node:update_usage_data', () => { refreshOverviewIfIncomplete() }))
+    // 网关每 5 秒推送的完整用量快照（与 REST overview 同源）：直接应用，让状态页
+    // 跟随节点遥测实时刷新；此前只把它当补读触发器，状态卡会冻结在页面加载时的值。
+    unsub.push(client.subscribe('node:update_usage_data', (data) => {
+      const snapshot = extractUsageSnapshot(data)
+      if (snapshot) usageData.value = snapshot
+      refreshOverviewIfIncomplete()
+    }))
 
     unsub.push(client.subscribe('node:system_operation_status', (data) => {
       systemOperationEvent.value = isRecord(data) ? data : null

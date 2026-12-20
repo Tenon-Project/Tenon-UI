@@ -286,6 +286,111 @@ describe('useNodeControl', () => {
     wrapper.unmount()
   })
 
+  it('applies real-time usage frames so the status card tracks node telemetry', async () => {
+    const wrapper = mount(Host)
+    await nextTick()
+
+    // 建连时的 REST 概览是那一刻的快照（GPU 空闲）
+    mocks.handlers.init({
+      base_info: { node_uuid: 'node-123', node_name: 'node-123', node_online: true, node_system_info: { hostname: 'gpu-server' } },
+      usage: { cpu_usage: 1, accelerators: [{ name: 'V100', usage: 0 }] },
+    })
+    await nextTick()
+    expect(wrapper.vm.usageData).toEqual({ cpu_usage: 1, accelerators: [{ name: 'V100', usage: 0 }] })
+
+    // 任务开始后的实时帧到达：状态页必须跟随刷新，而不是冻结在页面加载时的值。
+    const liveFrame = {
+      timestamp: '2026-12-20 10:00:05',
+      cpu_usage: 8,
+      accelerators: [{ name: 'V100', usage: 80 }],
+    }
+    mocks.handlers['node:update_usage_data'](liveFrame)
+    await nextTick()
+    expect(wrapper.vm.usageData).toEqual(liveFrame)
+    // 概览已完整时实时帧不触发 REST 补读。
+    expect(mocks.refreshOverview).not.toHaveBeenCalled()
+
+    wrapper.unmount()
+  })
+
+  it('ignores real-time frames that do not carry a usage snapshot shape', async () => {
+    const wrapper = mount(Host)
+    await nextTick()
+    mocks.handlers.init({
+      base_info: { node_uuid: 'node-123', node_name: 'node-123', node_online: true, node_system_info: { hostname: 'gpu-server' } },
+      usage: { cpu_usage: 1 },
+    })
+    await nextTick()
+
+    // 其它形状的事件载荷不能写入状态页，保留已有读数；
+    // 仅含 timestamp 的帧同样不是快照（timestamp 不构成采集证据）。
+    mocks.handlers['node:update_usage_data']({ node_online: true })
+    mocks.handlers['node:update_usage_data']({ timestamp: '2026-12-20T07:00:30.123456789Z' })
+    mocks.handlers['node:update_usage_data'](null)
+    mocks.handlers['node:update_usage_data']('frame')
+    await nextTick()
+    expect(wrapper.vm.usageData).toEqual({ cpu_usage: 1 })
+
+    wrapper.unmount()
+  })
+
+  it('does not clear live usage with a refresh that returns an empty snapshot', async () => {
+    const wrapper = mount(Host)
+    await nextTick()
+    mocks.handlers.init({
+      base_info: { node_uuid: 'node-123', node_name: 'node-123', node_online: true, node_system_info: { hostname: 'gpu-server' } },
+      usage: { cpu_usage: 1 },
+    })
+    const liveFrame = { cpu_usage: 9, timestamp: '2026-12-20 10:00:10' }
+    mocks.handlers['node:update_usage_data'](liveFrame)
+    await nextTick()
+    expect(wrapper.vm.usageData).toEqual(liveFrame)
+
+    // 先发起的补读带回空快照（发起时节点尚无遥测）：不能用空值把实时读数回退掉。
+    mocks.handlers['overview:refresh']({
+      base_info: { node_uuid: 'node-123', node_name: 'node-123', node_online: true, node_system_info: { hostname: 'gpu-server' } },
+      usage: null,
+    })
+    await nextTick()
+    expect(wrapper.vm.usageData).toEqual(liveFrame)
+
+    wrapper.unmount()
+  })
+
+  it('does not let a delayed older refresh snapshot regress newer live readings', async () => {
+    const wrapper = mount(Host)
+    await nextTick()
+    mocks.handlers.init({
+      base_info: { node_uuid: 'node-123', node_name: 'node-123', node_online: true, node_system_info: { hostname: 'gpu-server' } },
+      usage: { cpu_usage: 1, timestamp: '2026-12-20T07:00:00.100000000Z' },
+    })
+    await nextTick()
+
+    const liveFrame = { cpu_usage: 9, timestamp: '2026-12-20T07:00:05.200000000Z' }
+    mocks.handlers['node:update_usage_data'](liveFrame)
+    await nextTick()
+    expect(wrapper.vm.usageData).toEqual(liveFrame)
+
+    // 先发起的补读带回较旧快照（07:00:03 早于实时帧 07:00:05）：不得回退读数。
+    mocks.handlers['overview:refresh']({
+      base_info: { node_uuid: 'node-123', node_name: 'node-123', node_online: true, node_system_info: { hostname: 'gpu-server' } },
+      usage: { cpu_usage: 5, timestamp: '2026-12-20T07:00:03.150000000Z' },
+    })
+    await nextTick()
+    expect(wrapper.vm.usageData).toEqual(liveFrame)
+
+    // 带回较新快照的补读照常应用。
+    const newer = { cpu_usage: 7, timestamp: '2026-12-20T07:00:06.300000000Z' }
+    mocks.handlers['overview:refresh']({
+      base_info: { node_uuid: 'node-123', node_name: 'node-123', node_online: true, node_system_info: { hostname: 'gpu-server' } },
+      usage: newer,
+    })
+    await nextTick()
+    expect(wrapper.vm.usageData).toEqual(newer)
+
+    wrapper.unmount()
+  })
+
   it('reuses the client while reconnecting and clearing stale state when the node changes', async () => {
     const wrapper = mount(ReactiveHost)
     await nextTick()

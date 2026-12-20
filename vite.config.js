@@ -115,6 +115,7 @@ export default defineConfig({
       'tests/security/development-file-roots.spec.ts',
       'tests/security/plugin-paths.spec.ts',
       'tests/security/guard-plugin-frame.test.ts',
+      'tests/security/node-live-usage-frame.test.ts',
     ],
     css: true,
     server: {

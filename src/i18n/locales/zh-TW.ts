@@ -3942,6 +3942,7 @@ export default deepMergeLocale({
         rootUsage: '根目錄使用率',
         accelerator: '加速器',
         acceleratorAverage: '加速器均值',
+        acceleratorNoReading: '無讀數',
         total: '總量',
         used: '已用',
         available: '可用',

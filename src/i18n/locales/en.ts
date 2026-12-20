@@ -3943,6 +3943,7 @@ export default deepMergeLocale({
         rootUsage: 'Root Usage',
         accelerator: 'Accelerator',
         acceleratorAverage: 'Accelerator average',
+        acceleratorNoReading: 'No reading',
         total: 'Total',
         used: 'Used',
         available: 'Available',

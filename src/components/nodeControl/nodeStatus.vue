@@ -2,7 +2,7 @@
 // @ts-nocheck
 import { computed } from 'vue'
 import format from "@/scripts/utils/format"
-import { acceleratorMemoryPercent } from '@/shared/utils/acceleratorDisplay'
+import { acceleratorMemoryPercent, ACCELERATOR_PLACEHOLDER } from '@/shared/utils/acceleratorDisplay'
 import NodeOfflineOverlay from "@/components/nodeControl/nodeOfflineOverlay.vue"
 
 const props = defineProps<{
@@ -46,14 +46,25 @@ function accelerator_key(item: any, index: number): string {
  *
  * 有多台设备时取已上报读数的平均，避免主圆环只反映第一台、掩盖其余设备的
  * 负载；单台时行为与原先一致。
+ *
+ * 返回 `null` 表示「设备已枚举但没有任何一台上报利用率」（例如非 root 读不到
+ * debugfs 的 NPU），调用方展示占位符而不是 0，避免把「未采集到」显示成
+ * 「空载 0%」。
  */
-const accelerator_usage = computed<number>(() => {
+const accelerator_usage = computed<number | null>(() => {
   const reported = accelerators.value
     .map((item: any) => item?.usage)
     .filter((value: any) => typeof value === 'number' && Number.isFinite(value))
-  if (!reported.length) return 0
+  if (!reported.length) return null
   return Math.round((reported.reduce((sum: number, value: number) => sum + value, 0) / reported.length) * 100) / 100
 })
+
+/** 单卡利用率的可读文案；未上报读数时返回占位符而不是 0。 */
+function accelerator_usage_text(item: any): string {
+  const value = item?.usage
+  if (typeof value !== 'number' || !Number.isFinite(value)) return ACCELERATOR_PLACEHOLDER
+  return `${value}%`
+}
 
 const has_multiple_accelerators = computed(() => accelerators.value.length > 1)
 
@@ -169,19 +180,20 @@ const load_percent = computed<number>(() => {
       <div class="accelerator" v-if="accelerators.length > 0">
         <v-tooltip location="top">
           <template v-for="(item, index) in accelerators" :key="accelerator_key(item, index)">
-            <p>{{ item.name }}：{{ item.usage ?? 0 }}%</p>
-            <p v-if="item.memory">{{ $t('node.control.status.acceleratorMemory') }}：{{ acceleratorMemoryPercent(item.memory) == null ? '—' : acceleratorMemoryPercent(item.memory) + '%' }}</p>
+            <p>{{ item.name }}：{{ accelerator_usage_text(item) }}</p>
+            <p v-if="item.memory">{{ $t('node.control.status.acceleratorMemory') }}：{{ acceleratorMemoryPercent(item.memory) == null ? ACCELERATOR_PLACEHOLDER : acceleratorMemoryPercent(item.memory) + '%' }}</p>
           </template>
           <template v-slot:activator="{ props }">
             <v-progress-circular
               v-bind="props"
-              :model-value="accelerator_usage"
+              :model-value="accelerator_usage ?? 0"
+              :aria-label="accelerator_usage == null ? $t('node.control.status.acceleratorNoReading') : undefined"
               :rotate="360"
               :size="68"
               :width="9"
-              :color="usage_color(accelerator_usage)">
+              :color="accelerator_usage == null ? 'grey' : usage_color(accelerator_usage)">
               <template v-slot:default>
-                {{ accelerator_usage }} %
+                {{ accelerator_usage == null ? ACCELERATOR_PLACEHOLDER : accelerator_usage + ' %' }}
               </template>
             </v-progress-circular>
           </template>
