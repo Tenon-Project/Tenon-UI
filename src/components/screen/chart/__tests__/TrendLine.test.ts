@@ -70,22 +70,17 @@ describe('TrendLine', () => {
 
     const option = chartOption(wrapper)
     const scaled = option.series[0].data[0] as number
-    expect(scaled).toBeCloseTo(bytes / 1024 ** 3, 6)
-    expect(option.yAxis.axisLabel.formatter(scaled)).toBe(`${Math.round(scaled * 100) / 100} GB`)
-    expect(option.tooltip.formatter([{
+    expect(scaled).toBeCloseTo(114.042320, 6)
+    expect(option.yAxis.axisLabel.formatter(scaled)).toBe('114.04 GB')
+    const tooltip = option.tooltip.formatter([{
       axisValueLabel: '08:10',
       seriesName: 'GPU Server',
       value: scaled,
       marker: '',
       dataIndex: 0,
-    }])).toContain('GB')
-    expect(option.tooltip.formatter([{
-      axisValueLabel: '08:10',
-      seriesName: 'GPU Server',
-      value: scaled,
-      marker: '',
-      dataIndex: 0,
-    }])).not.toContain('122452008960')
+    }])
+    expect(tooltip).toContain('GPU Server: 114.04 GB')
+    expect(tooltip).not.toContain('122452008960')
     wrapper.unmount()
   })
 
@@ -123,6 +118,24 @@ describe('TrendLine', () => {
     const option = chartOption(wrapper)
     expect(option.series[0].data).toEqual([512, null])
     expect(option.yAxis.axisLabel.formatter(512)).toBe('512 B')
+    wrapper.unmount()
+  })
+
+  it('tolerates malformed series values in byte mode', async () => {
+    const wrapper = mount(TrendLine, {
+      props: {
+        data: {
+          labels: ['2026-12-21T08:00:00+00:00'],
+          series: [{ name: 'broken', values: null as unknown as (number | null)[] }],
+        },
+        valueFormat: 'bytes',
+      },
+      global: globalOptions,
+    })
+    await wrapper.vm.$nextTick()
+
+    const option = chartOption(wrapper)
+    expect(option.series[0].data).toEqual([])
     wrapper.unmount()
   })
 })

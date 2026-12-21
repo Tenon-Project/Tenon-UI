@@ -9,18 +9,21 @@
 /** 字节单位序列，按 1024 进制递增。 */
 export const BYTE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'] as const
 
+/** 字节单位字面量类型。 */
+export type ByteUnit = (typeof BYTE_UNITS)[number]
+
 /** 一张图的统一字节刻度：原始值除以 divisor 后以 unit 展示。 */
 export interface ByteScale {
   /** 换算除数。 */
   readonly divisor: number
   /** 展示单位。 */
-  readonly unit: string
+  readonly unit: ByteUnit
 }
 
 /**
  * 根据最大字节绝对值选择统一展示单位。
  *
- * @param maxAbsBytes 数据集合中的最大字节绝对值；非有限值或负数按 0 处理。
+ * @param maxAbsBytes 数据集合中的最大字节绝对值；负数取绝对值，非有限值按 0 处理。
  * @returns 统一刻度。
  */
 export function resolveByteScale(maxAbsBytes: number): ByteScale {

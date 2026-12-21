@@ -39,5 +39,6 @@ export {
   resolveByteScale,
   scaleByteValues,
   type ByteScale,
+  type ByteUnit,
 } from './units'
 export { default as EChart } from './EChart.vue'

@@ -15,7 +15,7 @@ import { computed } from 'vue'
 import EChart from '@/shared/charts/EChart.vue'
 import { buildLineOption } from '@/shared/charts/echarts'
 import { SCREEN_AXIS_LABEL_COLOR } from '@/shared/charts/palette'
-import { formatScaledByteValue, resolveByteScale, scaleByteValues } from '@/shared/charts/units'
+import { formatScaledByteValue, resolveByteScale, scaleByteValues } from '@/shared/charts'
 import { formatBrowserDateTime } from '@/shared/time/datetime'
 
 /** 后端下发的趋势序列。 */
@@ -89,11 +89,14 @@ const isEmpty = computed(() => {
   return series.length === 0 || (props.data?.labels ?? []).length === 0
 })
 
-/** 字节模式下按整张图的最大值选定统一单位。 */
+/** 字节模式下按整张图的最大值选定统一单位；非字节模式直接返回字节刻度。 */
 const byteScale = computed(() => {
+  if (props.valueFormat !== 'bytes') {
+    return resolveByteScale(0)
+  }
   let maxAbs = 0
   for (const item of props.data?.series ?? []) {
-    for (const value of item.values) {
+    for (const value of Array.isArray(item.values) ? item.values : []) {
       if (typeof value === 'number' && Number.isFinite(value)) {
         maxAbs = Math.max(maxAbs, Math.abs(value))
       }
@@ -109,7 +112,7 @@ const option = computed(() => {
   const scale = byteScale.value
   const series = (props.data?.series ?? []).map(item => ({
     label: item.name,
-    data: isBytes ? scaleByteValues(item.values, scale) : item.values,
+    data: isBytes ? scaleByteValues(Array.isArray(item.values) ? item.values : [], scale) : item.values,
     color: item.color,
     area: item.area,
     dashed: item.dashed,

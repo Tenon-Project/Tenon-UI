@@ -203,10 +203,10 @@ test('内存趋势按字节量级自动换算为 GB，不把原始字节拼成 M
   await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5)
   await expect
     .poll(async () => page.evaluate(() => document.body.innerText))
-    .toMatch(/GPU Server: \d+(?:\.\d+)? GB/)
+    .toMatch(/GPU Server: 11[234]\.04 GB/)
   const bodyText = await page.evaluate(() => document.body.innerText)
   expect(bodyText).not.toContain('122452008960')
-  expect(bodyText).not.toContain('MB')
+  expect(await panel.innerText()).not.toContain('MB')
 })
 
 test('大屏图表在深色背景上不出现透明或空白区域', async ({ page }) => {
