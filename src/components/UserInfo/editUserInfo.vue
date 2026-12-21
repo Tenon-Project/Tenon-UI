@@ -12,7 +12,7 @@ import { withDownloadTicket } from "@/scripts/utils/webSocketUtil"
 import { apiUsersPath } from "@/shared/api/paths"
 import { currentUserSnapshot, refreshCurrentUser } from "@/shared/session/user"
 import { useMessageCenter } from "@/shared/composables/useMessageCenter"
-import { generatedAvatarDataUrl } from "@/shared/users/avatar"
+import { generatedAvatarDataUrl, resolveAvatarSeed } from "@/shared/users/avatar"
 import type { EditCurrentUserInfoPayload } from "@/types/user"
 
 const { t } = useI18n()
@@ -58,7 +58,7 @@ const usernameRules = computed(() => [
 const emailRules = computed(() => [
   (value: string) => !value || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) || t('userInfo.basic.validation.emailInvalid'),
 ])
-const userSeed = computed(() => realName.value || userName.value || id.value || 'tenon-user')
+const userSeed = computed(() => resolveAvatarSeed({ id: id.value, userName: userName.value, realName: realName.value, email: email.value }))
 const displayAvatar = computed(() => avatarUrl.value || generatedAvatarDataUrl(userSeed.value))
 
 async function refreshAvatar(force = false) {

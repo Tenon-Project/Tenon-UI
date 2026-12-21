@@ -3,7 +3,7 @@ import { defineComponent } from 'vue'
 import {getInfoApi} from "@/shared/api/users";
 import {withDownloadTicket} from "@/scripts/utils/webSocketUtil";
 import { apiUsersPath } from "@/shared/api/paths";
-import { generatedAvatarDataUrl } from "@/shared/users/avatar";
+import { generatedAvatarDataUrl, resolveAvatarSeed } from "@/shared/users/avatar";
 
 export default defineComponent({
   name: "user_info_card",
@@ -19,7 +19,7 @@ export default defineComponent({
   },
   computed: {
     displayAvatar(): string {
-      return this.avatarUrl || generatedAvatarDataUrl(this.username)
+      return this.avatarUrl || generatedAvatarDataUrl(resolveAvatarSeed({ username: this.username }))
     },
   },
   methods: {

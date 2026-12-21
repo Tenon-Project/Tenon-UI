@@ -12,7 +12,7 @@ import { apiUsersPath } from "@/shared/api/paths"
 import { currentUserSnapshot, refreshCurrentUser } from "@/shared/session/user"
 import { withDownloadTicket } from "@/scripts/utils/webSocketUtil"
 import { tokenStorage } from "@/shared/auth/tokenStorage"
-import { generatedAvatarDataUrl } from "@/shared/users/avatar"
+import { generatedAvatarDataUrl, resolveAvatarSeed } from "@/shared/users/avatar"
 
 const router = useRouter()
 const { t } = useI18n()
@@ -32,7 +32,7 @@ const unread = ref<number>(0)
 const hasUnread = computed(() => unread.value > 0)
 const unreadLabel = computed(() => format.maximumNumber(unread.value, 1000))
 const currentUser = computed(() => currentUserSnapshot())
-const userSeed = computed(() => currentUser.value.realName || currentUser.value.userName || 'tenon-user')
+const userSeed = computed(() => resolveAvatarSeed(currentUser.value))
 const displayAvatar = computed(() => avatar.value || generatedAvatarDataUrl(userSeed.value))
 
 async function refreshAvatar(force = false) {

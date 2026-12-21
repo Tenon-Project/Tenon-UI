@@ -25,6 +25,36 @@ export function hashAvatarSeed(seed: string | number | null | undefined): number
   return hash >>> 0
 }
 
+/** 统一头像 seed 的来源字段；兼容宿主 store 的 userName/realName 别名与插件身份快照字段。 */
+export interface AvatarSeedSource {
+  username?: string | number | null
+  userName?: string | number | null
+  realName?: string | number | null
+  real_name?: string | number | null
+  email?: string | number | null
+  id?: number | string | null
+}
+
+/**
+ * 统一头像 seed 解析规则：username 优先（唯一且稳定），其次真实姓名、邮箱、内部 ID。
+ * 顶栏、资料页、列表与插件身份组件必须经由本函数取 seed，保证同一用户在各处头像一致。
+ */
+export function resolveAvatarSeed(source: AvatarSeedSource): string {
+  const pick = (value: string | number | null | undefined): string =>
+    typeof value === 'number' && Number.isFinite(value) ? String(value) : String(value ?? '').trim()
+  const idPick = (value: number | string | null | undefined): string =>
+    typeof value === 'number' ? (Number.isFinite(value) && value > 0 ? String(value) : '') : pick(value)
+  return (
+    pick(source.username)
+    || pick(source.userName)
+    || pick(source.realName)
+    || pick(source.real_name)
+    || pick(source.email)
+    || idPick(source.id)
+    || 'tenon-user'
+  )
+}
+
 /** 只接受浏览器可直接展示的头像地址，数据库 hash 会回退到生成头像。 */
 export function normalizeAvatarImage(source: string | null | undefined): string {
   const value = String(source ?? '').trim()

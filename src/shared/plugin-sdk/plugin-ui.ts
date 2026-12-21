@@ -1,5 +1,6 @@
 import { computed, defineComponent, h, ref, Transition, type CSSProperties, type PropType } from 'vue'
-import { resolveAvatarImage } from '../users/avatar'
+import { resolveAvatarImage, resolveAvatarSeed } from '../users/avatar'
+export { generatedAvatarDataUrl, generatedAvatarStyle, normalizeAvatarImage, resolveAvatarSeed, resolveAvatarImage, type AvatarSeedSource, type GeneratedAvatarStyle } from '../users/avatar'
 export { PluginSheetHandle, PluginExpandableTitle } from './sheet-controls'
 
 function cls(name: string, extra = '') {
@@ -115,10 +116,14 @@ export const PluginUserIdentity = defineComponent({
       if (username.value && username.value !== displayName.value) return `@${username.value}`
       return identityText(props.user?.email)
     })
-    const avatarSeed = computed(() => {
-      const userId = props.user?.id ?? props.userId
-      return userId || username.value || identityText(props.user?.email) || displayName.value
-    })
+    // 与宿主顶栏/列表共用 resolveAvatarSeed 的 username 优先口径，
+    // 保证同一用户在插件页与顶栏生成同一头像。
+    const avatarSeed = computed(() => resolveAvatarSeed({
+      username: username.value,
+      realName: identityText(props.user?.real_name) || identityText(props.user?.realName),
+      email: identityText(props.user?.email),
+      id: props.user?.id ?? props.userId,
+    }))
     const rootStyle: CSSProperties = {
       display: 'inline-flex',
       minWidth: 0,

@@ -12,7 +12,9 @@ import {
   PluginUserAvatar,
   PluginUserIdentity,
   resolvePluginApiBase,
+  resolveAvatarSeed,
 } from './plugin-ui'
+import { generatedAvatarDataUrl } from '../users/avatar'
 
 describe('resolvePluginApiBase', () => {
   it('把 plugins 根补成本插件根', () => {
@@ -140,5 +142,24 @@ describe('plugin ui components', () => {
     expect(wrapper.text()).toContain('Codex Browser Admin')
     expect(wrapper.text()).toContain('@codex_browser_admin_20260710')
     expect(wrapper.get('img').attributes('src')).toContain('data:image/svg+xml')
+  })
+
+  it('renders the same avatar as the host top bar for the same user (username-first seed)', () => {
+    const user = {
+      id: 1,
+      username: 'admin',
+      userName: 'admin',
+      real_name: '系统管理员',
+      display_name: '系统管理员',
+      email: 'admin@example.test',
+    }
+    const wrapper = mount(PluginUserIdentity, { props: { user } })
+
+    // 顶栏 seed 口径：宿主 user store 快照（userName/realName 别名）
+    const topBarAvatar = generatedAvatarDataUrl(resolveAvatarSeed(user))
+    expect(wrapper.get('img').attributes('src')).toBe(topBarAvatar)
+    // 回归断言：内部数值 id 不得优先于 username 参与 seed
+    expect(wrapper.get('img').attributes('src')).toBe(generatedAvatarDataUrl('admin'))
+    expect(wrapper.get('img').attributes('src')).not.toBe(generatedAvatarDataUrl('1'))
   })
 })
