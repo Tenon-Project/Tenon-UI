@@ -1081,6 +1081,43 @@ describe('setting_layout', () => {
     expect(hiddenField.attributes('style')).toContain('display: none')
   })
 
+  it('does not render component=hidden fields (e.g. object-valued approval_backend_by_kind)', async () => {
+    mocks.getSettingApi.mockResolvedValue({
+      data: {
+        guard: {
+          approval_backend: 'builtin',
+          approval_backend_by_kind: { 'cluster.command.execute': 'builtin' },
+        },
+      },
+    })
+    mocks.getSettingSchemaApi.mockResolvedValue({
+      data: {
+        guard: {
+          approval_backend: {
+            data_type: 'str',
+            default_value: 'builtin',
+            ui: { label: '团队审批后端', component: 'text', order: 80 },
+          },
+          approval_backend_by_kind: {
+            data_type: 'dict',
+            default_value: {},
+            ui: { label: '按类型指定审批后端', component: 'hidden', order: 90 },
+          },
+        },
+      },
+    })
+
+    const wrapper = await mountLayout()
+    await settle()
+
+    expect(wrapper.text()).not.toContain('[object Object]')
+    expect(wrapper.text()).not.toContain('按类型指定审批后端')
+    expect(wrapper.findAll('.mb-8')).toHaveLength(1)
+    ;(wrapper.vm as any).save()
+    await settle()
+    expect(mocks.editSettingApi).not.toHaveBeenCalled()
+  })
+
   it('renders ui.actions for Anthropic-compatible LLM model fields', async () => {
     mocks.getSettingApi.mockResolvedValue({
       data: {

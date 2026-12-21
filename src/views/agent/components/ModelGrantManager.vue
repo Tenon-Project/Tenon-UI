@@ -55,7 +55,7 @@
  * 使用权授予出去；授权表非空后，未被覆盖的用户在选择器里看不到对应
  * 条目，运行时也会被拒绝。凭据与端点信息不在本面板出现。
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import notify from '@/scripts/utils/message'
 import {
@@ -83,6 +83,10 @@ const form = ref({ role_id: '', provider_key: '', model_name: '' })
 /** 精确授权的模型候选来自供应商目录，而不是从既有授权反推。 */
 const providerModels = computed(() => modelCatalog.value[form.value.provider_key] ?? [])
 
+watch(() => form.value.provider_key, () => {
+  form.value.model_name = ''
+})
+
 const deleteText = computed(() => {
   const grant = pendingDelete.value
   if (!grant) return ''
@@ -95,6 +99,7 @@ function grantLabel(grant: AgentModelGrantRecord): string {
   return t('agent.config.grants.rowLabel', { provider: grant.provider_key, model })
 }
 
+/** 读取授权清单与角色/供应商候选。 */
 async function fetchGrants(): Promise<void> {
   loading.value = true
   try {
@@ -106,6 +111,43 @@ async function fetchGrants(): Promise<void> {
   } finally {
     loading.value = false
   }
+}
+
+/** 模型目录按当前（管理员）账号拉取——管理员不受授权限制，返回全部条目。 */
+async function fetchModelCatalog(): Promise<void> {
+  try {
+    const catalogResponse = await createAgentApiClient(props.apiBase).listModels()
+    const grouped: Record<string, string[]> = {}
+    for (const item of catalogResponse.models) {
+      const key = String(item.provider_key || '')
+      if (!key) continue
+      grouped[key] = [...(grouped[key] ?? []), String(item.model_name || '')].filter(Boolean)
+    }
+    modelCatalog.value = grouped
+  } catch {
+    // 目录拉取失败只影响精确授权候选，保留整供应商授权能力。
+  }
+}
+
+/** 供应商被删除或停用后清理表单里已失效的选择。 */
+function pruneFormSelection(): void {
+  if (!form.value.provider_key) return
+  const providerExists = catalog.value.providers.some(
+    (provider) => provider.provider_key === form.value.provider_key,
+  )
+  if (!providerExists) {
+    form.value = { role_id: form.value.role_id, provider_key: '', model_name: '' }
+    return
+  }
+  if (form.value.model_name && !providerModels.value.includes(form.value.model_name)) {
+    form.value.model_name = ''
+  }
+}
+
+/** 供应商配置变化后刷新授权清单与候选目录。 */
+async function reload(): Promise<void> {
+  await Promise.all([fetchGrants(), fetchModelCatalog()])
+  pruneFormSelection()
 }
 
 async function submit(): Promise<void> {
@@ -153,16 +195,8 @@ async function confirmDelete(): Promise<void> {
 }
 
 onMounted(() => {
-  void fetchGrants()
-  // 模型目录按当前（管理员）账号拉取——管理员不受授权限制，返回全部条目。
-  void createAgentApiClient(props.apiBase).listModels().then((catalogResponse) => {
-    const grouped: Record<string, string[]> = {}
-    for (const item of catalogResponse.models) {
-      const key = String(item.provider_key || '')
-      if (!key) continue
-      grouped[key] = [...(grouped[key] ?? []), String(item.model_name || '')].filter(Boolean)
-    }
-    modelCatalog.value = grouped
-  }).catch(() => { /* 目录拉取失败只影响精确授权候选，保留整供应商授权能力 */ })
+  void reload()
 })
+
+defineExpose({ reload })
 </script>

@@ -146,22 +146,47 @@
                 hide-details
               />
               <v-switch
-                v-model="form.shell_ai_enabled"
+                :model-value="form.shell_ai_enabled"
                 :label="t('guard.settings.aiEnabled')"
                 color="primary"
                 hide-details
+                @update:model-value="onAiEnabledChange"
               />
-              <v-text-field
+              <v-select
                 v-if="form.shell_ai_enabled"
-                v-model="form.shell_ai_connector"
+                :model-value="form.shell_ai_connector"
+                :items="aiProviderItems"
+                :loading="aiProvidersLoading"
+                :error-messages="aiProvidersError"
                 :label="t('guard.settings.aiConnector')"
+                :hint="t('guard.settings.aiConnectorHint')"
+                :no-data-text="t('guard.settings.aiProvidersEmpty')"
+                item-title="title"
+                item-value="value"
+                persistent-hint
                 variant="outlined"
+                data-test="ai-provider-select"
+                @update:menu="onAiProviderMenu"
+                @update:model-value="onAiProviderChange"
               />
-              <v-text-field
+              <v-select
                 v-if="form.shell_ai_enabled"
-                v-model="form.shell_ai_model"
+                :model-value="form.shell_ai_model"
+                :items="aiModelItems"
+                :loading="aiModelsLoading"
+                :error-messages="aiModelsError"
+                :disabled="!form.shell_ai_connector"
                 :label="t('guard.settings.aiModel')"
+                :hint="t('guard.settings.aiModelHint')"
+                :no-data-text="form.shell_ai_connector ? t('guard.settings.aiModelsEmpty') : t('guard.settings.aiModelNeedsProvider')"
+                item-title="title"
+                item-value="value"
+                clearable
+                persistent-hint
                 variant="outlined"
+                data-test="ai-model-select"
+                @update:menu="onAiModelMenu"
+                @update:model-value="onAiModelChange"
               />
               <v-text-field
                 v-if="form.shell_ai_enabled"
@@ -425,6 +450,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import message from '@/scripts/utils/message'
 import nodeGroupApi from '@/shared/api/node_group'
+import { useLlmProviderModels } from './composables/useLlmProviderModels'
 import {
   guardApplyPreset,
   guardPolicies,
@@ -495,6 +521,75 @@ const settings = reactive<GuardRuntimeSettings>({
   shell_ai_timeout_s: 8,
 })
 const form = reactive({ ...settings })
+
+const {
+  providers: aiProviders,
+  models: aiModels,
+  providersLoading: aiProvidersLoading,
+  modelsLoading: aiModelsLoading,
+  providersError: aiProvidersError,
+  modelsError: aiModelsError,
+  reload: reloadAiOptions,
+  reloadModels: reloadAiModels,
+  handleProviderChange: loadAiModelsForProvider,
+} = useLlmProviderModels({
+  providerKey: () => form.shell_ai_connector,
+  onProviderChanged: () => {
+    form.shell_ai_model = ''
+  },
+})
+
+const aiProviderItems = computed(() => {
+  const items = aiProviders.value.map((provider) => ({
+    title: provider.title,
+    value: provider.value,
+  }))
+  const current = form.shell_ai_connector
+  if (current && !items.some((item) => item.value === current)) {
+    items.unshift({ title: current, value: current })
+  }
+  return items
+})
+
+const aiModelItems = computed(() => {
+  const items = aiModels.value.map((model) => ({
+    title: model.title,
+    value: model.value,
+  }))
+  const current = form.shell_ai_model
+  if (current && !items.some((item) => item.value === current)) {
+    items.unshift({ title: current, value: current })
+  }
+  return items
+})
+
+function onAiEnabledChange(value: unknown): void {
+  form.shell_ai_enabled = Boolean(value)
+  if (form.shell_ai_enabled && aiProviders.value.length === 0) {
+    void reloadAiOptions()
+  }
+}
+
+function onAiProviderMenu(open: boolean): void {
+  if (open) void reloadAiOptions()
+}
+
+function onAiModelMenu(open: boolean): void {
+  if (open && form.shell_ai_connector) {
+    void reloadAiModels(form.shell_ai_connector)
+  }
+}
+
+async function onAiProviderChange(value: unknown): Promise<void> {
+  const next = typeof value === 'string' ? value : ''
+  if (next === form.shell_ai_connector) return
+  form.shell_ai_connector = next
+  await loadAiModelsForProvider(next)
+}
+
+function onAiModelChange(value: unknown): void {
+  form.shell_ai_model = typeof value === 'string' ? value : ''
+}
 
 const presetItems = computed(() =>
   presets.value.map((preset) => ({
@@ -567,7 +662,10 @@ async function load(): Promise<void> {
     assign(runtime)
     presets.value = presetData.items.map((item) => item.id)
     if (!presets.value.includes(runtime.preset)) presets.value.push(runtime.preset)
-    await loadPolicies()
+    await Promise.all([
+      loadPolicies(),
+      runtime.shell_ai_enabled ? reloadAiOptions() : Promise.resolve(),
+    ])
   } catch (error) {
     loadError.value = error instanceof Error ? error.message : String(error)
   } finally {

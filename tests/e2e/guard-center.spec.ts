@@ -52,7 +52,10 @@ async function installApiMocks(
       await route.fulfill(apiData({ installed: true }))
       return
     }
-    if (pathname.startsWith('/api/guard/') && await guardHandler(route, pathname, method)) {
+    if (
+      (pathname.startsWith('/api/guard/') || pathname.startsWith('/api/llm/'))
+      && await guardHandler(route, pathname, method)
+    ) {
       return
     }
     await route.fulfill(apiData({}))
@@ -147,7 +150,7 @@ test('审批中心展示插件 kind 标签并打开详情', async ({ page }) => 
   await page.getByRole('button', { name: '详细' }).click()
   const drawer = page.locator('.v-navigation-drawer')
   await expect(drawer.getByText('关闭示例设备输出')).toBeVisible()
-  await expect(drawer.getByText('高', { exact: true })).toBeVisible()
+  await expect(drawer.locator('[data-test="risk-meter"]')).toHaveAttribute('aria-label', '风险等级：高（3/4）')
   await expect(drawer.getByText('示例设备控制')).toBeVisible()
 })
 
@@ -204,6 +207,95 @@ test('审批设置加载并保存运行期参数', async ({ page }) => {
   await dialog.getByRole('button', { name: '确定' }).click()
   await expect.poll(() => saved?.receipt_ttl_seconds).toBe(600)
   expect(saved?.step_up_code).toBe('123456')
+})
+
+test('AI 语义评估的供应商与模型使用联动下拉并随保存提交', async ({ page }) => {
+  await loginThroughUi(page, {
+    user: { ...user, permissions: ['guard.center.access', 'guard.policy.manage'] },
+    redirectTo: '/guard/settings',
+  })
+  let saved: Record<string, unknown> | null = null
+  const modelRequests: string[] = []
+  await installApiMocks(
+    page,
+    ['guard.center.access', 'guard.policy.manage'],
+    async (route, pathname, method) => {
+      if (pathname === '/api/guard/policies') {
+        await route.fulfill(apiData({ items: [], kinds: [] }))
+        return true
+      }
+      if (pathname === '/api/groups/') {
+        await route.fulfill(apiData({ list: [], maxPage: 0, total: 0 }))
+        return true
+      }
+      if (pathname === '/api/guard/presets') {
+        await route.fulfill(apiData({
+          current: 'personal',
+          items: [{ id: 'personal', policies: {} }, { id: 'standard', policies: {} }],
+        }))
+        return true
+      }
+      if (pathname === '/api/llm/providers') {
+        await route.fulfill(apiData({
+          ok: true,
+          options: [
+            { title: 'llama-swap', value: 'llama-swap', enabled: true, model_count: 1 },
+            { title: 'DeepSeek', value: 'deepseek', enabled: true, model_count: 1 },
+          ],
+        }))
+        return true
+      }
+      if (pathname === '/api/llm/providers/models') {
+        const providerKey = new URL(route.request().url()).searchParams.get('provider_key') || ''
+        modelRequests.push(providerKey)
+        await route.fulfill(apiData({
+          ok: true,
+          options: providerKey === 'deepseek'
+            ? [{ title: 'DeepSeek Chat', value: 'deepseek-chat', context_window: 64000 }]
+            : [{ title: 'DeepSeek Flash', value: 'deepseek-flash', context_window: 128000 }],
+        }))
+        return true
+      }
+      if (pathname === '/api/guard/settings') {
+        if (method === 'PUT') {
+          saved = route.request().postDataJSON() as Record<string, unknown>
+          await route.fulfill(apiData({ ...runtimeSettings, ...saved }))
+        } else {
+          await route.fulfill(apiData({
+            ...runtimeSettings,
+            shell_ai_enabled: true,
+            shell_ai_connector: 'llama-swap',
+            shell_ai_model: 'deepseek-flash',
+          }))
+        }
+        return true
+      }
+      return false
+    },
+  )
+
+  await page.goto('/guard/settings')
+  const providerSelect = page.locator('[data-test="ai-provider-select"]')
+  const modelSelect = page.locator('[data-test="ai-model-select"]')
+  await expect(providerSelect).toBeVisible()
+  await expect(modelSelect).toBeVisible()
+  await expect.poll(() => modelRequests).toContain('llama-swap')
+
+  await providerSelect.locator('.v-field').click()
+  await page.locator('.v-overlay--active .v-list-item').filter({ hasText: 'DeepSeek' }).first().click()
+  await expect.poll(() => modelRequests.at(-1)).toBe('deepseek')
+
+  await modelSelect.locator('.v-field').click()
+  await page.locator('.v-overlay--active .v-list-item').filter({ hasText: 'DeepSeek Chat' }).first().click()
+  await expect(modelSelect.locator('.v-field')).toContainText('DeepSeek Chat')
+
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  const dialog = page.locator('.v-dialog')
+  await expect(dialog.getByText('保存运行期设置')).toBeVisible()
+  await dialog.getByLabel('二次验证码').fill('123456')
+  await dialog.getByRole('button', { name: '确定' }).click()
+  await expect.poll(() => saved?.shell_ai_connector).toBe('deepseek')
+  expect(saved?.shell_ai_model).toBe('deepseek-chat')
 })
 
 test('审批中心支持转交与结构化修订', async ({ page }) => {

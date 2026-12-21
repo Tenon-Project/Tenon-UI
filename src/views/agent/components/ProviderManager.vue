@@ -62,7 +62,7 @@ const props = withDefaults(defineProps<Props>(), {
   canManageGlobal: false,
 })
 const { t } = useI18n()
-const emit=defineEmits<{dirty:[value:boolean];busy:[value:boolean]}>()
+const emit=defineEmits<{dirty:[value:boolean];busy:[value:boolean];saved:[]}>()
 
 const providers = ref<ProviderRecord[]>([])
 const loading = ref(false)
@@ -318,6 +318,7 @@ async function saveProvider() {
     form.value.apiKey=''
     formOpen.value = false
     message.value = { text: i18nText('agent.config.providers.saved', '供应商已保存'), type: 'success' }
+    emit('saved')
     await fetchProviders()
   } catch (error) {
     formError.value = error instanceof Error ? error.message : i18nText('agent.config.providers.saveFailed', '供应商保存失败')
@@ -372,6 +373,7 @@ async function deleteProvider() {
     deleteOpen.value = false
     pendingDelete.value = null
     message.value = { text: i18nText('agent.config.providers.deleted', '供应商已删除'), type: 'success' }
+    emit('saved')
     await fetchProviders()
   } catch (error) {
     message.value = { text: error instanceof Error ? error.message : i18nText('agent.config.providers.deleteFailed', '供应商删除失败'), type: 'error' }

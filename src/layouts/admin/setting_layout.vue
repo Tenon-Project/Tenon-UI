@@ -602,6 +602,7 @@ function fieldsOfSection(sectionKey: string): SettingSectionSchema {
   const result: SettingSectionSchema = {}
   const sectionFields = schema.value?.[sectionKey] || {}
   for (const [fieldKey, fieldSchema] of Object.entries(sectionFields)) {
+    if (String(fieldSchema?.ui?.component || '').trim() === 'hidden') continue
     result[`${sectionKey}.${fieldKey}`] = fieldSchema
   }
   return result
@@ -780,6 +781,7 @@ function isFieldRequired(fieldSchema?: SettingFieldSchema): boolean {
 }
 
 function isFieldVisible(fieldSchema?: SettingFieldSchema): boolean {
+  if (String(fieldSchema?.ui?.component || '').trim() === 'hidden') return false
   const visibleIf = fieldSchema?.ui?.visible_if
   if (!isRecord(visibleIf) || Object.keys(visibleIf).length === 0) return true
   return Object.entries(visibleIf).every(([path, expected]) => {

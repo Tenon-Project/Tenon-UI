@@ -24,6 +24,7 @@ const router=useRouter()
 const surface=ref<HTMLElement>()
 const confirmation=ref<HTMLDialogElement>()
 const activeTab=ref('subagents')
+const grantManagerRef=ref<InstanceType<typeof ModelGrantManager> | null>(null)
 const dirty=ref(false)
 const busy=ref(false)
 const notice=ref('')
@@ -98,8 +99,8 @@ defineExpose({requestClose})
         <SubagentProfileManager v-else-if="activeTab==='subagents'" :api-base="apiBase" @dirty="dirty=$event" @busy="busy=$event" @manage-models="navigate('providers')" />
         <InstructionDocumentEditor v-else-if="activeTab==='instructions'" :api-base="apiBase" :can-manage-system="canManageInstructions" @dirty="dirty=$event" @busy="busy=$event" />
         <template v-else>
-          <ProviderManager v-if="activeTab==='providers'" :api-base="apiBase" :can-manage-global="canManageAgent" @dirty="dirty=$event" @busy="busy=$event" />
-          <ModelGrantManager v-if="activeTab==='providers'" :api-base="apiBase" :can-manage="canManageAgent" @dirty="dirty=$event" @busy="busy=$event" />
+          <ProviderManager v-if="activeTab==='providers'" :api-base="apiBase" :can-manage-global="canManageAgent" @dirty="dirty=$event" @busy="busy=$event" @saved="grantManagerRef?.reload()" />
+          <ModelGrantManager v-if="activeTab==='providers'" ref="grantManagerRef" :api-base="apiBase" :can-manage="canManageAgent" @dirty="dirty=$event" @busy="busy=$event" />
           <SkillManager v-if="activeTab==='skills'" :api-base="apiBase" :can-manage-global="canManageSkills" @dirty="dirty=$event" @busy="busy=$event" />
           <MCPManager v-if="activeTab==='mcp'" :api-base="apiBase" :can-manage-global="canManageMcp" @dirty="dirty=$event" @busy="busy=$event" />
           <AuditLogViewer v-if="activeTab==='audit'" :api-base="apiBase" />
