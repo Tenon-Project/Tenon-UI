@@ -11,6 +11,12 @@ const props = defineProps<{
 
 const main_disk_status = computed(() => get_main_disk_status())
 
+/** 格式化单核 CPU 标签，兼容数字索引键与旧版 ``CPU N`` 键。 */
+function cpu_core_label(cpu_index: string | number): string {
+  const raw = String(cpu_index).trim()
+  return /^CPU\s/i.test(raw) ? raw : `CPU ${raw}`
+}
+
 function usage_color(usage: number): string {
   if (usage < 30) return 'green'
   if (usage < 70) return 'secondary'
@@ -90,7 +96,7 @@ const load_percent = computed<number>(() => {
       <div class="cpu" v-if="status_data?.cpu_core">
         <v-tooltip location="top" max-width="250px">
           <v-chip class="ma-1" v-for="(value, cpu_index) in status_data.cpu_core" :key="cpu_index" :color="usage_color(value)">
-            {{ cpu_index }} : {{ value }}%
+            {{ cpu_core_label(cpu_index) }} : {{ value }}%
           </v-chip>
           <template v-slot:activator="{ props }">
             <v-progress-circular

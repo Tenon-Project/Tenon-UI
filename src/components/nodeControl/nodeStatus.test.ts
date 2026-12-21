@@ -130,3 +130,33 @@ describe('nodeStatus accelerator', () => {
     wrapper.unmount()
   })
 })
+
+describe('nodeStatus cpu cores', () => {
+  it('renders numeric cpu_core keys with CPU N labels', async () => {
+    const wrapper = mountStatus({
+      cpu_usage: 42,
+      cpu_core: { '0': 10, '1': 20 },
+    })
+
+    await wrapper.find('.cpu .v-progress-circular').trigger('mouseenter')
+    await flushPromises()
+    const tipText = currentTooltipText()
+    expect(tipText).toContain('CPU 0 : 10%')
+    expect(tipText).toContain('CPU 1 : 20%')
+    wrapper.unmount()
+  })
+
+  it('keeps explicit CPU labels from legacy snapshots unchanged', async () => {
+    const wrapper = mountStatus({
+      cpu_usage: 42,
+      cpu_core: { 'CPU 0': 10, 'CPU 1': 20 },
+    })
+
+    await wrapper.find('.cpu .v-progress-circular').trigger('mouseenter')
+    await flushPromises()
+    const tipText = currentTooltipText()
+    expect(tipText).toContain('CPU 0 : 10%')
+    expect(tipText).toContain('CPU 1 : 20%')
+    wrapper.unmount()
+  })
+})
