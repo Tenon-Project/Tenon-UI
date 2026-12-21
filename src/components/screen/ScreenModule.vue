@@ -151,7 +151,7 @@ const panelProps = computed(() => {
   const key = props.module.key
   if (key === 'alarm_trend') return { data: props.bottomData?.alarm_trend || {}, onlineCount: props.topData?.on_line_count || 0 }
   if (key === 'cpu_trend') return { data: trendData.value.cpu_trend, unit: '%' }
-  if (key === 'memory_trend') return { data: trendData.value.memory_trend, unit: 'MB' }
+  if (key === 'memory_trend') return { data: trendData.value.memory_trend, valueFormat: 'bytes' }
   if (key === 'network_trend') return { data: trendData.value.network_trend, unit: 'MB' }
   if (key === 'disk_io_trend') return { data: trendData.value.disk_io_trend, unit: 'MB' }
   if (key === 'load_trend') return { data: trendData.value.load_trend, unit: '' }

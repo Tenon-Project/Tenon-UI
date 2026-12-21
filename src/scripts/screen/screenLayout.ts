@@ -343,7 +343,7 @@ export const createSampleScreenData = (t: (key: string) => string | string[] = (
     extraData: {
     trends: {
       cpu_trend: { labels: ['10:00', '10:10', '10:20', '10:30'], series: [{ name: 'CPU', values: [42, 55, 49, 61], color: '#00e5ff', area: true }] },
-      memory_trend: { labels: ['10:00', '10:10', '10:20', '10:30'], series: [{ name: t('screen.charts.sample.memory'), values: [2600, 3100, 3050, 3400], color: '#7c4dff', area: true }] },
+      memory_trend: { labels: ['10:00', '10:10', '10:20', '10:30'], series: [{ name: t('screen.charts.sample.memory'), values: [2600 * 1024 * 1024, 3100 * 1024 * 1024, 3050 * 1024 * 1024, 3400 * 1024 * 1024], color: '#7c4dff', area: true }] },
       network_trend: { labels: ['10:00', '10:10', '10:20', '10:30'], series: [{ name: t('screen.charts.sample.inbound'), values: [120, 180, 160, 220], color: '#26a69a', area: true }] },
       disk_io_trend: { labels: ['10:00', '10:10', '10:20', '10:30'], series: [{ name: t('screen.charts.sample.diskReadWrite'), values: [80, 95, 76, 120], color: '#ffca28', area: true }] },
       load_trend: { labels: ['10:00', '10:10', '10:20', '10:30'], series: [{ name: t('screen.charts.sample.load'), values: [1.1, 1.5, 1.2, 1.8], color: '#ef5350', area: true }] },

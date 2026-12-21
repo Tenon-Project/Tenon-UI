@@ -33,4 +33,11 @@ export {
   SCREEN_TOOLTIP_BORDER,
 } from './palette'
 export { supportsTimeAxis, toTimePairs, trimWindow, type ValueSeries } from './series'
+export {
+  BYTE_UNITS,
+  formatScaledByteValue,
+  resolveByteScale,
+  scaleByteValues,
+  type ByteScale,
+} from './units'
 export { default as EChart } from './EChart.vue'

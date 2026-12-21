@@ -47,7 +47,7 @@
       </div>
       <div class="grid-col" v-if="!isPanelHidden('memory_trend')">
         <ContentSheet :title="$t('screen.modules.panels.memoryTrend')" class="h-100">
-          <TrendLine :data="trends.memory_trend" unit="MB" />
+          <TrendLine :data="trends.memory_trend" value-format="bytes" />
         </ContentSheet>
       </div>
       <div class="grid-col" v-if="!isPanelHidden('network_trend')">

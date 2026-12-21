@@ -15,6 +15,7 @@ import { computed } from 'vue'
 import EChart from '@/shared/charts/EChart.vue'
 import { buildLineOption } from '@/shared/charts/echarts'
 import { SCREEN_AXIS_LABEL_COLOR } from '@/shared/charts/palette'
+import { formatScaledByteValue, resolveByteScale, scaleByteValues } from '@/shared/charts/units'
 import { formatBrowserDateTime } from '@/shared/time/datetime'
 
 /** 后端下发的趋势序列。 */
@@ -49,12 +50,20 @@ const props = withDefaults(
   defineProps<{
     /** 趋势数据。 */
     data?: TrendData
-    /** 数值单位后缀。 */
+    /** 数值单位后缀；`valueFormat` 为 `bytes` 时忽略。 */
     unit?: string
+    /**
+     * 数值格式化模式。
+     *
+     * `unit` 按 `unit` 原样拼接（百分比、已换算的 MB 等）；
+     * `bytes` 把原始字节按量级自动换算成 B/KB/MB/GB/TB。
+     */
+    valueFormat?: 'unit' | 'bytes'
   }>(),
   {
     data: () => ({ labels: [], series: [] }),
     unit: '%',
+    valueFormat: 'unit',
   },
 )
 
@@ -80,26 +89,44 @@ const isEmpty = computed(() => {
   return series.length === 0 || (props.data?.labels ?? []).length === 0
 })
 
+/** 字节模式下按整张图的最大值选定统一单位。 */
+const byteScale = computed(() => {
+  let maxAbs = 0
+  for (const item of props.data?.series ?? []) {
+    for (const value of item.values) {
+      if (typeof value === 'number' && Number.isFinite(value)) {
+        maxAbs = Math.max(maxAbs, Math.abs(value))
+      }
+    }
+  }
+  return resolveByteScale(maxAbs)
+})
+
 /** 图表 option。 */
 const option = computed(() => {
   const labels = (props.data?.labels ?? []).map(formatTimeLabel)
+  const isBytes = props.valueFormat === 'bytes'
+  const scale = byteScale.value
   const series = (props.data?.series ?? []).map(item => ({
     label: item.name,
-    data: item.values,
+    data: isBytes ? scaleByteValues(item.values, scale) : item.values,
     color: item.color,
     area: item.area,
     dashed: item.dashed,
     smooth: true,
     pointRadius: 0,
   }))
+  const formatValue = (value: number): string => isBytes
+    ? `${formatScaledByteValue(value)} ${scale.unit}`
+    : `${value}${props.unit}`
 
   const base = buildLineOption({
     labels,
     series,
     showLegend: series.length > 1,
     enableZoom: series.length > 0,
-    tooltipFormatter: (value, label) => `${label}: ${value}${props.unit}`,
-    valueFormatter: value => `${value}${props.unit}`,
+    tooltipFormatter: (value, label) => `${label}: ${formatValue(value)}`,
+    valueFormatter: formatValue,
     padding: { top: 10, right: 12, bottom: series.length > 1 ? 26 : 22, left: 4 },
   })
 

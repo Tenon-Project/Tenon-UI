@@ -109,7 +109,12 @@ async function mockScreenPageApis(page: Page): Promise<void> {
     time: '2026-07-14T00:00:00Z',
     trends: {
       cpu_trend: trendChart('CPU', [42, 55, 49, 61], 'rgba(0, 229, 255, 1)'),
-      memory_trend: trendChart('内存', [2600, 3100, 3050, 3400], 'rgba(124, 77, 255, 1)'),
+      memory_trend: trendChart('GPU Server', [
+        122452008960,
+        122452008960 - 1024 ** 3,
+        122452008960 - 2 * 1024 ** 3,
+        122452008960 - 1024 ** 3,
+      ], 'rgba(124, 77, 255, 1)'),
       load_trend: trendChart('负载', [1.1, 1.5, 1.2, 1.8], 'rgba(239, 83, 80, 1)'),
       disk_io_trend: trendChart('磁盘', [80, 95, 76, 120], 'rgba(255, 202, 40, 1)'),
       network_trend: trendChart('网络', [120, 180, 160, 220], 'rgba(38, 166, 154, 1)'),
@@ -182,6 +187,26 @@ test('大屏全部图表面板都用 ECharts 渲染出非空画布', async ({ pa
   // 不应再有 Chart.js 的 canvas 容器命名残留。
   const legacyContainers = await page.evaluate(() => document.querySelectorAll('.chart-container#main').length)
   expect(legacyContainers).toBe(0)
+})
+
+test('内存趋势按字节量级自动换算为 GB，不把原始字节拼成 MB', async ({ page }) => {
+  await openScreen(page)
+  await expectChartsRendered(page, 8)
+
+  const panel = page.locator('.screen-grid-item', { hasText: '内存趋势(30min)' })
+  await expect(panel).toBeVisible()
+  const canvas = panel.locator('.echart canvas').first()
+  const box = await canvas.boundingBox()
+  expect(box).not.toBeNull()
+  if (!box) return
+
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5)
+  await expect
+    .poll(async () => page.evaluate(() => document.body.innerText))
+    .toMatch(/GPU Server: \d+(?:\.\d+)? GB/)
+  const bodyText = await page.evaluate(() => document.body.innerText)
+  expect(bodyText).not.toContain('122452008960')
+  expect(bodyText).not.toContain('MB')
 })
 
 test('大屏图表在深色背景上不出现透明或空白区域', async ({ page }) => {
