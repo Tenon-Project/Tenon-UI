@@ -4,11 +4,27 @@ import { flushPromises, mount } from '@vue/test-utils'
 const mocks = vi.hoisted(() => ({
   updateGrant: vi.fn(),
   createGrant: vi.fn(),
+  getUserListPageApi: vi.fn(),
+  listGroups: vi.fn(),
 }))
 
 vi.mock('vue-i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vue-i18n')>()),
-  useI18n: () => ({ t: (key: string) => key }),
+  useI18n: () => ({
+    t: (key: string) => key,
+    te: (key: string) => key.startsWith('permission.'),
+    locale: { value: 'zh-CN' },
+  }),
+}))
+
+vi.mock('@/shared/api/users', () => ({
+  getUserListPageApi: mocks.getUserListPageApi,
+}))
+
+vi.mock('@/shared/api/permission', () => ({
+  default: {
+    listGroups: mocks.listGroups,
+  },
 }))
 
 vi.mock('@/shared/api/resourceGrants', () => ({
@@ -34,6 +50,16 @@ const stubs = {
   'v-expansion-panel-text': { template: '<div><slot /></div>' },
   'v-switch': { props: ['modelValue'], template: '<input type="checkbox" :checked="modelValue" />' },
   'v-select': { template: '<div data-testid="select"><slot /></div>' },
+  'v-autocomplete': {
+    props: ['modelValue', 'items', 'label', 'disabled'],
+    emits: ['update:modelValue', 'update:search'],
+    template: '<div data-testid="principal-autocomplete" :data-disabled="String(disabled)">{{ JSON.stringify(items) }}</div>',
+  },
+  'v-tooltip': {
+    props: ['text'],
+    template: '<span :data-tooltip="text"><slot name="activator" :props="{}" /></span>',
+  },
+  'v-list-item': { template: '<div><slot /></div>' },
   'v-text-field': {
     props: ['modelValue', 'type', 'label', 'errorMessages'],
     emits: ['update:modelValue'],
@@ -88,7 +114,7 @@ function mountDialog(overrides: Record<string, unknown> = {}) {
 }
 
 const saveButton = (wrapper: ReturnType<typeof mountDialog>) => (
-  wrapper.findAll('button').filter((button) => button.text() === '保存')[0]
+  wrapper.findAll('button').filter((button) => button.text() === 'common.actions.save')[0]
 )
 
 describe('ResourceGrantEditorDialog expiry handling', () => {
@@ -97,6 +123,8 @@ describe('ResourceGrantEditorDialog expiry handling', () => {
   afterEach(() => {
     mocks.updateGrant.mockReset()
     mocks.createGrant.mockReset()
+    mocks.getUserListPageApi.mockReset()
+    mocks.listGroups.mockReset()
     if (originalTimeZone === undefined) delete process.env.TZ
     else process.env.TZ = originalTimeZone
   })
@@ -106,7 +134,7 @@ describe('ResourceGrantEditorDialog expiry handling', () => {
     const wrapper = mountDialog()
 
     // 只改备注，不碰过期时间控件：秒与毫秒不能被 datetime-local 的分钟精度吃掉。
-    await wrapper.get('input[data-label="备注"]').setValue('临时授权')
+    await wrapper.get('input[data-label="permissionManagement.resourceGrants.noteLabel"]').setValue('临时授权')
     await saveButton(wrapper).trigger('click')
     await flushPromises()
 
@@ -156,5 +184,50 @@ describe('ResourceGrantEditorDialog expiry handling', () => {
 
     expect(mocks.updateGrant).toHaveBeenCalledTimes(1)
     expect(mocks.updateGrant.mock.calls[0][1]).toMatchObject({ expiresAt: null })
+  })
+
+  it('loads searchable users in autocomplete when creating and preserves fallback label when editing', async () => {
+    mocks.getUserListPageApi.mockResolvedValue({
+      data: { list: [{ id: 42, userName: 'alice', realName: 'Alice Wang' }] },
+    })
+    const createWrapper = mount(ResourceGrantEditorDialog, {
+      props: {
+        modelValue: true,
+        scopeType: 'node',
+        scopeId: 'node-123',
+        editingGrant: null,
+        templates: [],
+        catalog: [
+          {
+            code: 'plugin.demo.run',
+            moduleId: 'demo',
+            categoryId: 'plugin',
+            labelKey: '',
+            descriptionKey: '',
+            labelI18n: { 'zh-CN': '执行示例任务' },
+            descriptionI18n: { 'zh-CN': '允许运行示例插件任务' },
+            riskLevel: 'write',
+            scopes: ['node'],
+            defaultResourceRoles: [],
+            isPlugin: true,
+          },
+        ],
+      },
+      global: { stubs, mocks: { $t: (key: string) => key } },
+    })
+    await flushPromises()
+
+    expect(mocks.getUserListPageApi).toHaveBeenCalled()
+    expect(createWrapper.get('[data-testid="principal-autocomplete"]').text()).toContain('alice')
+
+    // 展开细分权限，验证展示的是本地化标签而非裸 code
+    const expandBtn = createWrapper.findAll('button').find((b) => b.text() === 'permissionManagement.resourceGrants.expandFineGrained')
+    await expandBtn!.trigger('click')
+    expect(createWrapper.text()).toContain('执行示例任务')
+    expect(createWrapper.find('[data-tooltip="允许运行示例插件任务 (plugin.demo.run)"]').exists()).toBe(true)
+
+    const editWrapper = mountDialog()
+    await flushPromises()
+    expect(editWrapper.get('[data-testid="principal-autocomplete"]').text()).toContain('ops-user')
   })
 })

@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
   addNode: vi.fn(),
   startInstall: vi.fn(),
   collectTwoFactor: vi.fn(),
+  showWarning: vi.fn(),
+  showError: vi.fn(),
 }))
 
 vi.mock('vue-i18n', async (importOriginal) => {
@@ -36,7 +38,8 @@ vi.mock('@/scripts/utils/validate', () => ({
 
 vi.mock('@/scripts/utils/message', () => ({
   default: {
-    showError: vi.fn(),
+    showError: (...args: unknown[]) => mocks.showError(...args),
+    showWarning: (...args: unknown[]) => mocks.showWarning(...args),
   },
 }))
 
@@ -105,6 +108,8 @@ describe('single node create mode', () => {
     mocks.addNode.mockReset()
     mocks.startInstall.mockReset()
     mocks.collectTwoFactor.mockReset()
+    mocks.showWarning.mockReset()
+    mocks.showError.mockReset()
     mocks.addNode.mockResolvedValue({
       data: { node_uuid: 'node-1', node_name: 'node', token: 'token', server_host: 'http://panel' },
     })
@@ -313,5 +318,36 @@ describe('single node create mode', () => {
         auto_elevate_root: false,
       }))
     })
+  })
+
+  it('guards against concurrent double submit while already submitting', async () => {
+    mocks.collectTwoFactor.mockResolvedValue('')
+    let resolveAdd!: (val: unknown) => void
+    mocks.addNode.mockImplementationOnce(() => new Promise((resolve) => { resolveAdd = resolve }))
+    const wrapper = mountForm()
+    ;(wrapper.vm as any).nodeName = 'dup-node'
+
+    const first = (wrapper.vm as any).submit()
+    const second = await (wrapper.vm as any).submit()
+    expect(second).toBe(false)
+    expect(mocks.addNode).toHaveBeenCalledTimes(1)
+
+    resolveAdd({ data: { node_uuid: 'node-dup', node_name: 'dup-node', token: 'tok', server_host: 'http://panel' } })
+    await first
+  })
+
+  it('shows warning and emits created-refresh when add_node succeeds but startNodeInstallApi fails', async () => {
+    mocks.collectTwoFactor.mockResolvedValue('')
+    mocks.startInstall.mockRejectedValueOnce(new Error('ssh refused'))
+    const wrapper = mountForm()
+    fillInstallForm(wrapper)
+
+    const ok = await (wrapper.vm as any).submit()
+    await flushPromises()
+
+    expect(ok).toBe(false)
+    expect(mocks.showWarning).toHaveBeenCalledTimes(1)
+    expect(wrapper.emitted('created-refresh')).toEqual([[{ node_uuid: 'node-1', node_name: 'node' }]])
+    expect(wrapper.emitted('error')).toHaveLength(1)
   })
 })

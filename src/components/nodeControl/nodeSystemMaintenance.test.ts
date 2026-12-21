@@ -29,14 +29,14 @@ const stubs = {
   VAlert: { template: '<div><slot /></div>' }, VCard: { template: '<section><slot /></section>' },
   VCardText: { template: '<div><slot /></div>' }, VCardTitle: { template: '<h3><slot /></h3>' },
   VDialog: { template: '<div><slot /></div>' }, VCardActions: { template: '<div><slot /></div>' }, VSpacer: true,
-  VIcon: true, VSelect: true, VTextField: true, VAutocomplete: true, VBtnToggle: true, VExpansionPanels: { template: '<div><slot /></div>' }, VExpansionPanel: { template: '<div><slot /></div>' }, VList: { template: '<div><slot /></div>' }, VListItem: { props: ['title', 'subtitle'], template: '<div>{{ title }} {{ subtitle }}<slot /></div>' },
-  NodeNetworkDiagnostics: true, NodeDiagnosticPackage: true, NodeSystemLogs: true,
-  NodeInventoryPanel: true, NodePackageInventoryPanel: true, NodeMaintenancePreviewPanel: true, NodeMaintenanceProtectionRules: true,
-  NodePatchAssessmentPanel: true, NodeSbomPanel: true, NodeVulnerabilityPanel: true,
-  // 离线态由共享组件渲染，这里用内联文本替身，断言「离线时不渲染维护表单」。
-  NodeOfflineOverlay: {
-    props: ['flag'],
-    template: '<div v-if="flag">节点离线中</div>',
+  VIcon: true, VSelect: true, VTextField: true, VAutocomplete: true, VBtnToggle: true, VChip: { template: '<span><slot /></span>' }, VCheckbox: true,
+  VTabs: { template: '<div><slot /></div>' }, VTab: { template: '<button><slot /></button>' },
+  VWindow: { template: '<div><slot /></div>' }, VWindowItem: { template: '<div><slot /></div>' },
+  VExpansionPanels: { template: '<div><slot /></div>' }, VExpansionPanel: { template: '<div><slot /></div>' }, VList: { template: '<div><slot /></div>' }, VListItem: { props: ['title', 'subtitle'], template: '<div>{{ title }} {{ subtitle }}<slot /></div>' },
+  NodeMaintenancePreviewPanel: true, NodeMaintenanceProtectionRules: true,
+  NodeOfflineBanner: {
+    props: ['online'],
+    template: '<div v-if="!online" data-testid="offline-banner-stub">当前节点已离线</div>',
   },
 }
 
@@ -79,13 +79,12 @@ describe('nodeSystemMaintenance', () => {
     wrapper.unmount()
   })
 
-  it('shows the offline state instead of disabled maintenance forms', async () => {
+  it('shows non-blocking offline banner and preserves read-only maintenance history without calling profile API', async () => {
     const wrapper = mount(NodeSystemMaintenance, { props: { nodeUuid: 'node-1', online: false }, global: globalOptions })
     await flushPromises()
-    // 离线时只应看到离线态，不能渲染维护表单，也不该发起能力查询。
-    expect(wrapper.text()).toContain('节点离线中')
-    expect(wrapper.text()).not.toContain('节点维护模式')
+    expect(wrapper.text()).toContain('当前节点已离线')
     expect(api.getNodeSystemMaintenanceProfileApi).not.toHaveBeenCalled()
+    expect(api.listNodeSystemMaintenanceOperationsApi).toHaveBeenCalledWith('node-1')
   })
 
   it('explains unsupported profiles without exposing a command input', async () => {
@@ -152,35 +151,10 @@ describe('nodeSystemMaintenance', () => {
     expect(api.extendNodeMaintenanceModeApi).toHaveBeenCalledWith('node-1', 'window-1', { duration_minutes: 90 })
   })
 
-  it('submits a validated agent upgrade through the shared node API and refreshes its history', async () => {
-    api.createNodeAgentUpgradeOperationApi.mockResolvedValue({ data: { data: { status: 'pending' } } })
+  it('omits legacy inline agent-upgrade form now that upgrade lives in InstallPanel', async () => {
     const wrapper = mount(NodeSystemMaintenance, { props: { nodeUuid: 'node-1', online: true }, global: globalOptions })
     await flushPromises()
-    const vm = wrapper.vm as unknown as {
-      agentUpgradeVersion: string
-      agentUpgradeSourceUrl: string
-      agentUpgradeSourceSha256: string
-      agentUpgradeRequirementsUrl: string
-      agentUpgradeRequirementsSha256: string
-      submitAgentUpgrade: () => Promise<void>
-    }
-    vm.agentUpgradeVersion = '2.4.0'
-    vm.agentUpgradeSourceUrl = 'https://updates.example.test/agent.whl'
-    vm.agentUpgradeSourceSha256 = 'a'.repeat(64)
-    vm.agentUpgradeRequirementsUrl = 'https://updates.example.test/requirements.txt'
-    vm.agentUpgradeRequirementsSha256 = 'b'.repeat(64)
-
-    await vm.submitAgentUpgrade()
-
-    expect(api.createNodeAgentUpgradeOperationApi).toHaveBeenCalledWith('node-1', expect.objectContaining({
-      target_version: '2.4.0',
-      source_url: 'https://updates.example.test/agent.whl',
-      source_sha256: 'a'.repeat(64),
-      requirements_url: 'https://updates.example.test/requirements.txt',
-      requirements_sha256: 'b'.repeat(64),
-      idempotency_key: expect.any(String),
-    }))
-    expect(api.listNodeAgentUpgradeOperationsApi).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('.agent-upgrade-card').exists()).toBe(false)
   })
 
   it('routes selected Homebrew updates to a package upgrade with their explicit kind', async () => {

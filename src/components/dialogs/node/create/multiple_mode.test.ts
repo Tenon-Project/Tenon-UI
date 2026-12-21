@@ -135,4 +135,25 @@ describe('multiple node create mode: auto_elevate_root', () => {
     expect(mocks.batchNodeInstallApi).not.toHaveBeenCalled()
     expect(mocks.showError).toHaveBeenCalled()
   })
+
+  it('hides safe config expansion panels and emits update:autoInstall when autoInstall toggles', async () => {
+    const wrapper = mount(MultipleMode, {
+      shallow: true,
+      global: {
+        mocks: { $t: (key: string) => key },
+        stubs: {
+          'v-sheet': { template: '<div><slot /></div>' },
+        },
+      },
+    })
+    const vm = wrapper.vm as unknown as ModeVm
+
+    expect(wrapper.find('v-expansion-panels-stub').exists()).toBe(true)
+
+    vm.autoInstall = true
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.find('v-expansion-panels-stub').exists()).toBe(false)
+    expect(wrapper.emitted('update:autoInstall')).toEqual([[true]])
+  })
 })

@@ -8,6 +8,7 @@ import addNode from "@/components/dialogs/node/addNode.vue"
 import node_manager from "@/shared/api/node_manager"
 import nodeGroupApi from "@/shared/api/node_group"
 import EditNode from "@/components/dialogs/node/editNode.vue"
+import DeleteNodeDialog, { type DeleteNodeTarget } from "@/components/dialogs/node/DeleteNodeDialog.vue"
 import ResetTokenResult from "@/components/dialogs/node/ResetTokenResult.vue"
 import ToolsSelectBar from "@/components/public/toolsSelectBar/ToolsSelectBar.vue"
 import type { FilterOption } from "@/components/public/toolsSelectBar/ToolsSelectBar.vue"
@@ -41,6 +42,8 @@ const loading = ref<boolean>(true)
 const displayMode = ref<string>("")
 const params = ref<any>({})
 const resetTokenResult = ref<{ flag: boolean; token: string; nodeName: string }>({ flag: false, token: '', nodeName: '' })
+const deleteDialogOpen = ref(false)
+const deleteDialogTargets = ref<DeleteNodeTarget[]>([])
 const quickDetailUuid = ref('')
 const quickDetailOpen = ref(false)
 const groupOptions = ref<Array<{ title: string; value: number }>>([])
@@ -231,17 +234,61 @@ function clearFilters() {
 }
 
 function handleDeleteNode(nodeUuid: string) {
+  const item = nodeListData.value.find(n => n.uuid === nodeUuid)
+  deleteDialogTargets.value = [{
+    uuid: nodeUuid,
+    name: item?.name || nodeUuid,
+    online: Boolean(item?.baseData?.online),
+  }]
+  deleteDialogOpen.value = true
+}
+
+function handleBatchDelete(nodeUuids: string[]) {
+  if (!nodeUuids.length) return
+  deleteDialogTargets.value = nodeUuids.map((uuid) => {
+    const item = nodeListData.value.find(n => n.uuid === uuid)
+    return {
+      uuid,
+      name: item?.name || uuid,
+      online: Boolean(item?.baseData?.online),
+    }
+  })
+  deleteDialogOpen.value = true
+}
+
+function handleNodesDeleted() {
+  getNodeList(params.value.search, currentPage.value)
+}
+
+async function handleBatchUpgrade(nodeUuids: string[]) {
+  if (!nodeUuids.length) return
   confirmDialog(
-    t('node.list.messages.deleteConfirmTitle'),
-    t('node.list.messages.deleteConfirmText'),
+    t('node.list.bulk.upgradeConfirmTitle'),
+    t('node.list.bulk.upgradeConfirmText', { count: nodeUuids.length }),
     () => {
       void (async () => {
         const code = await collectOperationTwoFactorCode()
         if (code === null) return
-        node_manager.del_node(null, nodeUuid, () => getNodeList(), code)
+        try {
+          const res = await node_manager.batchUpgradeNodeAgentsApi({
+            node_uuids: nodeUuids,
+            channel: 'auto',
+            code,
+          })
+          const items = ((res?.data?.items ?? []) as Array<{ status?: string }>)
+          const failed = items.filter((item) => item.status === 'error').length
+          if (failed > 0) {
+            message.showWarning(null, t('node.list.bulk.upgradePartial', { total: items.length, failed }))
+          } else {
+            message.showSuccess(null, t('node.list.bulk.upgradeSubmitted', { count: items.length }))
+          }
+          getNodeList(params.value.search, currentPage.value)
+        } catch (err) {
+          showRequestError(message, null, err, t('common.feedback.operationFailed'))
+        }
       })()
     },
-    'warning'
+    'info',
   )
 }
 
@@ -340,6 +387,8 @@ watch(currentPage, (val: number) => {
       @action:click_tag="args => applyQuickSearch(`tag:${args}`)"
       @action:click_status="args => applyQuickSearch(`status:${args}`)"
       @action:del_node="handleDeleteNode"
+      @action:batch_delete="handleBatchDelete"
+      @action:batch_upgrade="handleBatchUpgrade"
       @action:reset_token="handleResetToken"
       @action:edit="args => {edit_node.uuid = args; edit_node.flag = true}"
       @action:quick_detail="openQuickDetail"
@@ -362,10 +411,16 @@ watch(currentPage, (val: number) => {
         :node-name="resetTokenResult.nodeName"
         @close="resetTokenResult.flag = false"
       />
+      <DeleteNodeDialog
+        v-model="deleteDialogOpen"
+        :targets="deleteDialogTargets"
+        @deleted="handleNodesDeleted"
+      />
       <NodeQuickDetailDrawer
         v-model:open="quickDetailOpen"
         :node="quickDetailNode"
         @edit="args => { quickDetailOpen = false; edit_node.uuid = args; edit_node.flag = true }"
+        @delete="args => { quickDetailOpen = false; handleDeleteNode(args) }"
       />
     </div>
     <div class="node-list-refresh-meta" v-if="lastUpdatedAt">

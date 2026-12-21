@@ -22,6 +22,9 @@ const stubs = {
   VListItem: { props: ['title', 'subtitle'], template: '<div>{{ title }} {{ subtitle }}<slot /><slot name="prepend" /></div>' }, VListItemTitle: { template: '<strong><slot /></strong>' }, VListItemSubtitle: { template: '<small><slot /></small>' },
   VCheckbox: { props: ['label', 'modelValue', 'value'], template: '<label>{{ label }}<input type="checkbox" :value="value" @change="$emit(\'update:modelValue\', $event.target.checked ? value : false)" /></label>' },
   VBtn: { props: ['disabled'], template: '<button :disabled="disabled" @click="$emit(\'click\')"><slot /></button>' },
+  VChip: { template: '<span><slot /></span>' },
+  VProgressLinear: { template: '<div />' },
+  VDivider: { template: '<hr />' },
   VIcon: true,
 }
 

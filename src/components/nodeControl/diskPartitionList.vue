@@ -16,9 +16,8 @@ function usage_of(partition: any): number {
 
 function usage_color(usage: number): string {
   if (usage < 30) return 'green'
-  else if (usage > 30 && usage < 70) return "secondary"
-  else if (usage > 70) return 'red'
-  return 'grey'
+  if (usage < 70) return 'secondary'
+  return 'red'
 }
 </script>
 
@@ -51,13 +50,11 @@ function usage_color(usage: number): string {
 
 <style scoped>
 .disk-list {
-  overflow: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
   max-height: 300px;
   padding: 0;
   background: transparent;
-}
-.disk-list:hover {
-  overflow-y: auto;
 }
 
 .disk-list__item {

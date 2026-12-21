@@ -9,6 +9,8 @@ const apiMocks = vi.hoisted(() => ({
   startApi: vi.fn(),
   cancelApi: vi.fn(),
   deleteApi: vi.fn(),
+  testCredentialApi: vi.fn(),
+  saveCredentialApi: vi.fn(),
 }))
 
 class MockNodeInstallTaskStreamClient {
@@ -53,6 +55,8 @@ vi.mock('@/shared/api/node_install', () => ({
   startNodeInstallApi: (...args: any[]) => apiMocks.startApi(...args),
   cancelNodeInstallApi: (...args: any[]) => apiMocks.cancelApi(...args),
   deleteNodeInstallCredentialApi: (...args: any[]) => apiMocks.deleteApi(...args),
+  testNodeInstallCredentialApi: (...args: any[]) => apiMocks.testCredentialApi(...args),
+  saveNodeInstallCredentialApi: (...args: any[]) => apiMocks.saveCredentialApi(...args),
 }))
 
 vi.mock('@/shared/realtime/nodeInstallTaskStream', () => ({
@@ -104,6 +108,11 @@ const stubs = {
     template: '<div v-if="modelValue" class="v-dialog-stub"><slot /></div>',
   },
   'v-icon': { template: '<i><slot /></i>' },
+  'v-pagination': {
+    props: ['modelValue', 'length'],
+    emits: ['update:modelValue'],
+    template: '<nav data-testid="node-install-task-pagination"><button type="button" data-testid="next-page" @click="$emit(\'update:modelValue\', modelValue + 1)">next</button></nav>',
+  },
   'v-progress-circular': { template: '<span />' },
   'v-progress-linear': { template: '<div />' },
   'v-select': { template: '<div />' },
@@ -112,6 +121,8 @@ const stubs = {
   'v-table': { template: '<table><slot /></table>' },
   'v-text-field': { template: '<input />' },
   'v-textarea': { template: `<textarea :data-testid="$attrs['data-testid']" :rows="$attrs.rows" />` },
+  NodeAgentUpgradeBanner: { template: '<div data-testid="agent-upgrade-banner-stub" />' },
+  SshCredentialDialog: { template: '<div data-testid="ssh-credential-dialog-stub" />' },
 }
 
 describe('nodeInstallManager', () => {
@@ -192,8 +203,10 @@ describe('nodeInstallManager', () => {
       action: 'install',
       code: '123456',
       allow_unknown_host: false,
+      provision_ssh_key: true,
       auto_elevate_root: true,
       use_saved_credential: false,
+      save_credential: true,
       ssh: {
         host: '10.0.0.8',
         port: 22,
@@ -450,7 +463,7 @@ describe('nodeInstallManager', () => {
     expect(dialog.text()).toContain('retryWithNewCredential')
   })
 
-  it('keeps the progress entry on the latest install task when a newer uninstall exists', async () => {
+  it('shows the progress entry on the latest task including uninstall tasks', async () => {
     apiMocks.getCredentialApi.mockResolvedValue({ data: { exists: false } })
     apiMocks.listTasksApi.mockResolvedValue({
       data: {
@@ -460,7 +473,7 @@ describe('nodeInstallManager', () => {
         ],
       },
     })
-    apiMocks.getTaskApi.mockResolvedValue({ data: { task_id: 'task-install', status: 4, logs: [] } })
+    apiMocks.getTaskApi.mockResolvedValue({ data: { task_id: 'task-uninstall', status: 3, logs: [] } })
 
     const wrapper = mount(NodeInstallManager, {
       props: { nodeUuid: 'node-123' },
@@ -471,13 +484,13 @@ describe('nodeInstallManager', () => {
     await wrapper.find('[data-testid="node-install-progress"]').trigger('click')
     await flushPromises()
 
-    expect(apiMocks.getTaskApi).toHaveBeenLastCalledWith('node-123', 'task-install')
+    expect(apiMocks.getTaskApi).toHaveBeenLastCalledWith('node-123', 'task-uninstall')
   })
 
-  it('hides the progress entry when the node has no install task', async () => {
+  it('hides the progress entry when the node has no tasks', async () => {
     apiMocks.getCredentialApi.mockResolvedValue({ data: { exists: false } })
     apiMocks.listTasksApi.mockResolvedValue({
-      data: { list: [{ task_id: 'task-uninstall', node_uuid: 'node-123', action: 3, status: 3 }] },
+      data: { list: [] },
     })
 
     const wrapper = mount(NodeInstallManager, {
@@ -534,5 +547,53 @@ describe('nodeInstallManager', () => {
 
     expect(apiMocks.listTasksApi).toHaveBeenCalledTimes(3)
     expect(message.showSuccess).not.toHaveBeenCalled()
+  })
+
+  it('gates SSH install and credential write actions when canEdit is false', async () => {
+    apiMocks.getCredentialApi.mockResolvedValue({
+      data: {
+        exists: true,
+        host: '10.0.0.8',
+        port: 22,
+        username: 'root',
+        auth_method: 1,
+      },
+    })
+    apiMocks.listTasksApi.mockResolvedValue({ data: { list: [] } })
+
+    const wrapper = mount(NodeInstallManager, {
+      props: { nodeUuid: 'node-123', canEdit: false },
+      global: { stubs },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="node-install-readonly-hint"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="node-install-start"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="node-install-edit-credential"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="node-install-delete-credential"]').exists()).toBe(false)
+  })
+
+  it('paginates install tasks when maxPage > 1', async () => {
+    apiMocks.getCredentialApi.mockResolvedValue({ data: { exists: false } })
+    apiMocks.listTasksApi.mockResolvedValue({
+      data: {
+        list: [{ task_id: 'task-p1', node_uuid: 'node-123', action: 1, status: 3 }],
+        maxPage: 3,
+        currentPage: 1,
+        total: 45,
+      },
+    })
+    apiMocks.getTaskApi.mockResolvedValue({ data: { task_id: 'task-p1', status: 3, logs: [] } })
+
+    const wrapper = mount(NodeInstallManager, {
+      props: { nodeUuid: 'node-123' },
+      global: { stubs },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="node-install-task-pagination"]').exists()).toBe(true)
+    await wrapper.find('[data-testid="next-page"]').trigger('click')
+    await flushPromises()
+    expect(apiMocks.listTasksApi).toHaveBeenLastCalledWith('node-123', { page: 2, pageSize: 20 })
   })
 })

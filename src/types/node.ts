@@ -21,6 +21,16 @@ export interface NodeBasicInfo {
   group_name?: string
   os_type?: string
   agent_version?: string
+  latest_agent_version?: string
+  upgrade_available?: boolean
+  delete_state?: 'none' | 'uninstalling' | 'uninstall_failed'
+  delete_task_id?: string
+  maintenance_window?: {
+    window_id?: string
+    status?: string
+    reason?: string
+    expires_at?: string | null
+  } | null
   last_heartbeat?: string
   created_at?: string
   updated_at?: string

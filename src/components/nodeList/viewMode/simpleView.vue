@@ -2,11 +2,12 @@
 // @ts-nocheck
 import { defineComponent } from 'vue'
 import NodeBaseInfo from "@/components/nodeList/viewMode/simpleView/nodeBaseInfo.vue";
+import AgentUpgradeConfirmDialog from "@/components/nodeControl/AgentUpgradeConfirmDialog.vue";
 import { hasPermission } from "@/shared/session/user";
 
 export default defineComponent({
   name: "simpleView",
-  components: {NodeBaseInfo},
+  components: {NodeBaseInfo, AgentUpgradeConfirmDialog},
   props: {
     nodeList: {
       type: Array,
@@ -14,8 +15,30 @@ export default defineComponent({
     }
   },
   emits: ['action:del_node', 'action:reset_token', 'action:click_tag', 'action:edit', 'action:click_status', 'action:quick_detail'],
+  data: () => ({
+    upgradeDialogOpen: false,
+    upgradeTarget: null,
+  }),
   methods: {
     hasPermission,
+    openUpgradeConfirm(item) {
+      this.upgradeTarget = {
+        uuid: item.uuid,
+        name: item.name,
+        agent_version: item.agent_version,
+        latest_agent_version: item.latest_agent_version,
+        online: Boolean(item.baseData?.online),
+        os_type: item.os_type || item.baseData?.platform || '',
+        platform: item.baseData?.platform || '',
+        safe_flags: item.safe_flags || null,
+      }
+      this.upgradeDialogOpen = true
+    },
+    openUninstallProgress(item) {
+      const query = { panel: 'install' }
+      if (item.delete_task_id) query.task_id = item.delete_task_id
+      this.$router.push({ name: 'nodeControl', hash: `#${item.uuid}`, query })
+    },
     isUninitialized(item) {
       return !item.baseData.online && item.baseData.platform === '\u672a\u77e5'
     },
@@ -81,8 +104,42 @@ export default defineComponent({
                 mdi:mdi-lock-outline
               </v-icon>
             </div>
-            <span class="machine-subtitle">
-              {{ item.baseData.hostname || $t('common.fields.unknown') }}
+            <span class="machine-subtitle d-flex align-center flex-wrap ga-1">
+              <span>{{ item.baseData.hostname || $t('common.fields.unknown') }}</span>
+              <v-chip v-if="item.agent_version" size="x-small" variant="outlined">v{{ item.agent_version }}</v-chip>
+              <v-chip
+                v-if="item.upgrade_available"
+                size="x-small"
+                color="warning"
+                variant="tonal"
+                class="cursor-pointer"
+                data-testid="node-upgrade-chip"
+                @click.stop="openUpgradeConfirm(item)"
+              >
+                {{ item.latest_agent_version ? $t('node.list.version.upgradeAvailable', { version: item.latest_agent_version }) : $t('node.list.version.upgradeBadge') }}
+              </v-chip>
+              <v-chip
+                v-if="item.delete_state === 'uninstalling'"
+                size="x-small"
+                color="warning"
+                variant="tonal"
+                class="cursor-pointer"
+                data-testid="node-uninstalling-chip"
+                @click.stop="openUninstallProgress(item)"
+              >
+                {{ $t('node.list.deleteState.uninstalling') }}
+              </v-chip>
+              <v-chip
+                v-else-if="item.delete_state === 'uninstall_failed'"
+                size="x-small"
+                color="error"
+                variant="tonal"
+                class="cursor-pointer"
+                data-testid="node-uninstall-failed-chip"
+                @click.stop="$emit('action:del_node', item.uuid)"
+              >
+                {{ $t('node.list.deleteState.uninstallFailed') }}
+              </v-chip>
             </span>
           </div>
         </div>
@@ -162,6 +219,10 @@ export default defineComponent({
         </v-btn>
       </v-card-actions>
     </v-card>
+    <AgentUpgradeConfirmDialog
+      v-model="upgradeDialogOpen"
+      :node="upgradeTarget"
+    />
   </div>
 </template>
 

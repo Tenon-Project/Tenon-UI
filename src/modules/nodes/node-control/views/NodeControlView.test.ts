@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   route: { query: {} as Record<string, unknown> },
   useNodeControl: vi.fn(),
   getNodeInfoApi: vi.fn(),
+  getNodeSystemOperationSummaryApi: vi.fn(),
+  submitNodeSystemOperationApi: vi.fn(),
   panelLoads: {} as Record<string, number>,
   client: {
     subscribe: vi.fn(() => vi.fn()),
@@ -67,10 +69,16 @@ vi.mock('vue-i18n', async (importOriginal) => ({
   useI18n: () => ({ t: (key: string) => key }),
 }))
 
+vi.mock('@/scripts/utils/message', () => ({
+  default: { showSuccess: vi.fn(), showWarning: vi.fn(), showError: vi.fn() },
+}))
+
 vi.mock('@/shared/api/node_manager', () => ({
   default: {
     getNodeInfoApi: mocks.getNodeInfoApi,
   },
+  getNodeSystemOperationSummaryApi: (...args: unknown[]) => mocks.getNodeSystemOperationSummaryApi(...args),
+  submitNodeSystemOperationApi: (...args: unknown[]) => mocks.submitNodeSystemOperationApi(...args),
 }))
 
 vi.mock('../composables/useNodeControl', () => ({
@@ -87,15 +95,24 @@ vi.mock('../operations/registry', async (importOriginal) => {
     if (id === 'access-control') {
       return {
         name: componentName,
+        props: ['effectivePermissions'],
         emits: ['permissions-changed'],
-        template: `<div data-testid="panel-${id}">${id}<button data-testid="grant-changed" @click="$emit('permissions-changed')">changed</button></div>`,
+        template: `<div data-testid="panel-${id}" :data-perms="JSON.stringify(effectivePermissions)">${id}<button data-testid="grant-changed" @click="$emit('permissions-changed')">changed</button></div>`,
+      }
+    }
+    if (id === 'install') {
+      return {
+        name: componentName,
+        props: ['effectivePermissions'],
+        template: `<div data-testid="panel-${id}" :data-perms="JSON.stringify(effectivePermissions)">${id}</div>`,
       }
     }
     if (id === 'overview') {
       return {
         name: componentName,
         props: ['canInstall'],
-        template: `<div data-testid="panel-${id}" :data-can-install="String(canInstall)">${id}</div>`,
+        emits: ['open-storage'],
+        template: `<div data-testid="panel-${id}" :data-can-install="String(canInstall)">${id}<button data-testid="trigger-open-storage" @click="$emit('open-storage')">storage</button></div>`,
       }
     }
     return { name: componentName, template: `<div data-testid="panel-${id}">${id}</div>` }
@@ -121,10 +138,22 @@ import NodeControlView from './NodeControlView.vue'
 
 const stubs = {
   VIcon: { props: ['icon'], template: '<i />' },
-  VChip: { template: '<span><slot /></span>' },
-  VBtn: { template: '<button><slot /></button>' },
+  VChip: { template: '<span v-bind="$attrs"><slot /></span>' },
+  VBtn: { props: ['disabled'], template: '<button v-bind="$attrs" :disabled="disabled"><slot /></button>' },
   VTooltip: { template: '<span><slot name="activator" :props="{}" /><slot /></span>' },
-  VAlert: { template: '<div role="alert"><slot /></div>' },
+  VMenu: { template: '<span><slot name="activator" :props="{}" /><slot /></span>' },
+  VDialog: { props: ['modelValue'], template: '<div v-if="modelValue !== false" v-bind="$attrs"><slot /></div>' },
+  VCard: { template: '<div><slot /></div>' },
+  VCardTitle: { template: '<div><slot /></div>' },
+  VCardText: { template: '<div><slot /></div>' },
+  VCardActions: { template: '<div><slot /></div>' },
+  VSpacer: { template: '<span />' },
+  VTextField: { props: ['modelValue'], emits: ['update:modelValue'], template: '<input v-bind="$attrs" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />' },
+  VProgressLinear: { template: '<div />' },
+  VList: { template: '<div><slot /></div>' },
+  VListItem: { props: ['title'], template: '<div v-bind="$attrs">{{ title }}<slot /></div>' },
+  VListItemTitle: { template: '<span><slot /></span>' },
+  VAlert: { template: '<div role="alert" v-bind="$attrs"><slot /></div>' },
   VProgressCircular: { template: '<span />' },
   HostSlot: { template: '<div data-testid="host-slot" />' },
   RouterLink: {
@@ -151,6 +180,17 @@ describe('NodeControlView workspace', () => {
     state.reconnectAttempt.value = 0
     localStorage.clear()
     mocks.getNodeInfoApi.mockReset()
+    mocks.getNodeSystemOperationSummaryApi.mockReset()
+    mocks.submitNodeSystemOperationApi.mockReset()
+    mocks.getNodeSystemOperationSummaryApi.mockResolvedValue({
+      data: {
+        system_operation_enabled: true,
+        running_task_count: 0,
+        plugin_running_task_count: 0,
+        active_operation_status: '',
+      },
+    })
+    mocks.submitNodeSystemOperationApi.mockResolvedValue({ data: { status: 'pending' } })
     mocks.getNodeInfoApi.mockResolvedValue({
       data: { effectivePermissions: ['*'] },
     })
@@ -574,5 +614,63 @@ describe('NodeControlView workspace', () => {
 
     expect(wrapper.find('[data-testid="missing-node-target"]').text()).toContain('node.control.messages.missingTarget')
     expect(wrapper.find('[data-testid="mobile-operation-select"]').exists()).toBe(false)
+  })
+
+  it('shows interactive delete_state banner, passes effectivePermissions to access-control/install, and wires overview open-storage', async () => {
+    state.baseInfo.value = {
+      ...DEFAULT_BASE_INFO,
+      delete_state: 'uninstall_failed',
+    }
+    const wrapper = mount(NodeControlView, {
+      props: { nodeUuid: 'node-123' },
+      global: { mocks: { $t: (key: string) => key }, stubs },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="node-delete-state-banner"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="delete-banner-view-progress"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="delete-banner-retry-uninstall"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="delete-banner-skip-delete"]').exists()).toBe(true)
+
+    // overview open-storage navigates to storage
+    await wrapper.find('[data-testid="trigger-open-storage"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="panel-storage"]').exists()).toBe(true)
+
+    // View Progress opens install panel with effectivePermissions bound
+    await wrapper.find('[data-testid="delete-banner-view-progress"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="panel-install"]').attributes('data-perms')).toBe('["*"]')
+
+    // access-control also receives effectivePermissions
+    await wrapper.find('[data-operation-id="access-control"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="panel-access-control"]').attributes('data-perms')).toBe('["*"]')
+  })
+
+  it('opens the full power confirmation dialog with summary check and requires typing node name for shutdown', async () => {
+    const wrapper = mount(NodeControlView, {
+      props: { nodeUuid: 'node-123' },
+      global: { mocks: { $t: (key: string) => key }, stubs },
+    })
+    await flushPromises()
+
+    await wrapper.find('[data-testid="header-power-shutdown"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.getNodeSystemOperationSummaryApi).toHaveBeenCalledWith('node-123')
+    expect(wrapper.find('[data-testid="header-power-dialog"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="power-confirm-submit"]').attributes('disabled')).toBeDefined()
+
+    await wrapper.find('[data-testid="power-shutdown-confirm-input"]').setValue('worker-01')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="power-confirm-submit"]').attributes('disabled')).toBeUndefined()
+    await wrapper.find('[data-testid="power-confirm-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.submitNodeSystemOperationApi).toHaveBeenCalledWith('node-123', expect.objectContaining({
+      operation: 'shutdown',
+    }))
   })
 })

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onUnmounted, ref } from 'vue'
+import { computed, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import {
@@ -25,6 +25,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const showLabels = ref(true)
+const safeFlagsMenuOpen = ref(false)
 
 // 用与 CSS 完全相同的媒体查询判断，避免 Vuetify 断点与样式表断点各自为政
 // 导致「文字该隐藏却仍渲染」或反之。
@@ -42,6 +43,14 @@ const operationsForGroup = (group: typeof NODE_OPERATION_GROUPS[number]) => (
       && isNodeOperationVisible(spec, props.effectivePermissions, props.safeFlags),
   )
 )
+
+const disabledSafeFlagSpecs = computed(() => {
+  if (!props.safeFlags) return []
+  return NODE_OPERATION_SPECS.filter(
+    (spec) => spec.requiredSafeFlags && spec.requiredSafeFlags.length > 0
+      && !spec.requiredSafeFlags.some((flag) => props.safeFlags?.[flag] === true),
+  )
+})
 
 const onMobileChange = (event: Event) => {
   emit('select', (event.target as HTMLSelectElement).value)
@@ -105,6 +114,55 @@ const onMobileChange = (event: Event) => {
           <span aria-hidden="true">{{ $t(operation.labelKey) }}</span>
         </v-tooltip>
       </section>
+      <v-menu
+        v-if="disabledSafeFlagSpecs.length > 0"
+        v-model="safeFlagsMenuOpen"
+        :close-on-content-click="false"
+        location="end bottom"
+      >
+        <template #activator="{ props: hintProps }">
+          <button
+            v-bind="hintProps"
+            type="button"
+            class="node-operation-navigation__safe-hint"
+            :class="{ 'node-operation-navigation__safe-hint--compact': !showLabels }"
+            data-testid="safe-flags-hidden-hint"
+            :aria-label="$t('node.control.header.safeFlagsHidden', { count: disabledSafeFlagSpecs.length })"
+            :title="$t('node.control.header.safeFlagsHidden', { count: disabledSafeFlagSpecs.length })"
+          >
+            <v-icon icon="mdi-lock-outline" size="15" />
+            <span v-if="showLabels">{{ $t('node.control.header.safeFlagsHidden', { count: disabledSafeFlagSpecs.length }) }}</span>
+          </button>
+        </template>
+        <v-card width="330" class="pa-3 node-operation-navigation__safe-popover" data-testid="safe-flags-popover">
+          <div class="node-operation-navigation__safe-popover-title">
+            <v-icon icon="mdi-shield-lock-outline" size="16" color="warning" />
+            <span>{{ $t('node.control.header.safeFlagsPopoverTitle') }}</span>
+          </div>
+          <p class="node-operation-navigation__safe-popover-guide">
+            {{ $t('node.control.header.safeFlagsEnableGuide') }}
+          </p>
+          <div class="node-operation-navigation__safe-list">
+            <div
+              v-for="spec in disabledSafeFlagSpecs"
+              :key="spec.id"
+              class="node-operation-navigation__safe-item"
+              :data-safe-flag-op="spec.id"
+            >
+              <div class="node-operation-navigation__safe-item-name">
+                <v-icon :icon="spec.icon" size="15" />
+                <span>{{ $t(spec.labelKey) }}</span>
+              </div>
+              <div class="node-operation-navigation__safe-item-flags">
+                <code v-for="flag in (spec.requiredSafeFlags || [])" :key="flag">{{ flag }} = true</code>
+              </div>
+            </div>
+          </div>
+          <div class="node-operation-navigation__safe-popover-footer">
+            {{ $t('node.control.header.safeFlagsConfigHint') }}
+          </div>
+        </v-card>
+      </v-menu>
     </nav>
   </div>
 </template>
@@ -176,6 +234,87 @@ const onMobileChange = (event: Event) => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.node-operation-navigation__desktop button.node-operation-navigation__safe-hint {
+  margin-top: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: rgba(var(--v-theme-on-surface), 0.04);
+  color: rgba(var(--v-theme-on-surface), 0.62);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.node-operation-navigation__desktop button.node-operation-navigation__safe-hint--compact {
+  width: auto;
+  justify-content: center;
+  padding: 8px;
+}
+
+.node-operation-navigation__safe-popover-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+.node-operation-navigation__safe-popover-guide {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: rgba(var(--v-theme-on-surface), 0.7);
+}
+
+.node-operation-navigation__safe-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.node-operation-navigation__safe-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(var(--v-theme-on-surface), 0.04);
+}
+
+.node-operation-navigation__safe-item-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.node-operation-navigation__safe-item-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.node-operation-navigation__safe-item-flags code {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(var(--v-theme-warning), 0.12);
+  color: rgb(var(--v-theme-on-surface));
+  font-size: 11px;
+}
+
+.node-operation-navigation__safe-popover-footer {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(var(--v-border-color), 0.12);
+  font-size: 11px;
+  color: rgba(var(--v-theme-on-surface), 0.6);
 }
 
 .node-operation-navigation__desktop button:hover {

@@ -21,9 +21,13 @@ import {
 import { showRequestError } from '@/scripts/utils/apiError'
 import message from '@/scripts/utils/message'
 import { PollingClient } from '@/shared/polling'
+import NodeOfflineOverlay from '@/components/nodeControl/nodeOfflineOverlay.vue'
+import { usePanelRefresh } from '@/modules/nodes/node-control/composables/usePanelRefresh'
 import type { NodeControlBaseInfo } from '@/modules/nodes/node-control/protocol'
 
 defineOptions({ name: 'SystemUsersPanel' })
+
+const SHELL_OPTIONS = ['/usr/sbin/nologin', '/bin/bash', '/bin/sh', '/bin/zsh']
 
 interface SystemUserRow {
   username: string
@@ -77,8 +81,18 @@ const loadError = ref('')
 const users = ref<SystemUserRow[]>([])
 const total = ref(0)
 const sourceFilter = ref<'all' | 'managed' | 'system'>('all')
+const searchKeyword = ref('')
 const includeUsage = ref(true)
 const unsupported = ref(false)
+const filteredUsers = computed(() => {
+  const kw = searchKeyword.value.trim().toLowerCase()
+  if (!kw) return users.value
+  return users.value.filter(
+    (row) => row.username.toLowerCase().includes(kw)
+      || String(row.uid).includes(kw)
+      || (row.note || '').toLowerCase().includes(kw),
+  )
+})
 // 服务端分页：节点侧 UserQuery 每页上限 500。
 const page = ref(1)
 const pageSize = ref(50)
@@ -94,8 +108,35 @@ const idempotencyKey = () => `ui-${Date.now().toString(36)}-${Math.random().toSt
 const activeHandle = ref<OperationHandle | null>(null)
 
 const selectedUsernames = ref<string[]>([])
+const detailOpen = ref(false)
+const detailUser = ref<SystemUserRow | null>(null)
 
 const canManage = computed(() => props.online && !unsupported.value && Boolean(props.effectivePermissions?.some((permission) => permission === '*' || permission === 'node.system_user.manage')))
+
+const managedFilteredUsers = computed(() => filteredUsers.value.filter((row) => row.source === 'managed'))
+const allManagedSelected = computed(() => (
+  managedFilteredUsers.value.length > 0
+  && managedFilteredUsers.value.every((row) => selectedUsernames.value.includes(row.username))
+))
+const someManagedSelected = computed(() => (
+  !allManagedSelected.value
+  && managedFilteredUsers.value.some((row) => selectedUsernames.value.includes(row.username))
+))
+
+const toggleSelectAllManaged = () => {
+  const managedNames = managedFilteredUsers.value.map((row) => row.username)
+  if (allManagedSelected.value) {
+    const removeSet = new Set(managedNames)
+    selectedUsernames.value = selectedUsernames.value.filter((name) => !removeSet.has(name))
+  } else {
+    selectedUsernames.value = Array.from(new Set([...selectedUsernames.value, ...managedNames]))
+  }
+}
+
+const openDetail = (row: SystemUserRow) => {
+  detailUser.value = row
+  detailOpen.value = true
+}
 
 const stopPolling = () => {
   contextController.abort()
@@ -215,8 +256,17 @@ watch([effectiveNodeUuid, sourceFilter, includeUsage, page, pageSize, () => prop
   users.value = []
   total.value = 0
   selectedUsernames.value = []
+  detailOpen.value = false
+  detailUser.value = null
   void loadUsers()
 }, { immediate: true })
+
+usePanelRefresh(() => {
+  if (props.online && effectiveNodeUuid.value) void loadUsers()
+}, {
+  staleMs: 60_000,
+  pause: stopPolling,
+})
 
 onBeforeUnmount(stopPolling)
 
@@ -264,12 +314,16 @@ const submitCreate = async () => {
   const signal = contextController.signal
   submitting.value = true
   try {
+    const normalizedShell = String(createUserForm.value.shell || '/usr/sbin/nologin').trim() || '/usr/sbin/nologin'
+    const normalizedTags = (createUserForm.value.tags || [])
+      .map((tag) => String(tag).trim())
+      .filter(Boolean)
     const { data } = await createSystemUserApi(nodeUuid, {
       node_uuid: nodeUuid,
       username: createUserForm.value.username.trim(),
-      shell: createUserForm.value.shell,
+      shell: normalizedShell,
       extra_groups: splitGroups(createUserForm.value.extra_groups),
-      tags: createUserForm.value.tags,
+      tags: normalizedTags,
       create_home: createUserForm.value.create_home,
       note: createUserForm.value.note,
       idempotency_key: idempotencyKey(),
@@ -460,6 +514,11 @@ const tagColor = (tag: string): string => {
 
 <template>
   <div class="system-users-panel">
+    <node-offline-overlay v-if="!online" :flag="true" />
+
+    <template v-else>
+    <v-progress-linear v-if="submitting" indeterminate color="primary" class="mb-2" data-test="system-users-submitting" />
+
     <div class="system-users-toolbar">
       <v-select
         v-model="sourceFilter"
@@ -483,6 +542,26 @@ const tagColor = (tag: string): string => {
         density="compact"
         hide-details
         data-test="system-users-include-usage"
+      />
+      <v-text-field
+        v-model="searchKeyword"
+        density="compact"
+        variant="outlined"
+        hide-details
+        clearable
+        prepend-inner-icon="mdi-magnify"
+        :placeholder="t('node.control.systemUsers.searchPlaceholder')"
+        style="max-width: 220px"
+      />
+      <v-btn
+        size="small"
+        variant="tonal"
+        icon="mdi-refresh"
+        :loading="loading"
+        :disabled="!online"
+        :aria-label="t('common.actions.refresh')"
+        :title="t('common.actions.refresh')"
+        @click="loadUsers"
       />
       <v-spacer />
       <v-btn
@@ -531,7 +610,22 @@ const tagColor = (tag: string): string => {
         <table class="system-users-table">
           <thead>
             <tr>
-              <th scope="col">{{ t('node.control.systemUsers.columns.account') }}</th>
+              <th scope="col">
+                <div class="system-users-account__identity">
+                  <v-checkbox
+                    v-if="canManage && managedFilteredUsers.length"
+                    :model-value="allManagedSelected"
+                    :indeterminate="someManagedSelected"
+                    color="primary"
+                    hide-details
+                    density="compact"
+                    :aria-label="t('node.control.systemUsers.actions.selectAll')"
+                    data-test="system-users-select-all"
+                    @update:model-value="toggleSelectAllManaged"
+                  />
+                  <span>{{ t('node.control.systemUsers.columns.account') }}</span>
+                </div>
+              </th>
               <th scope="col">{{ t('node.control.systemUsers.columns.status') }}</th>
               <th scope="col">{{ t('node.control.systemUsers.fields.shell') }}</th>
               <th scope="col">{{ t('node.control.systemUsers.columns.storage') }}</th>
@@ -540,7 +634,13 @@ const tagColor = (tag: string): string => {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="row in users" :key="`${row.source}-${row.username}`" data-test="system-users-row">
+            <tr
+              v-for="row in filteredUsers"
+              :key="`${row.source}-${row.username}`"
+              class="system-users-row--clickable"
+              data-test="system-users-row"
+              @click="openDetail(row)"
+            >
               <th scope="row" class="system-users-account">
                 <div class="system-users-account__identity">
                   <v-checkbox
@@ -549,6 +649,7 @@ const tagColor = (tag: string): string => {
                     color="primary" hide-details density="compact"
                     :aria-label="row.username"
                     :data-test="`system-users-select-${row.username}`"
+                    @click.stop
                     @update:model-value="toggleSelection(row.username)"
                   />
                   <v-icon v-else :icon="row.source === 'managed' ? 'mdi-account-outline' : 'mdi-account-cog-outline'" size="19" :color="row.source === 'managed' ? 'primary' : undefined" />
@@ -577,7 +678,7 @@ const tagColor = (tag: string): string => {
               <td :data-label="t('node.control.systemUsers.fields.lastActive')">
                 <span class="system-users-time">{{ row.last_active_at ? formatTime(row.last_active_at) : '—' }}</span>
               </td>
-              <td v-if="canManage" class="system-users-actions">
+              <td v-if="canManage" class="system-users-actions" @click.stop>
                 <template v-if="row.source === 'managed'">
                   <v-btn size="small" variant="text" icon="mdi-pencil-outline" color="primary"
                     :aria-label="`${t('node.control.systemUsers.actions.edit')} ${row.username}`"
@@ -613,6 +714,94 @@ const tagColor = (tag: string): string => {
       />
     </template>
 
+    <!-- 用户只读详情侧栏 -->
+    <v-navigation-drawer
+      v-model="detailOpen"
+      location="right"
+      temporary
+      width="420"
+      class="system-users-drawer"
+      data-test="system-users-detail-drawer"
+    >
+      <div v-if="detailUser" class="system-users-drawer__content">
+        <header class="system-users-drawer__header">
+          <div class="system-users-drawer__title">
+            <h3>{{ detailUser.username }}</h3>
+            <span>UID {{ detailUser.uid }} · {{ detailUser.group_name || '—' }}</span>
+          </div>
+          <v-btn
+            icon="mdi-close"
+            variant="text"
+            size="small"
+            :aria-label="t('common.actions.close')"
+            @click="detailOpen = false"
+          />
+        </header>
+
+        <div class="d-flex flex-wrap align-center ga-2">
+          <v-chip size="small" variant="tonal" :color="detailUser.source === 'managed' ? 'primary' : undefined">
+            {{ t(`node.control.systemUsers.source.${detailUser.source}`) }}
+          </v-chip>
+          <v-chip size="small" variant="tonal" :color="detailUser.locked ? 'warning' : statusColor(detailUser)">
+            {{ t(`node.control.systemUsers.status.${detailUser.locked ? 'locked' : detailUser.status || 'active'}`) }}
+          </v-chip>
+        </div>
+
+        <dl class="system-users-drawer__facts">
+          <div>
+            <dt>{{ t('node.control.systemUsers.detail.home') }}</dt>
+            <dd><code>{{ detailUser.home || '—' }}</code></dd>
+          </div>
+          <div>
+            <dt>{{ t('node.control.systemUsers.fields.shell') }}</dt>
+            <dd><code>{{ detailUser.shell || '—' }}</code></dd>
+          </div>
+          <div>
+            <dt>{{ t('node.control.systemUsers.fields.extraGroups') }}</dt>
+            <dd>
+              <div v-if="detailUser.extra_groups.length" class="d-flex flex-wrap justify-end ga-1">
+                <v-chip v-for="grp in detailUser.extra_groups" :key="grp" size="x-small" variant="tonal">{{ grp }}</v-chip>
+              </div>
+              <span v-else>—</span>
+            </dd>
+          </div>
+          <div>
+            <dt>{{ t('node.control.systemUsers.fields.tags') }}</dt>
+            <dd>
+              <div v-if="detailUser.tags.length" class="d-flex flex-wrap justify-end ga-1">
+                <v-chip v-for="tag in detailUser.tags" :key="tag" size="x-small" variant="tonal" :color="tagColor(tag)">{{ tag }}</v-chip>
+              </div>
+              <span v-else>—</span>
+            </dd>
+          </div>
+          <div>
+            <dt>{{ t('node.control.systemUsers.detail.quota') }}</dt>
+            <dd>
+              <span>{{ detailUser.quota_used_bytes === null ? t('node.control.systemUsers.usage.unknown') : formatBytes(detailUser.quota_used_bytes) }}</span>
+              <span v-if="detailUser.quota_bytes"> / {{ formatBytes(detailUser.quota_bytes) }}</span>
+              <small class="d-block">{{ quotaLabel(detailUser) }}</small>
+            </dd>
+          </div>
+          <div>
+            <dt>{{ t('node.control.systemUsers.detail.activeRefs') }}</dt>
+            <dd>{{ detailUser.active_refs }}</dd>
+          </div>
+          <div>
+            <dt>{{ t('node.control.systemUsers.detail.ownerPlugin') }}</dt>
+            <dd><code>{{ detailUser.owner_plugin_id || '—' }}</code></dd>
+          </div>
+          <div>
+            <dt>{{ t('node.control.systemUsers.fields.lastActive') }}</dt>
+            <dd>{{ detailUser.last_active_at ? formatTime(detailUser.last_active_at) : '—' }}</dd>
+          </div>
+          <div>
+            <dt>{{ t('node.control.systemUsers.fields.note') }}</dt>
+            <dd>{{ detailUser.note || '—' }}</dd>
+          </div>
+        </dl>
+      </div>
+    </v-navigation-drawer>
+
     <!-- 创建对话框 -->
     <v-dialog v-model="showCreateDialog" max-width="560" data-test="system-users-create-dialog">
       <v-card>
@@ -627,9 +816,9 @@ const tagColor = (tag: string): string => {
               required
               data-test="system-users-create-username"
             />
-            <v-select
+            <v-combobox
               v-model="createUserForm.shell"
-              :items="['/usr/sbin/nologin', '/bin/bash', '/bin/sh', '/bin/zsh']"
+              :items="SHELL_OPTIONS"
               :label="t('node.control.systemUsers.fields.shell')"
               data-test="system-users-create-shell"
             />
@@ -638,6 +827,15 @@ const tagColor = (tag: string): string => {
               :label="t('node.control.systemUsers.fields.extraGroups')"
               :placeholder="t('node.control.systemUsers.fields.extraGroupsPlaceholder')"
               data-test="system-users-create-groups"
+            />
+            <v-combobox
+              v-model="createUserForm.tags"
+              multiple
+              chips
+              closable-chips
+              :label="t('node.control.systemUsers.fields.tags')"
+              :placeholder="t('node.control.systemUsers.fields.tagsPlaceholder')"
+              data-test="system-users-create-tags"
             />
             <v-switch
               v-model="createUserForm.create_home"
@@ -675,9 +873,9 @@ const tagColor = (tag: string): string => {
       <v-card>
         <v-card-title>{{ t('node.control.systemUsers.edit.title', { name: editUserForm.username }) }}</v-card-title>
         <v-card-text>
-          <v-select
+          <v-combobox
             v-model="editUserForm.shell"
-            :items="['/usr/sbin/nologin', '/bin/bash', '/bin/sh', '/bin/zsh']"
+            :items="SHELL_OPTIONS"
             :label="t('node.control.systemUsers.fields.shell')"
             data-test="system-users-edit-shell"
           />
@@ -783,6 +981,7 @@ const tagColor = (tag: string): string => {
         </v-card-actions>
       </v-card>
     </v-dialog>
+    </template>
   </div>
 </template>
 
@@ -790,7 +989,7 @@ const tagColor = (tag: string): string => {
 .system-users-panel { min-inline-size: 0; }
 .system-users-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding-block: 4px 20px; }
 .system-users-source { flex: 0 1 180px; min-inline-size: 140px; }
-.system-users-table-wrap { container-type: inline-size; max-inline-size: 100%; max-block-size: min(68dvh, 46rem); overflow: auto; border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); border-radius: 8px; background: rgb(var(--v-theme-surface)); }
+.system-users-table-wrap { container-type: inline-size; max-inline-size: 100%; overflow-x: auto; border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); border-radius: 8px; background: rgb(var(--v-theme-surface)); }
 .system-users-table-wrap:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 2px; }
 .system-users-table { inline-size: 100%; border-collapse: separate; border-spacing: 0; text-align: start; font-size: 13px; }
 .system-users-table thead { position: sticky; inset-block-start: 0; z-index: 2; background: rgb(var(--v-theme-surface)); }
@@ -798,6 +997,16 @@ const tagColor = (tag: string): string => {
 .system-users-table thead th { font-size: 12px; font-weight: 600; color: rgba(var(--v-theme-on-surface), .6); white-space: nowrap; background: rgba(var(--v-theme-on-surface), .035); }
 .system-users-table tbody tr:last-child > * { border-block-end: 0; }
 .system-users-table tbody tr:hover { background: rgba(var(--v-theme-primary), .025); }
+.system-users-row--clickable { cursor: pointer; }
+.system-users-drawer { max-width: calc(100vw - 16px); }
+.system-users-drawer__content { display: grid; align-content: start; gap: 16px; height: 100%; padding: 18px; overflow-y: auto; }
+.system-users-drawer__header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.system-users-drawer__title h3 { margin: 0 0 2px; font-size: 17px; font-weight: 700; overflow-wrap: anywhere; }
+.system-users-drawer__title span { font-size: 12px; color: rgba(var(--v-theme-on-surface), .6); }
+.system-users-drawer__facts { display: grid; gap: 10px; margin: 0; }
+.system-users-drawer__facts > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 12px; padding-block-end: 8px; border-block-end: 1px solid rgba(var(--v-border-color), .08); }
+.system-users-drawer__facts dt { flex: 0 0 auto; color: rgba(var(--v-theme-on-surface), .6); font-size: 11px; }
+.system-users-drawer__facts dd { margin: 0; min-inline-size: 0; text-align: end; overflow-wrap: anywhere; }
 .system-users-account { min-inline-size: 180px; font-weight: 400; }
 .system-users-account__identity { display: flex; align-items: center; gap: 10px; }
 .system-users-account__identity :deep(.v-input) { flex: 0 0 24px; }

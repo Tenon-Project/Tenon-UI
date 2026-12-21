@@ -23,7 +23,12 @@ const props = defineProps<{
  */
 const emit = defineEmits<{ changed: [] }>()
 
-const { t } = useI18n()
+const i18nApi = useI18n()
+const { t } = i18nApi
+const hasKey = (key: string): boolean => (typeof i18nApi.te === 'function' ? i18nApi.te(key) : false)
+const currentLocale = (): string => String(i18nApi.locale?.value || 'zh-CN')
+
+const MAX_VISIBLE_INHERITED_CHIPS = 3
 
 const loading = ref(false)
 const loadError = ref('')
@@ -31,6 +36,7 @@ const grants = ref<ResourceGrantItem[]>([])
 const inheritedGrants = ref<ResourceGrantItem[]>([])
 const templates = ref<ResourceRoleTemplateItem[]>([])
 const catalog = ref<ResourceScopeCatalogItem[]>([])
+const expandedInherited = ref<Record<string, boolean>>({})
 const editorOpen = ref(false)
 const editingGrant = ref<ResourceGrantItem | null>(null)
 
@@ -45,11 +51,37 @@ const templateScopeKind = computed<'node' | 'node_group'>(() => (
   props.scopeType === 'node_group' ? 'node_group' : 'node'
 ))
 
+const catalogByCode = computed(() => new Map(catalog.value.map((item) => [item.code, item])))
+
+function resolvePermissionLabel(code: string): string {
+  const item = catalogByCode.value.get(code)
+  if (!item) return code
+  const loc = currentLocale()
+  if (item.isPlugin && item.labelI18n) {
+    return item.labelI18n[loc] || item.labelI18n['zh-CN'] || item.labelI18n.en || Object.values(item.labelI18n)[0] || item.code
+  }
+  if (item.labelKey && hasKey(item.labelKey)) return t(item.labelKey)
+  return item.code
+}
+
+function visibleInheritedCodes(grant: ResourceGrantItem): string[] {
+  if (expandedInherited.value[grant.id]) return grant.permissionCodes
+  return grant.permissionCodes.slice(0, MAX_VISIBLE_INHERITED_CHIPS)
+}
+
+function toggleInheritedExpand(grantId: string): void {
+  expandedInherited.value = {
+    ...expandedInherited.value,
+    [grantId]: !expandedInherited.value[grantId],
+  }
+}
+
 async function loadAll(): Promise<void> {
   const generation = ++loadGeneration
   loadError.value = ''
   grants.value = []
   inheritedGrants.value = []
+  expandedInherited.value = {}
   if (!props.scopeId) {
     loading.value = false
     return
@@ -72,7 +104,7 @@ async function loadAll(): Promise<void> {
     catalog.value = catList
   } catch (err: unknown) {
     if (generation !== loadGeneration) return
-    loadError.value = err instanceof Error ? err.message : '加载访问授权失败'
+    loadError.value = err instanceof Error ? err.message : t('permissionManagement.resourceGrants.loadFailed')
   } finally {
     if (generation === loadGeneration) loading.value = false
   }
@@ -150,13 +182,13 @@ const pendingRemovalLabel = computed(() => {
   <div class="d-flex flex-column ga-4 pa-2">
     <div class="d-flex align-center justify-space-between">
       <div>
-        <div class="text-subtitle-1 font-weight-medium">直接访问授权</div>
+        <div class="text-subtitle-1 font-weight-medium">{{ t('permissionManagement.resourceGrants.directTitle') }}</div>
         <div class="text-caption text-medium-emphasis">
-          支持用户或权限组授权，优先于集群/标签继承；单节点显式拒绝可排除敏感节点。
+          {{ t('permissionManagement.resourceGrants.directHint') }}
         </div>
       </div>
       <v-btn v-if="canManage !== false" color="primary" size="small" prepend-icon="mdi-plus" @click="openCreate">
-        添加授权
+        {{ t('permissionManagement.resourceGrants.addGrant') }}
       </v-btn>
     </div>
 
@@ -165,34 +197,40 @@ const pendingRemovalLabel = computed(() => {
     <v-alert v-if="loadError" type="error" variant="tonal" density="compact">
       <div class="d-flex align-center justify-space-between ga-2">
         <span>{{ loadError }}</span>
-        <v-btn size="x-small" variant="text" @click="loadAll">重试</v-btn>
+        <v-btn size="x-small" variant="text" @click="loadAll">{{ t('common.actions.retry') }}</v-btn>
       </div>
     </v-alert>
 
     <v-table density="comfortable">
       <thead>
         <tr>
-          <th>主体</th>
-          <th>效果</th>
-          <th>角色模板 / 细分权限</th>
-          <th>时间约束</th>
-          <th v-if="canManage !== false" class="text-right">操作</th>
+          <th>{{ t('permissionManagement.resourceGrants.columns.principal') }}</th>
+          <th>{{ t('permissionManagement.resourceGrants.columns.effect') }}</th>
+          <th>{{ t('permissionManagement.resourceGrants.columns.roleAndPermissions') }}</th>
+          <th>{{ t('permissionManagement.resourceGrants.columns.timeConstraints') }}</th>
+          <th v-if="canManage !== false" class="text-right">{{ t('common.fields.actions') }}</th>
         </tr>
       </thead>
       <tbody>
         <tr v-if="!loading && grants.length === 0">
           <td :colspan="canManage !== false ? 5 : 4" class="text-center text-medium-emphasis py-4">
-            暂无直接授权记录
+            {{ t('permissionManagement.resourceGrants.emptyDirect') }}
           </td>
         </tr>
         <tr v-for="g in grants" :key="g.id">
           <td>
-            <v-chip size="x-small" class="mr-1">{{ g.principalType === 'user' ? '用户' : '权限组' }}</v-chip>
+            <v-chip size="x-small" class="mr-1">
+              {{ g.principalType === 'user'
+                ? t('permissionManagement.resourceGrants.principalTypes.user')
+                : t('permissionManagement.resourceGrants.principalTypes.permissionGroup') }}
+            </v-chip>
             <span>{{ g.principalName || `#${g.principalId}` }}</span>
           </td>
           <td>
             <v-chip size="x-small" :color="g.effect === 'allow' ? 'success' : 'error'" variant="tonal">
-              {{ g.effect === 'allow' ? '允许' : '显式拒绝' }}
+              {{ g.effect === 'allow'
+                ? t('permissionManagement.resourceGrants.effects.allow')
+                : t('permissionManagement.resourceGrants.effects.deny') }}
             </v-chip>
           </td>
           <td>
@@ -200,46 +238,97 @@ const pendingRemovalLabel = computed(() => {
               {{ g.roleTemplateName }}
             </v-chip>
             <span v-if="g.permissionCodes.length" class="text-caption">
-              +{{ g.permissionCodes.length }} 项细分权限
+              {{ t('permissionManagement.resourceGrants.extraPermissionsCount', { count: g.permissionCodes.length }) }}
             </span>
           </td>
           <td class="text-caption">
             <span v-if="g.scheduleEnabled">{{ g.startTime || '00:00' }} - {{ g.endTime || '23:59' }}</span>
-            <span v-else>全时段</span>
-            <span v-if="g.expiresAt" class="ml-2 text-warning">至 {{ g.expiresAt.slice(0, 16) }}</span>
+            <span v-else>{{ t('permissionManagement.resourceGrants.allDay') }}</span>
+            <span v-if="g.expiresAt" class="ml-2 text-warning">
+              {{ t('permissionManagement.resourceGrants.expiresUntil', { time: g.expiresAt.slice(0, 16) }) }}
+            </span>
           </td>
           <td v-if="canManage !== false" class="text-right">
-            <v-btn icon="mdi-pencil-outline" size="x-small" variant="text" @click="openEdit(g)" />
-            <v-btn icon="mdi-delete-outline" size="x-small" variant="text" color="error" @click="askRemoveGrant(g)" />
+            <v-btn
+              icon="mdi-pencil-outline"
+              size="x-small"
+              variant="text"
+              :aria-label="t('common.actions.edit')"
+              :title="t('common.actions.edit')"
+              @click="openEdit(g)"
+            />
+            <v-btn
+              icon="mdi-delete-outline"
+              size="x-small"
+              variant="text"
+              color="error"
+              :aria-label="t('common.actions.delete')"
+              :title="t('common.actions.delete')"
+              @click="askRemoveGrant(g)"
+            />
           </td>
         </tr>
       </tbody>
     </v-table>
 
     <div v-if="scopeType === 'node' && inheritedGrants.length > 0" class="mt-2">
-      <div class="text-subtitle-2 font-weight-medium mb-2">继承来源（来自所属集群 / 标签，只读）</div>
+      <div class="text-subtitle-2 font-weight-medium mb-2">{{ t('permissionManagement.resourceGrants.inheritedTitle') }}</div>
       <v-table density="compact">
         <thead>
           <tr>
-            <th>来源</th>
-            <th>主体</th>
-            <th>效果</th>
-            <th>角色 / 权限</th>
+            <th>{{ t('permissionManagement.resourceGrants.columns.source') }}</th>
+            <th>{{ t('permissionManagement.resourceGrants.columns.principal') }}</th>
+            <th>{{ t('permissionManagement.resourceGrants.columns.effect') }}</th>
+            <th>{{ t('permissionManagement.resourceGrants.columns.roleOrPermissions') }}</th>
           </tr>
         </thead>
         <tbody>
           <tr v-for="ig in inheritedGrants" :key="ig.id">
             <td>
-              <v-chip size="x-small" variant="outlined">{{ ig.scopeType === 'node_group' ? '集群' : '标签' }}</v-chip>
+              <v-chip size="x-small" variant="outlined">
+                {{ ig.scopeType === 'node_group'
+                  ? t('permissionManagement.resourceGrants.scopeTypes.nodeGroup')
+                  : t('permissionManagement.resourceGrants.scopeTypes.nodeTag') }}
+              </v-chip>
               <span class="ml-1">{{ ig.scopeName || ig.scopeId }}</span>
             </td>
             <td>{{ ig.principalName || `#${ig.principalId}` }}</td>
             <td>
               <v-chip size="x-small" :color="ig.effect === 'allow' ? 'success' : 'error'" variant="tonal">
-                {{ ig.effect === 'allow' ? '允许' : '拒绝' }}
+                {{ ig.effect === 'allow'
+                  ? t('permissionManagement.resourceGrants.effects.allow')
+                  : t('permissionManagement.resourceGrants.effects.denyShort') }}
               </v-chip>
             </td>
-            <td class="text-caption">{{ ig.roleTemplateName || ig.permissionCodes.join(', ') }}</td>
+            <td>
+              <div class="d-flex flex-wrap align-center ga-1 py-1">
+                <v-chip v-if="ig.roleTemplateName" size="x-small" color="primary" variant="tonal">
+                  {{ ig.roleTemplateName }}
+                </v-chip>
+                <v-chip
+                  v-for="code in visibleInheritedCodes(ig)"
+                  :key="code"
+                  size="x-small"
+                  variant="tonal"
+                  :title="code"
+                >
+                  {{ resolvePermissionLabel(code) }}
+                </v-chip>
+                <v-chip
+                  v-if="ig.permissionCodes.length > MAX_VISIBLE_INHERITED_CHIPS"
+                  size="x-small"
+                  variant="outlined"
+                  color="primary"
+                  class="cursor-pointer"
+                  data-test="inherited-perm-toggle"
+                  @click="toggleInheritedExpand(ig.id)"
+                >
+                  {{ expandedInherited[ig.id]
+                    ? t('permissionManagement.resourceGrants.collapsePermissions')
+                    : `+${ig.permissionCodes.length - MAX_VISIBLE_INHERITED_CHIPS}` }}
+                </v-chip>
+              </div>
+            </td>
           </tr>
         </tbody>
       </v-table>
@@ -261,16 +350,25 @@ const pendingRemovalLabel = computed(() => {
         <v-card-text class="d-flex flex-column ga-3">
           <div>{{ t('permissionManagement.resourceGrants.revokeConfirmBody', { name: pendingRemovalLabel }) }}</div>
           <div v-if="pendingRemoval" class="d-flex align-center ga-2 text-caption">
-            <v-chip size="x-small">{{ pendingRemoval.principalType === 'user' ? '用户' : '权限组' }}</v-chip>
-            <v-chip size="x-small" :color="pendingRemoval.effect === 'allow' ? 'success' : 'error'" variant="tonal">
-              {{ pendingRemoval.effect === 'allow' ? '允许' : '显式拒绝' }}
+            <v-chip size="x-small">
+              {{ pendingRemoval.principalType === 'user'
+                ? t('permissionManagement.resourceGrants.principalTypes.user')
+                : t('permissionManagement.resourceGrants.principalTypes.permissionGroup') }}
             </v-chip>
-            <span>{{ pendingRemoval.roleTemplateName || `${pendingRemoval.permissionCodes.length} 项细分权限` }}</span>
+            <v-chip size="x-small" :color="pendingRemoval.effect === 'allow' ? 'success' : 'error'" variant="tonal">
+              {{ pendingRemoval.effect === 'allow'
+                ? t('permissionManagement.resourceGrants.effects.allow')
+                : t('permissionManagement.resourceGrants.effects.deny') }}
+            </v-chip>
+            <span>
+              {{ pendingRemoval.roleTemplateName
+                || t('permissionManagement.resourceGrants.permissionsCount', { count: pendingRemoval.permissionCodes.length }) }}
+            </span>
           </div>
           <v-alert v-if="removalError" type="error" variant="tonal" density="compact">{{ removalError }}</v-alert>
         </v-card-text>
         <v-card-actions class="justify-end">
-          <v-btn variant="text" :disabled="removing" @click="confirmOpen = false">取消</v-btn>
+          <v-btn variant="text" :disabled="removing" @click="confirmOpen = false">{{ t('common.actions.cancel') }}</v-btn>
           <v-btn color="error" :loading="removing" @click="confirmRemoveGrant">
             {{ t('permissionManagement.resourceGrants.revokeConfirmAction') }}
           </v-btn>

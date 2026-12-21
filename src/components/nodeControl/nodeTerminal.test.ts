@@ -13,12 +13,15 @@ vi.mock('@xterm/xterm', () => ({
   Terminal: class TerminalMock {
     cols = 80
     rows = 24
+    options: Record<string, unknown> = { fontSize: 14 }
     element: HTMLElement | undefined
 
     loadAddon() {}
     open(element: HTMLElement) { this.element = element }
     onKey() { return { dispose: vi.fn() } }
     write(data: string) { xtermMocks.written(data) }
+    clear() {}
+    focus() {}
     dispose() { xtermMocks.disposed() }
   },
 }))
@@ -88,24 +91,22 @@ const globalOptions = {
   mocks: { $t: (key: string) => key },
   stubs: {
     VSheet: { template: '<section><slot /></section>' },
-    VRow: { template: '<div><slot /></div>' },
-    VCol: { template: '<div><slot /></div>' },
-    VTextField: { template: '<input />' },
+    VCard: { template: '<div><slot /></div>' },
+    VCardText: { template: '<div><slot /></div>' },
+    VAvatar: { template: '<div><slot /></div>' },
+    VChip: { template: '<span><slot /></span>' },
+    VIcon: { template: '<i />' },
+    VTextField: {
+      props: ['modelValue'],
+      emits: ['update:modelValue'],
+      template: '<input :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
+    },
     VBtn: { template: '<button><slot /></button>' },
     NodeOfflineOverlay: { template: '<div />' },
-    TerminalLogin: {
-      props: ['sendRequest'],
-      template: `
-        <div>
-          <button data-testid="login" @click="sendRequest('terminal:login', { username: 'root' })">login</button>
-          <button data-testid="close" @click="sendRequest('terminal:close', {})">close</button>
-        </div>
-      `,
-    },
   },
 }
 
-describe('nodeTerminal session lifecycle', () => {
+describe('nodeTerminal pure local PTY session lifecycle', () => {
   beforeEach(() => {
     xtermMocks.disposed.mockReset()
     xtermMocks.written.mockReset()
@@ -113,7 +114,7 @@ describe('nodeTerminal session lifecycle', () => {
     xtermMocks.createNodeWebSocket.mockReset()
   })
 
-  it('does not open a ws or close a server terminal when no login was requested', () => {
+  it('does not open a ws or close a server terminal when no connect was requested on Linux', () => {
     const { created } = createFakeWsHarness()
     const wrapper = mount(NodeTerminal, {
       props: { node_uuid: 'node-1', online: true, os: 'Linux' },
@@ -144,7 +145,7 @@ describe('nodeTerminal session lifecycle', () => {
     expect(xtermMocks.showError).toHaveBeenCalled()
   })
 
-  it('opens a dedicated terminal ws with one-time ticket on login and closes cleanly on panel switch', async () => {
+  it('opens a pure local PTY ws without SSH password and closes cleanly on panel switch', async () => {
     const { created } = createFakeWsHarness()
     const showTerminal = ref(true)
     const Harness = defineComponent({
@@ -160,15 +161,17 @@ describe('nodeTerminal session lifecycle', () => {
     })
     const wrapper = mount(Harness, { global: globalOptions })
 
-    await wrapper.get('[data-testid="login"]').trigger('click')
+    await wrapper.get('[data-testid="terminal-username-input"]').setValue('ops')
+    await wrapper.get('[data-testid="terminal-connect"]').trigger('click')
     await flushPromises()
     expect(xtermMocks.createNodeWebSocket).toHaveBeenCalledWith(
       'node-1',
-      { kind: 'terminal', username: 'root', cols: 80, rows: 24 },
+      { kind: 'terminal', os_user: 'ops', cols: 80, rows: 24 },
       expect.any(Object),
     )
     created[0].open()
     expect(created[0].sent.map(item => item.action)).toEqual(['terminal:login'])
+    expect(created[0].sent[0].data).toEqual({ os_user: 'ops', cols: 80, rows: 24 })
 
     created[0].emitServerFrame('terminal:ready', { session_id: 'sess-1' })
     created[0].emitServerFrame('terminal:output', 'hello')
@@ -182,17 +185,17 @@ describe('nodeTerminal session lifecycle', () => {
     wrapper.unmount()
   })
 
-  it('closes an opening session once on rapid cancel and handles login_failed cleanly', async () => {
+  it('closes an opening session once on disconnect and handles login_failed cleanly', async () => {
     const { created } = createFakeWsHarness()
     const wrapper = mount(NodeTerminal, {
       props: { node_uuid: 'node-1', online: true, os: 'Linux' },
       global: globalOptions,
     })
 
-    await wrapper.get('[data-testid="login"]').trigger('click')
+    await wrapper.get('[data-testid="terminal-connect"]').trigger('click')
     await flushPromises()
     created[0].open()
-    await wrapper.get('[data-testid="close"]').trigger('click')
+    await wrapper.get('[data-testid="terminal-disconnect"]').trigger('click')
     wrapper.unmount()
 
     expect(created[0].sent.map(item => item.action)).toEqual(['terminal:login', 'terminal:close'])
@@ -201,7 +204,7 @@ describe('nodeTerminal session lifecycle', () => {
       props: { node_uuid: 'node-1', online: true, os: 'Linux' },
       global: globalOptions,
     })
-    await second.get('[data-testid="login"]').trigger('click')
+    await second.get('[data-testid="terminal-connect"]').trigger('click')
     await flushPromises()
     created[1].open()
     created[1].emitServerFrame('terminal:login_failed', { reason: 'bad user' })
@@ -219,7 +222,7 @@ describe('nodeTerminal session lifecycle', () => {
       global: globalOptions,
     })
 
-    await wrapper.get('[data-testid="login"]').trigger('click')
+    await wrapper.get('[data-testid="terminal-connect"]').trigger('click')
     await flushPromises()
     created[0].emitServerFrame('terminal:error', {
       code: 'NODE_BACKPRESSURE_LIMIT_EXCEEDED',

@@ -1,10 +1,16 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onBeforeUnmount, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useWebsiteSettingStore } from '@/store/webSiteSetting'
 import SingleMode from '@/components/dialogs/node/create/single_mode.vue'
 import MultipleMode from '@/components/dialogs/node/create/multiple_mode.vue'
 import InstallProgressPanel from '@/components/nodeControl/InstallProgressPanel.vue'
+import { getNodeInstallTaskApi } from '@/shared/api/node_install'
+import {
+  installStatusColor,
+  isInstallRunningStatus,
+  normalizeInstallStatus,
+} from '@/shared/node/installSteps'
 
 const { t } = useI18n()
 const webSiteSettingStore = useWebsiteSettingStore()
@@ -22,45 +28,171 @@ const btnLoading = ref(false)
 const singleModeForm = ref<InstanceType<typeof SingleMode> | null>(null)
 const multipleModeForm = ref<InstanceType<typeof MultipleMode> | null>(null)
 const addMode = ref(webSiteSettingStore.viewMode.nodeAddMode)
+const multipleAutoInstall = ref(false)
 
-// 多步向导状态（单节点自动安装时）
+interface BatchInstallTaskRow {
+  node_name: string
+  node_uuid: string
+  task_id: string
+  status: string
+  error?: string
+}
+
+// 多步向导状态（单节点自动安装 / 批量自动安装）
 const wizardStep = ref<1 | 2>(1)
 const installNodeUuid = ref('')
 const installTaskId = ref('')
 const installStatus = ref('pending')
+const batchInstallTasks = ref<BatchInstallTaskRow[]>([])
 const notifiedSuccess = ref(false)
 
+let batchPollTimer: ReturnType<typeof setTimeout> | null = null
+let batchPollGeneration = 0
+
 const showInstallProgress = computed(() => wizardStep.value === 2 && Boolean(installTaskId.value))
-const isInstallRunning = computed(() => ['pending', 'running', 'waiting_online', 'waiting_sudo_password'].includes(installStatus.value))
-const isInstallSuccess = computed(() => installStatus.value === 'success')
+const showBatchResults = computed(() => wizardStep.value === 2 && batchInstallTasks.value.length > 0 && !installTaskId.value)
+const hasBatchList = computed(() => batchInstallTasks.value.length > 0)
+const isInstallRunning = computed(() => isInstallRunningStatus(installStatus.value))
+const isInstallSuccess = computed(() => normalizeInstallStatus(installStatus.value) === 'success')
+
+function stopBatchPolling() {
+  batchPollGeneration += 1
+  if (batchPollTimer !== null) {
+    clearTimeout(batchPollTimer)
+    batchPollTimer = null
+  }
+}
+
+function isBatchTaskActive(task: BatchInstallTaskRow): boolean {
+  if (!task.node_uuid || !task.task_id || task.error) return false
+  return isInstallRunningStatus(task.status)
+}
+
+async function pollBatchInstallTasks(generation: number) {
+  if (generation !== batchPollGeneration || !props.flag) return
+  const pending = batchInstallTasks.value.filter(isBatchTaskActive)
+  if (pending.length === 0) {
+    stopBatchPolling()
+    return
+  }
+
+  await Promise.allSettled(
+    pending.map(async (row) => {
+      try {
+        const res = await getNodeInstallTaskApi(row.node_uuid, row.task_id)
+        if (generation !== batchPollGeneration) return
+        const detail = res?.data
+        if (!detail) return
+        row.status = normalizeInstallStatus(detail.status)
+        if (detail.error_message) {
+          row.error = String(detail.error_message)
+        }
+      } catch {
+        // 单条轮询偶发失败不中断整批，下轮继续刷新
+      }
+    }),
+  )
+
+  if (generation !== batchPollGeneration || !props.flag) return
+  if (batchInstallTasks.value.some(isBatchTaskActive)) {
+    batchPollTimer = setTimeout(() => {
+      void pollBatchInstallTasks(generation)
+    }, 3000)
+  } else {
+    stopBatchPolling()
+  }
+}
+
+function startBatchPolling() {
+  stopBatchPolling()
+  if (!props.flag || !batchInstallTasks.value.some(isBatchTaskActive)) return
+  const generation = batchPollGeneration
+  batchPollTimer = setTimeout(() => {
+    void pollBatchInstallTasks(generation)
+  }, 1500)
+}
+
+function batchTaskStatusLabel(task: BatchInstallTaskRow): string {
+  if (task.error && !task.task_id) return t('node.control.install.status.failed')
+  const normalized = normalizeInstallStatus(task.status)
+  return t(`node.control.install.status.${normalized}`)
+}
+
+function batchTaskChipColor(task: BatchInstallTaskRow): string {
+  if (task.error && !task.task_id) return 'error'
+  return installStatusColor(task.status)
+}
+
+function inspectBatchTask(task: BatchInstallTaskRow) {
+  if (!task.node_uuid || !task.task_id) return
+  installNodeUuid.value = task.node_uuid
+  installTaskId.value = task.task_id
+  installStatus.value = normalizeInstallStatus(task.status)
+}
+
+function backToBatchList() {
+  installNodeUuid.value = ''
+  installTaskId.value = ''
+  installStatus.value = 'pending'
+}
 
 function resetWizardState() {
+  stopBatchPolling()
   wizardStep.value = 1
   installNodeUuid.value = ''
   installTaskId.value = ''
   installStatus.value = 'pending'
+  batchInstallTasks.value = []
+  multipleAutoInstall.value = false
   notifiedSuccess.value = false
 }
 
+watch(
+  () => props.flag,
+  (open) => {
+    if (!open) {
+      stopBatchPolling()
+    }
+  },
+)
+
+onBeforeUnmount(() => {
+  stopBatchPolling()
+})
+
 function close() {
-  if (showInstallProgress.value && !notifiedSuccess.value) {
+  if ((showInstallProgress.value || showBatchResults.value) && !notifiedSuccess.value) {
     emit('success', { install_done: isInstallSuccess.value, node_uuid: installNodeUuid.value })
   }
   resetWizardState()
   emit('close')
 }
 
-function submit() {
+async function submit() {
+  btnLoading.value = true
   if (addMode.value === 'Single') {
-    singleModeForm.value?.submit()
+    const started = await singleModeForm.value?.submit()
+    if (started === false) btnLoading.value = false
   } else if (addMode.value === 'Multiple') {
-    btnLoading.value = true
     multipleModeForm.value?.submit()
   }
 }
 
 function onSuccess(args?: any) {
   btnLoading.value = false
+  // 批量自动安装：切到第 2 步展示批量任务列表并轮询真实状态
+  if (args?.batch_install && Array.isArray(args?.tasks) && args.tasks.length > 0) {
+    batchInstallTasks.value = args.tasks.map((task: BatchInstallTaskRow) => ({
+      ...task,
+      status: task.error && !task.task_id ? 'failed' : normalizeInstallStatus(task.status),
+    }))
+    notifiedSuccess.value = false
+    wizardStep.value = 2
+    emit('success', args)
+    notifiedSuccess.value = true
+    startBatchPolling()
+    return
+  }
   // 单节点自动安装：切到第 2 步展示安装进度
   if (args?.install && args?.task_id && args?.node_uuid) {
     installNodeUuid.value = args.node_uuid
@@ -75,12 +207,22 @@ function onSuccess(args?: any) {
   close()
 }
 
+function onCreatedRefresh(payload: { node_uuid?: string; node_name?: string }) {
+  emit('success', { created_only: true, ...payload })
+}
+
 function onError() {
   btnLoading.value = false
 }
 
 function onInstallStatusChange(status: string) {
   installStatus.value = status
+  if (installTaskId.value && batchInstallTasks.value.length > 0) {
+    const matched = batchInstallTasks.value.find((row) => row.task_id === installTaskId.value)
+    if (matched) {
+      matched.status = normalizeInstallStatus(status)
+    }
+  }
   if (status === 'success' && !notifiedSuccess.value) {
     notifiedSuccess.value = true
     emit('success', { install_done: true, node_uuid: installNodeUuid.value })
@@ -88,6 +230,14 @@ function onInstallStatusChange(status: string) {
 }
 
 function onInstallTaskChange(newTaskId: string) {
+  if (installTaskId.value && batchInstallTasks.value.length > 0) {
+    const matched = batchInstallTasks.value.find((row) => row.task_id === installTaskId.value)
+    if (matched) {
+      matched.task_id = newTaskId
+      matched.status = 'pending'
+      matched.error = undefined
+    }
+  }
   installTaskId.value = newTaskId
   installStatus.value = 'pending'
   notifiedSuccess.value = false
@@ -136,6 +286,45 @@ function backToFill() {
         />
       </v-card-text>
 
+      <v-card-text v-else-if="showBatchResults" class="add-node-dialog__body">
+        <v-alert type="info" variant="tonal" density="compact" class="mb-3">
+          {{ t('node.control.install.wizard.batchSubmittedSummary', { count: batchInstallTasks.length }) }}
+        </v-alert>
+        <v-table density="compact" class="border rounded">
+          <thead>
+            <tr>
+              <th>{{ t('node.fields.name') }}</th>
+              <th>{{ t('common.fields.status') }}</th>
+              <th>{{ t('node.control.install.tasks.fields.result') }}</th>
+              <th class="text-right">{{ t('node.list.table.actions') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="task in batchInstallTasks" :key="task.node_uuid || task.node_name">
+              <td class="font-weight-medium">{{ task.node_name }}</td>
+              <td>
+                <v-chip size="x-small" variant="tonal" :color="batchTaskChipColor(task)">
+                  {{ batchTaskStatusLabel(task) }}
+                </v-chip>
+              </td>
+              <td class="text-caption text-medium-emphasis">{{ task.error || task.task_id || '--' }}</td>
+              <td class="text-right">
+                <v-btn
+                  v-if="task.node_uuid && task.task_id"
+                  data-testid="batch-task-inspect-btn"
+                  size="x-small"
+                  variant="text"
+                  color="primary"
+                  @click="inspectBatchTask(task)"
+                >
+                  {{ t('node.control.install.wizard.steps.progress') }}
+                </v-btn>
+              </td>
+            </tr>
+          </tbody>
+        </v-table>
+      </v-card-text>
+
       <template v-else>
         <v-tabs v-model="addMode" class="add-node-dialog__tabs" density="comfortable">
           <v-tab value="Single">{{ t('node.create.single') }}</v-tab>
@@ -148,6 +337,7 @@ function backToFill() {
               <SingleMode
                 ref="singleModeForm"
                 @success="onSuccess"
+                @created-refresh="onCreatedRefresh"
                 @error="onError"
               />
             </v-tabs-window-item>
@@ -157,6 +347,7 @@ function backToFill() {
                 ref="multipleModeForm"
                 @success="onSuccess"
                 @error="onError"
+                @update:auto-install="(val) => { multipleAutoInstall = Boolean(val) }"
               />
             </v-tabs-window-item>
           </v-tabs-window>
@@ -164,11 +355,25 @@ function backToFill() {
         <v-card-actions class="add-node-dialog__actions">
           <v-spacer />
           <v-btn variant="text" @click="close">{{ t('common.actions.cancel') }}</v-btn>
-          <v-btn :loading="btnLoading" color="primary" variant="flat" rounded="lg" @click="submit">
-            {{ addMode === 'Multiple' ? t('node.create.saveAndDownloadConfig') : t('common.actions.confirm') }}
+          <v-btn
+            data-testid="add-node-submit-btn"
+            :loading="btnLoading"
+            color="primary"
+            variant="flat"
+            rounded="lg"
+            @click="submit"
+          >
+            {{ addMode === 'Multiple'
+              ? (multipleAutoInstall ? t('node.control.install.wizard.batchStartInstall') : t('node.create.saveAndDownloadConfig'))
+              : t('common.actions.confirm') }}
           </v-btn>
         </v-card-actions>
       </template>
+
+      <v-card-actions v-if="showBatchResults" class="add-node-dialog__actions">
+        <v-spacer />
+        <v-btn color="primary" variant="flat" @click="close">{{ t('common.actions.close') }}</v-btn>
+      </v-card-actions>
 
       <v-card-actions v-if="showInstallProgress" class="add-node-dialog__actions add-node-dialog__actions--progress">
         <div v-if="isInstallRunning" class="add-node-dialog__bg-hint">
@@ -178,6 +383,17 @@ function backToFill() {
         <v-spacer />
         <div class="add-node-dialog__progress-btns">
           <v-btn
+            v-if="hasBatchList"
+            data-testid="back-to-batch-list-btn"
+            variant="tonal"
+            rounded="lg"
+            prepend-icon="mdi-arrow-left"
+            @click="backToBatchList"
+          >
+            {{ t('node.control.install.wizard.backToBatchList') }}
+          </v-btn>
+          <v-btn
+            v-else
             variant="text"
             rounded="lg"
             prepend-icon="mdi-plus"

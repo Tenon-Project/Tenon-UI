@@ -16,12 +16,19 @@ const emit = defineEmits<{ 'permissions-changed': [] }>()
 const props = withDefaults(defineProps<{
   baseInfo?: NodeControlBaseInfo | null
   nodeUuid?: string
+  effectivePermissions?: readonly string[] | null
 }>(), {
   baseInfo: null,
   nodeUuid: '',
+  effectivePermissions: null,
 })
 
+const MANAGE_PERMISSIONS = new Set(['*', 'node.access.manage', 'node.edit'])
+
 const resolvedUuid = computed(() => String(props.baseInfo?.node_uuid || props.nodeUuid || ''))
+const canManage = computed(() => Boolean(
+  props.effectivePermissions?.some((permission) => MANAGE_PERMISSIONS.has(permission)),
+))
 </script>
 
 <template>
@@ -29,7 +36,7 @@ const resolvedUuid = computed(() => String(props.baseInfo?.node_uuid || props.no
     v-if="resolvedUuid"
     scope-type="node"
     :scope-id="resolvedUuid"
-    :can-manage="true"
+    :can-manage="canManage"
     @changed="emit('permissions-changed')"
   />
 </template>

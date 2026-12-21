@@ -1,8 +1,13 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import zhCN from '@/i18n/locales/zh-CN'
+
+const testI18n = createI18n({ legacy: false, globalInjection: true, locale: 'zh-CN', fallbackLocale: 'zh-CN', messages: { 'zh-CN': zhCN } })
 
 const api = vi.hoisted(() => ({
   createNodeSystemLogQueryApi: vi.fn(), getNodeSystemLogQueryApi: vi.fn(), downloadNodeSystemLogApi: vi.fn(),
+  createNodeSystemLogFollowApi: vi.fn(), stopNodeSystemLogFollowApi: vi.fn(),
 }))
 vi.mock('@/shared/api/node_manager', () => api)
 vi.mock('@/scripts/utils/message', () => ({ default: { showSuccess: vi.fn(), showError: vi.fn() } }))
@@ -14,6 +19,8 @@ const stubs = {
   VCardText: { template: '<div><slot /></div>' }, VAlert: { template: '<div><slot /></div>' },
   VSelect: true, VTextField: true,
   VBtn: { props: ['disabled'], template: '<button :disabled="disabled" @click="$emit(\'click\')"><slot /></button>' },
+  VBtnToggle: { template: '<div><slot /></div>' },
+  VChip: { template: '<span><slot /></span>' },
   VIcon: true,
 }
 
@@ -34,7 +41,7 @@ describe('NodeSystemLogs', () => {
   })
 
   it('offers export only after a successful constrained query and uses the shared API', async () => {
-    const wrapper = mount(NodeSystemLogs, { props: { nodeUuid: 'node-1', online: true }, global: { stubs } })
+    const wrapper = mount(NodeSystemLogs, { props: { nodeUuid: 'node-1', online: true }, global: { plugins: [testI18n], stubs, directives: { permission: {} } } })
     await wrapper.find('[data-testid="system-log-query"]').trigger('click')
     await flushPromises()
     expect(api.createNodeSystemLogQueryApi).toHaveBeenCalledWith('node-1', expect.objectContaining({ severity: '' }))

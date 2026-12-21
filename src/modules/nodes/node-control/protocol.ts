@@ -25,6 +25,17 @@ export interface NodeControlBaseInfo {
   node_system_info: NodeControlSystemInfo | null
   /** 节点握手持久化的功能开关集合（safe flag）。前端据此隐藏节点侧未启用的功能域。 */
   safe_flags: Record<string, unknown> | null
+  agent_version?: string
+  latest_agent_version?: string
+  upgrade_available?: boolean
+  delete_state?: 'none' | 'uninstalling' | 'uninstall_failed'
+  delete_task_id?: string
+  maintenance_window?: {
+    window_id: string
+    status: string
+    reason?: string
+    expires_at?: string | null
+  } | null
   [key: string]: unknown
 }
 
@@ -54,9 +65,8 @@ export interface NodeControlPerformancePayload {
 }
 
 export interface TerminalLoginRequest {
-  node_uuid: string
-  username: string
-  encrypted_password: string
+  node_uuid?: string
+  username?: string
   cols: number
   rows: number
 }

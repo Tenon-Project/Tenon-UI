@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { formatBrowserDateTimeInput, parseBrowserDateTimeInput } from '@/shared/time/datetime'
+import { getUserListPageApi } from '@/shared/api/users'
+import permissionApi from '@/shared/api/permission'
 import resourceGrantsApi, {
   type ResourceEffectType,
   type ResourceGrantItem,
@@ -25,18 +27,41 @@ const emit = defineEmits<{
   saved: []
 }>()
 
-const WEEKDAY_OPTIONS = [
-  { label: '周一', bit: 1 << 0 },
-  { label: '周二', bit: 1 << 1 },
-  { label: '周三', bit: 1 << 2 },
-  { label: '周四', bit: 1 << 3 },
-  { label: '周五', bit: 1 << 4 },
-  { label: '周六', bit: 1 << 5 },
-  { label: '周日', bit: 1 << 6 },
-]
+interface PrincipalOption {
+  id: number
+  title: string
+  subtitle: string
+}
+
+const i18nApi = useI18n()
+const { t } = i18nApi
+const hasKey = (key: string): boolean => (typeof i18nApi.te === 'function' ? i18nApi.te(key) : false)
+const currentLocale = (): string => String(i18nApi.locale?.value || 'zh-CN')
+
+const weekdayOptions = computed(() => [
+  { label: t('common.weekdays.monday'), bit: 1 << 0 },
+  { label: t('common.weekdays.tuesday'), bit: 1 << 1 },
+  { label: t('common.weekdays.wednesday'), bit: 1 << 2 },
+  { label: t('common.weekdays.thursday'), bit: 1 << 3 },
+  { label: t('common.weekdays.friday'), bit: 1 << 4 },
+  { label: t('common.weekdays.saturday'), bit: 1 << 5 },
+  { label: t('common.weekdays.sunday'), bit: 1 << 6 },
+])
+
+const principalTypeItems = computed(() => [
+  { title: t('permissionManagement.resourceGrants.principalTypes.user'), value: 'user' as const },
+  { title: t('permissionManagement.resourceGrants.principalTypes.permissionGroup'), value: 'permission_group' as const },
+])
+
+const effectItems = computed(() => [
+  { title: t('permissionManagement.resourceGrants.effects.allowOption'), value: 'allow' as const },
+  { title: t('permissionManagement.resourceGrants.effects.denyOption'), value: 'deny' as const },
+])
 
 const principalType = ref<ResourcePrincipalType>('user')
-const principalId = ref<string>('')
+const principalId = ref<number | string | null>(null)
+const principalOptions = ref<PrincipalOption[]>([])
+const principalLoading = ref(false)
 const effect = ref<ResourceEffectType>('allow')
 const roleTemplateKey = ref<string>('')
 const permissionCodes = ref<string[]>([])
@@ -51,7 +76,8 @@ const note = ref<string>('')
 const saving = ref(false)
 const errorMsg = ref('')
 
-const { t } = useI18n()
+let principalFetchSeq = 0
+let searchTimer: ReturnType<typeof setTimeout> | null = null
 
 /**
  * 打开对话框时的原始过期时刻。
@@ -64,14 +90,108 @@ const expiresAtDirty = ref(false)
 
 const isEditing = computed(() => Boolean(props.editingGrant))
 
+const mergedPrincipalOptions = computed<PrincipalOption[]>(() => {
+  const list = [...principalOptions.value]
+  const currentNum = principalId.value !== null && principalId.value !== '' ? Number(principalId.value) : NaN
+  if (Number.isSafeInteger(currentNum) && currentNum > 0 && !list.some((item) => item.id === currentNum)) {
+    const fallbackName = props.editingGrant?.principalId === currentNum && props.editingGrant?.principalName
+      ? props.editingGrant.principalName
+      : `#${currentNum}`
+    list.unshift({
+      id: currentNum,
+      title: fallbackName,
+      subtitle: `#${currentNum}`,
+    })
+  }
+  return list
+})
+
+function resolveItemLabel(item: ResourceScopeCatalogItem): string {
+  const loc = currentLocale()
+  if (item.isPlugin && item.labelI18n) {
+    return item.labelI18n[loc] || item.labelI18n['zh-CN'] || item.labelI18n.en || Object.values(item.labelI18n)[0] || item.code
+  }
+  if (item.labelKey && hasKey(item.labelKey)) return t(item.labelKey)
+  return item.code
+}
+
+function resolveItemDescription(item: ResourceScopeCatalogItem): string {
+  const loc = currentLocale()
+  if (item.isPlugin && item.descriptionI18n) {
+    return (
+      item.descriptionI18n[loc]
+      || item.descriptionI18n['zh-CN']
+      || item.descriptionI18n.en
+      || Object.values(item.descriptionI18n)[0]
+      || ''
+    )
+  }
+  if (item.descriptionKey && hasKey(item.descriptionKey)) return t(item.descriptionKey)
+  return ''
+}
+
+function permissionTooltipText(item: ResourceScopeCatalogItem): string {
+  const desc = resolveItemDescription(item)
+  return desc ? `${desc} (${item.code})` : item.code
+}
+
 const groupedCatalog = computed(() => {
   const groups: Record<string, ResourceScopeCatalogItem[]> = {}
   for (const item of props.catalog) {
-    const key = item.isPlugin ? `插件: ${item.moduleId}` : (item.categoryId || '基础')
+    const key = item.isPlugin
+      ? t('permissionManagement.resourceGrants.pluginGroup', { module: item.moduleId })
+      : (item.categoryId || t('permissionManagement.resourceGrants.basicGroup'))
     if (!groups[key]) groups[key] = []
     groups[key].push(item)
   }
   return groups
+})
+
+async function fetchPrincipals(keyword = ''): Promise<void> {
+  const seq = ++principalFetchSeq
+  principalLoading.value = true
+  try {
+    if (principalType.value === 'user') {
+      const res = await getUserListPageApi({ page: 1, pageSize: 30, search: keyword.trim() })
+      if (seq !== principalFetchSeq) return
+      const rawList = Array.isArray(res?.data?.list) ? res.data.list : []
+      principalOptions.value = rawList
+        .filter((u: Record<string, unknown>) => Number.isSafeInteger(Number(u.id)))
+        .map((u: Record<string, unknown>) => {
+          const id = Number(u.id)
+          const username = String(u.userName || u.username || `#${id}`)
+          const secondary = String(u.realName || u.email || `#${id}`)
+          return { id, title: username, subtitle: secondary }
+        })
+    } else {
+      const res = await permissionApi.listGroups(keyword.trim(), 1, 50)
+      if (seq !== principalFetchSeq) return
+      principalOptions.value = (res?.list || [])
+        .filter((g) => Number.isSafeInteger(Number(g.id)))
+        .map((g) => ({
+          id: Number(g.id),
+          title: g.name || g.key || `#${g.id}`,
+          subtitle: g.key ? `${g.key} (#${g.id})` : `#${g.id}`,
+        }))
+    }
+  } catch {
+    if (seq === principalFetchSeq) principalOptions.value = []
+  } finally {
+    if (seq === principalFetchSeq) principalLoading.value = false
+  }
+}
+
+function onPrincipalSearch(value: string | null): void {
+  if (isEditing.value || !props.modelValue) return
+  if (searchTimer) clearTimeout(searchTimer)
+  const keyword = typeof value === 'string' ? value : ''
+  searchTimer = setTimeout(() => {
+    void fetchPrincipals(keyword)
+  }, 250)
+}
+
+onUnmounted(() => {
+  if (searchTimer) clearTimeout(searchTimer)
 })
 
 /**
@@ -126,7 +246,7 @@ watch(
     expiresAtDirty.value = false
     if (grant) {
       principalType.value = grant.principalType
-      principalId.value = String(grant.principalId)
+      principalId.value = grant.principalId
       effect.value = grant.effect
       roleTemplateKey.value = grant.roleTemplateKey || ''
       permissionCodes.value = [...(grant.permissionCodes || [])]
@@ -140,7 +260,7 @@ watch(
       note.value = grant.note || ''
     } else {
       principalType.value = 'user'
-      principalId.value = ''
+      principalId.value = null
       effect.value = 'allow'
       roleTemplateKey.value = props.templates[0]?.key || ''
       permissionCodes.value = []
@@ -152,10 +272,18 @@ watch(
       originalExpiresAt.value = null
       expiresAt.value = ''
       note.value = ''
+      void fetchPrincipals('')
     }
   },
   { immediate: true },
 )
+
+watch(principalType, () => {
+  if (!props.modelValue || isEditing.value) return
+  principalId.value = null
+  principalOptions.value = []
+  void fetchPrincipals('')
+})
 
 function toggleWeekday(bit: number): void {
   weekdaysMask.value = (weekdaysMask.value & bit) ? (weekdaysMask.value & ~bit) : (weekdaysMask.value | bit)
@@ -171,11 +299,11 @@ async function submit(): Promise<void> {
   errorMsg.value = ''
   const parsedPid = Number(principalId.value)
   if (!isEditing.value && (!Number.isSafeInteger(parsedPid) || parsedPid <= 0)) {
-    errorMsg.value = '请输入有效的用户或权限组 ID'
+    errorMsg.value = t('permissionManagement.resourceGrants.invalidPrincipal')
     return
   }
   if (!roleTemplateKey.value && permissionCodes.value.length === 0) {
-    errorMsg.value = '请选择资源角色模板或至少勾选一项细分权限'
+    errorMsg.value = t('permissionManagement.resourceGrants.roleOrPermRequired')
     return
   }
   const resolvedExpires = resolveExpiresAt()
@@ -217,7 +345,7 @@ async function submit(): Promise<void> {
     emit('saved')
     emit('update:modelValue', false)
   } catch (err: unknown) {
-    errorMsg.value = err instanceof Error ? err.message : '保存授权失败'
+    errorMsg.value = err instanceof Error ? err.message : t('permissionManagement.resourceGrants.saveFailed')
   } finally {
     saving.value = false
   }
@@ -228,8 +356,18 @@ async function submit(): Promise<void> {
   <v-dialog :model-value="modelValue" max-width="680" @update:model-value="emit('update:modelValue', $event)">
     <v-card>
       <v-card-title class="d-flex align-center justify-space-between">
-        <span>{{ isEditing ? '编辑访问授权' : '添加访问授权' }}</span>
-        <v-btn icon="mdi-close" variant="text" size="small" @click="emit('update:modelValue', false)" />
+        <span>
+          {{ isEditing
+            ? t('permissionManagement.resourceGrants.editorTitleEdit')
+            : t('permissionManagement.resourceGrants.editorTitleCreate') }}
+        </span>
+        <v-btn
+          icon="mdi-close"
+          variant="text"
+          size="small"
+          :aria-label="t('common.actions.close')"
+          @click="emit('update:modelValue', false)"
+        />
       </v-card-title>
       <v-divider />
       <v-card-text class="d-flex flex-column ga-4">
@@ -239,24 +377,38 @@ async function submit(): Promise<void> {
           <v-select
             v-model="principalType"
             :disabled="isEditing"
-            :items="[{ title: '用户', value: 'user' }, { title: '权限组', value: 'permission_group' }]"
-            label="主体类型"
+            :items="principalTypeItems"
+            :label="t('permissionManagement.resourceGrants.principalTypeLabel')"
             density="compact"
             variant="outlined"
             style="max-width: 160px"
           />
-          <v-text-field
+          <v-autocomplete
             v-model="principalId"
             :disabled="isEditing"
-            :label="principalType === 'user' ? '用户 ID' : '权限组 ID'"
-            type="number"
+            :items="mergedPrincipalOptions"
+            :loading="principalLoading"
+            item-title="title"
+            item-value="id"
+            :label="principalType === 'user'
+              ? t('permissionManagement.resourceGrants.selectUser')
+              : t('permissionManagement.resourceGrants.selectGroup')"
+            :placeholder="t('permissionManagement.resourceGrants.searchPrincipalPlaceholder')"
+            :no-data-text="t('common.feedback.noData')"
             density="compact"
             variant="outlined"
-          />
+            clearable
+            data-test="grant-principal-autocomplete"
+            @update:search="onPrincipalSearch"
+          >
+            <template #item="{ props: itemProps, item }">
+              <v-list-item v-bind="itemProps" :subtitle="item.raw?.subtitle" />
+            </template>
+          </v-autocomplete>
           <v-select
             v-model="effect"
-            :items="[{ title: '允许 (Allow)', value: 'allow' }, { title: '显式拒绝 (Deny)', value: 'deny' }]"
-            label="效果"
+            :items="effectItems"
+            :label="t('permissionManagement.resourceGrants.columns.effect')"
             density="compact"
             variant="outlined"
             style="max-width: 180px"
@@ -268,7 +420,7 @@ async function submit(): Promise<void> {
           :items="templates"
           item-title="name"
           item-value="key"
-          label="资源角色模板（可选）"
+          :label="t('permissionManagement.resourceGrants.roleTemplateLabel')"
           clearable
           density="compact"
           variant="outlined"
@@ -276,35 +428,51 @@ async function submit(): Promise<void> {
 
         <div>
           <v-btn variant="text" size="small" prepend-icon="mdi-tune" @click="showFineGrained = !showFineGrained">
-            {{ showFineGrained ? '收起按功能域精细微调' : '展开按功能域精细微调（含插件权限）' }}
+            {{ showFineGrained
+              ? t('permissionManagement.resourceGrants.collapseFineGrained')
+              : t('permissionManagement.resourceGrants.expandFineGrained') }}
           </v-btn>
           <div v-if="showFineGrained" class="mt-2 pa-3 rounded border" style="max-height: 240px; overflow-y: auto">
             <div v-for="(items, groupName) in groupedCatalog" :key="groupName" class="mb-3">
               <div class="text-caption font-weight-bold mb-1">{{ groupName }}</div>
               <div class="d-flex flex-wrap ga-1">
-                <v-chip
+                <v-tooltip
                   v-for="item in items"
                   :key="item.code"
-                  size="small"
-                  :color="permissionCodes.includes(item.code) ? (item.riskLevel === 'danger' ? 'error' : 'primary') : undefined"
-                  :variant="permissionCodes.includes(item.code) ? 'flat' : 'outlined'"
-                  @click="togglePermCode(item.code)"
+                  :text="permissionTooltipText(item)"
+                  location="top"
                 >
-                  {{ item.code }}
-                </v-chip>
+                  <template #activator="{ props: tipProps }">
+                    <v-chip
+                      v-bind="tipProps"
+                      size="small"
+                      :title="permissionTooltipText(item)"
+                      :color="permissionCodes.includes(item.code) ? (item.riskLevel === 'danger' ? 'error' : 'primary') : undefined"
+                      :variant="permissionCodes.includes(item.code) ? 'flat' : 'outlined'"
+                      @click="togglePermCode(item.code)"
+                    >
+                      {{ resolveItemLabel(item) }}
+                    </v-chip>
+                  </template>
+                </v-tooltip>
               </div>
             </div>
           </div>
         </div>
 
         <v-expansion-panels variant="accordion">
-          <v-expansion-panel title="高级约束：本地时区时间窗与过期时间（可选）">
+          <v-expansion-panel :title="t('permissionManagement.resourceGrants.advancedConstraintsTitle')">
             <v-expansion-panel-text class="d-flex flex-column ga-3">
-              <v-switch v-model="scheduleEnabled" label="启用星期与时间段限制（按项目本地时区）" density="compact" hide-details />
+              <v-switch
+                v-model="scheduleEnabled"
+                :label="t('permissionManagement.resourceGrants.scheduleEnabledLabel')"
+                density="compact"
+                hide-details
+              />
               <div v-if="scheduleEnabled" class="d-flex flex-column ga-2">
                 <div class="d-flex flex-wrap ga-1">
                   <v-chip
-                    v-for="w in WEEKDAY_OPTIONS"
+                    v-for="w in weekdayOptions"
                     :key="w.bit"
                     size="small"
                     :color="(weekdaysMask & w.bit) ? 'primary' : undefined"
@@ -315,28 +483,33 @@ async function submit(): Promise<void> {
                   </v-chip>
                 </div>
                 <div class="d-flex ga-3">
-                  <v-text-field v-model="startTime" label="开始时间" type="time" density="compact" variant="outlined" />
-                  <v-text-field v-model="endTime" label="结束时间" type="time" density="compact" variant="outlined" />
+                  <v-text-field v-model="startTime" :label="t('common.form.startTime')" type="time" density="compact" variant="outlined" />
+                  <v-text-field v-model="endTime" :label="t('common.form.endTime')" type="time" density="compact" variant="outlined" />
                 </div>
               </div>
               <v-text-field
                 :model-value="expiresAt"
-                label="绝对过期时间（留空永久生效）"
+                :label="t('permissionManagement.resourceGrants.expiresAtLabel')"
                 type="datetime-local"
                 density="compact"
                 variant="outlined"
                 :error-messages="expiresAtError"
                 @update:model-value="onExpiresAtInput"
               />
-              <v-text-field v-model="note" label="备注" density="compact" variant="outlined" />
+              <v-text-field
+                v-model="note"
+                :label="t('permissionManagement.resourceGrants.noteLabel')"
+                density="compact"
+                variant="outlined"
+              />
             </v-expansion-panel-text>
           </v-expansion-panel>
         </v-expansion-panels>
       </v-card-text>
       <v-divider />
       <v-card-actions class="justify-end">
-        <v-btn variant="text" @click="emit('update:modelValue', false)">取消</v-btn>
-        <v-btn color="primary" :loading="saving" @click="submit">保存</v-btn>
+        <v-btn variant="text" @click="emit('update:modelValue', false)">{{ t('common.actions.cancel') }}</v-btn>
+        <v-btn color="primary" :loading="saving" @click="submit">{{ t('common.actions.save') }}</v-btn>
       </v-card-actions>
     </v-card>
   </v-dialog>

@@ -1,13 +1,12 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Terminal } from "@xterm/xterm"
-import { FitAddon } from "xterm-addon-fit"
+import { Terminal } from '@xterm/xterm'
+import { FitAddon } from 'xterm-addon-fit'
 import { usePanelRefresh } from '@/modules/nodes/node-control/composables/usePanelRefresh'
-import "@xterm/xterm/css/xterm.css"
-import NodeOfflineOverlay from "@/components/nodeControl/nodeOfflineOverlay.vue"
-import TerminalLogin from "@/components/nodeControl/terminalLogin.vue"
-import message from "@/scripts/utils/message"
+import '@xterm/xterm/css/xterm.css'
+import NodeOfflineOverlay from '@/components/nodeControl/nodeOfflineOverlay.vue'
+import message from '@/scripts/utils/message'
 import { createNodeWebSocket, type RealtimeClient } from '@/shared/realtime/client'
 import type { NodeControlPort } from '@/modules/nodes/node-control/api/NodeControlClient'
 
@@ -20,15 +19,24 @@ const props = defineProps<{
   os: string | null
 }>()
 
+const sheetRef = ref<HTMLElement | null>(null)
 const terminalRef = ref<HTMLElement | null>(null)
 const resend = ref<string>('')
 const terminal_login = ref<boolean>(false)
+const connecting = ref<boolean>(false)
+const usernameOverride = ref<string>('')
+const fontSize = ref<number>(14)
+const isFullscreen = ref<boolean>(false)
+const connectedAt = ref<number | null>(null)
+const elapsedText = ref<string>('00:00')
 
 let terminal!: Terminal
 let fitAddon!: FitAddon
 let keyDisposable: { dispose: () => void } | null = null
 let compositionEndHandler: ((event: CompositionEvent) => void) | null = null
 let documentKeydownHandler: ((event: KeyboardEvent) => void) | null = null
+let fullscreenChangeHandler: (() => void) | null = null
+let elapsedTimer: ReturnType<typeof setInterval> | null = null
 let readyBound = false
 type TerminalSessionPhase = 'idle' | 'opening' | 'active' | 'closed'
 let terminalSessionPhase: TerminalSessionPhase = 'idle'
@@ -37,19 +45,60 @@ let terminalClient: RealtimeClient | null = null
 let connectGeneration = 0
 let lastLoginData: Record<string, unknown> = {}
 
+const isWindows = computed(() => String(props.os || '').toLowerCase().includes('win'))
+const showActiveWorkspace = computed(() => (terminal_login.value || connecting.value) && props.online)
+const statusColor = computed(() => {
+  if (terminal_login.value) return 'success'
+  if (connecting.value) return 'info'
+  return 'default'
+})
+const statusLabel = computed(() => {
+  if (terminal_login.value) return t('node.control.terminal.statusConnected')
+  if (connecting.value) return t('node.control.terminal.statusConnecting')
+  return t('node.control.terminal.statusDisconnected')
+})
+
+function updateElapsed() {
+  if (!connectedAt.value) {
+    elapsedText.value = '00:00'
+    return
+  }
+  const totalSeconds = Math.max(0, Math.floor((Date.now() - connectedAt.value) / 1000))
+  const mins = String(Math.floor(totalSeconds / 60)).padStart(2, '0')
+  const secs = String(totalSeconds % 60).padStart(2, '0')
+  elapsedText.value = `${mins}:${secs}`
+}
+
+function startElapsedTimer() {
+  stopElapsedTimer()
+  connectedAt.value = Date.now()
+  updateElapsed()
+  elapsedTimer = setInterval(updateElapsed, 1000)
+}
+
+function stopElapsedTimer() {
+  if (elapsedTimer) {
+    clearInterval(elapsedTimer)
+    elapsedTimer = null
+  }
+  connectedAt.value = null
+  elapsedText.value = '00:00'
+}
+
 function init() {
   terminal = new Terminal({
     convertEol: true,
     cursorBlink: true,
     macOptionIsMeta: true,
+    fontSize: fontSize.value,
     theme: {
-      background: '#272822', foreground: '#F8F8F2', cursor: '#F8F8F2',
+      background: '#1e1f1c', foreground: '#F8F8F2', cursor: '#F8F8F2',
       selectionBackground: 'rgba(248, 248, 242, 0.3)', black: '#272822', red: '#F92672',
       green: '#A6E22E', yellow: '#F4BF75', blue: '#66D9EF', magenta: '#AE81FF',
       cyan: '#A1EFE4', white: '#F8F8F2', brightBlack: '#75715E', brightRed: '#F92672',
       brightGreen: '#A6E22E', brightYellow: '#F4BF75', brightBlue: '#66D9EF',
       brightMagenta: '#AE81FF', brightCyan: '#A1EFE4', brightWhite: '#F8F8F2',
-    }
+    },
   })
   fitAddon = new FitAddon()
   terminal.loadAddon(fitAddon)
@@ -66,7 +115,7 @@ function ready() {
   documentKeydownHandler = (e: KeyboardEvent) => {
     if (e.ctrlKey && e.shiftKey && e.code === 'KeyC') { document.execCommand('copy'); e.preventDefault() }
     if (e.ctrlKey && e.shiftKey && e.code === 'KeyV') {
-      navigator.clipboard.readText().then((text: string) => { input(text) })
+      navigator.clipboard?.readText().then((text: string) => { input(text) }).catch(() => {})
       e.preventDefault()
     }
   }
@@ -83,7 +132,7 @@ function disposeTerminalTransport() {
 
 function handleTerminalMessage(action: string, data: unknown) {
   switch (action) {
-    case "terminal:output": {
+    case 'terminal:output': {
       const output = typeof data === 'string'
         ? data
         : data && typeof data === 'object' && 'data' in data
@@ -92,28 +141,38 @@ function handleTerminalMessage(action: string, data: unknown) {
       terminal.write(output)
       break
     }
-    case "terminal:ready":
+    case 'terminal:ready':
       terminalSessionPhase = 'active'
       terminalCloseSent = false
+      connecting.value = false
       terminal_login.value = true
+      startElapsedTimer()
       ready()
+      void nextTick(() => {
+        resize()
+        terminal?.focus?.()
+      })
       break
-    case "terminal:login_failed": {
+    case 'terminal:login_failed': {
       terminalSessionPhase = 'idle'
       terminalCloseSent = false
+      connecting.value = false
       terminal_login.value = false
+      stopElapsedTimer()
       disposeTerminalTransport()
       message.showError(null, t('node.control.terminal.loginFailed'))
       break
     }
-    case "terminal:close": {
+    case 'terminal:close': {
       terminalSessionPhase = 'closed'
       terminalCloseSent = true
+      connecting.value = false
       terminal_login.value = false
+      stopElapsedTimer()
       disposeTerminalTransport()
       break
     }
-    case "terminal:error": {
+    case 'terminal:error': {
       const code = data && typeof data === 'object' && 'code' in data
         ? String((data as { code?: unknown }).code ?? '')
         : ''
@@ -131,25 +190,62 @@ function resize() {
 
 function input(key: string) { send({ action: 'terminal:input', data: key }) }
 
-function send_line() { input(resend.value + "\r"); resend.value = '' }
+function send_line() {
+  if (!resend.value) return
+  input(`${resend.value}\r`)
+  resend.value = ''
+}
 
-function startTerminalConnection(loginPayload: Record<string, unknown>) {
+function adjustFontSize(delta: number) {
+  const next = Math.min(22, Math.max(11, fontSize.value + delta))
+  if (next === fontSize.value) return
+  fontSize.value = next
+  if (terminal?.options) {
+    terminal.options.fontSize = next
+  }
+  resize()
+}
+
+function clearTerminalScreen() {
+  terminal?.clear?.()
+}
+
+async function toggleFullscreen() {
+  const target = sheetRef.value
+  if (!target || typeof document === 'undefined') return
+  try {
+    if (document.fullscreenElement) {
+      await document.exitFullscreen()
+    } else if (target.requestFullscreen) {
+      await target.requestFullscreen()
+    }
+  } catch {
+    // 浏览器不支持或被策略拒绝时静默降级
+  }
+}
+
+function startTerminalConnection(loginPayload: Record<string, unknown> = {}) {
   if (!props.node_uuid || !props.online) return false
   disposeTerminalTransport()
   const generation = connectGeneration
-  lastLoginData = { ...loginPayload }
+  const osUser = typeof loginPayload.os_user === 'string' && loginPayload.os_user.trim()
+    ? loginPayload.os_user.trim()
+    : (typeof loginPayload.username === 'string' && loginPayload.username.trim()
+      ? loginPayload.username.trim()
+      : undefined)
+  lastLoginData = osUser ? { os_user: osUser } : {}
   terminalSessionPhase = 'opening'
   terminalCloseSent = false
+  connecting.value = true
 
   const cols = typeof terminal?.cols === 'number' && terminal.cols > 0 ? terminal.cols : 80
   const rows = typeof terminal?.rows === 'number' && terminal.rows > 0 ? terminal.rows : 24
-  const username = typeof loginPayload.username === 'string' ? loginPayload.username : undefined
 
   void createNodeWebSocket(
     props.node_uuid,
     {
       kind: 'terminal',
-      ...(username ? { username } : {}),
+      ...(osUser ? { os_user: osUser } : {}),
       cols,
       rows,
     },
@@ -191,10 +287,22 @@ function startTerminalConnection(loginPayload: Record<string, unknown>) {
   }).catch(() => {
     if (generation !== connectGeneration) return
     terminalSessionPhase = 'idle'
+    connecting.value = false
     terminal_login.value = false
+    stopElapsedTimer()
     message.showError(null, t('node.control.terminal.loginFailed'))
   })
   return true
+}
+
+function openLocalPty() {
+  const user = !isWindows.value ? usernameOverride.value.trim() : ''
+  startTerminalConnection(user ? { os_user: user } : {})
+}
+
+function reconnectTerminal() {
+  closeTerminalOnce()
+  openLocalPty()
 }
 
 function sendRequest(action: string, data: unknown = {}) {
@@ -235,7 +343,9 @@ function closeTerminalOnce(): boolean {
   ) return false
   terminalCloseSent = true
   terminalSessionPhase = 'closed'
+  connecting.value = false
   terminal_login.value = false
+  stopElapsedTimer()
   let sent = false
   if (terminalClient) {
     try {
@@ -251,14 +361,20 @@ function closeTerminalOnce(): boolean {
 
 onMounted(() => {
   init()
-  if (props.os === "Windows") {
-    terminal_login.value = send({ action: 'terminal:login', data: {} })
+  fullscreenChangeHandler = () => {
+    isFullscreen.value = Boolean(document.fullscreenElement)
+    resize()
+  }
+  document.addEventListener('fullscreenchange', fullscreenChangeHandler)
+  if (isWindows.value && props.online) {
+    startTerminalConnection({})
   }
 })
 
 onUnmounted(() => {
   closeTerminalOnce()
   disposeTerminalTransport()
+  stopElapsedTimer()
   window.removeEventListener('resize', resize)
   keyDisposable?.dispose()
   keyDisposable = null
@@ -266,6 +382,8 @@ onUnmounted(() => {
   compositionEndHandler = null
   if (documentKeydownHandler) document.removeEventListener('keydown', documentKeydownHandler)
   documentKeydownHandler = null
+  if (fullscreenChangeHandler) document.removeEventListener('fullscreenchange', fullscreenChangeHandler)
+  fullscreenChangeHandler = null
   readyBound = false
   terminal?.dispose()
 })
@@ -279,32 +397,139 @@ usePanelRefresh(() => {
 </script>
 
 <template>
-  <v-sheet class="terminal-sheet" min-height="320" width="100%">
-    <node-offline-overlay :flag="!online"/>
-    <div class="terminal_box" v-show="terminal_login && online">
-      <div id="terminal" ref="terminalRef"></div>
-      <v-row class="terminal_input_bar d-flex align-center">
-        <v-col class="flex-grow-1">
-          <v-text-field
-            clearable
-            :label="$t('node.control.terminal.commandInput')"
-            v-model="resend"
-            hide-details
-          >
-          </v-text-field>
-        </v-col>
-        <v-col cols="auto">
+  <v-sheet ref="sheetRef" class="terminal-sheet" min-height="360" width="100%">
+    <node-offline-overlay :flag="!online" />
+
+    <div v-show="showActiveWorkspace" class="terminal-workspace">
+      <div class="terminal-toolbar">
+        <div class="terminal-toolbar__status">
+          <v-chip :color="statusColor" size="x-small" variant="tonal" class="font-weight-medium">
+            <v-icon start size="10" icon="mdi-circle" />
+            {{ statusLabel }}
+          </v-chip>
+          <v-chip size="x-small" variant="outlined">
+            {{ isWindows ? 'WinPTY' : (usernameOverride.trim() || $t('node.control.terminal.defaultUser')) }}
+          </v-chip>
+          <span v-if="terminal_login" class="terminal-toolbar__elapsed">{{ elapsedText }}</span>
+        </div>
+
+        <div class="terminal-toolbar__actions">
           <v-btn
-            prepend-icon="$vuetify"
+            size="x-small"
+            variant="text"
+            icon="mdi-format-font-size-decrease"
+            :title="$t('node.control.terminal.fontDecrease')"
+            @click="adjustFontSize(-1)"
+          />
+          <v-btn
+            size="x-small"
+            variant="text"
+            icon="mdi-format-font-size-increase"
+            :title="$t('node.control.terminal.fontIncrease')"
+            @click="adjustFontSize(1)"
+          />
+          <v-btn
+            size="x-small"
+            variant="text"
+            icon="mdi-broom"
+            :title="$t('node.control.terminal.clearScreen')"
+            @click="clearTerminalScreen"
+          />
+          <v-btn
+            size="x-small"
+            variant="text"
+            :icon="isFullscreen ? 'mdi-fullscreen-exit' : 'mdi-fullscreen'"
+            :title="$t('node.control.terminal.fullscreen')"
+            @click="toggleFullscreen"
+          />
+          <v-btn
+            size="x-small"
+            variant="text"
+            icon="mdi-refresh"
+            :title="$t('node.control.terminal.reconnect')"
+            @click="reconnectTerminal"
+          />
+          <v-btn
+            data-testid="terminal-disconnect"
+            size="x-small"
+            color="error"
             variant="tonal"
-            @click="send_line">
-            {{ $t('node.control.terminal.send') }}
+            prepend-icon="mdi-power"
+            @click="closeTerminalOnce"
+          >
+            {{ $t('node.control.terminal.disconnect') }}
           </v-btn>
-        </v-col>
-      </v-row>
+        </div>
+      </div>
+
+      <div id="terminal" ref="terminalRef" class="terminal-canvas" />
+
+      <div class="terminal-input-bar">
+        <v-text-field
+          v-model="resend"
+          clearable
+          density="compact"
+          variant="outlined"
+          hide-details
+          :label="$t('node.control.terminal.commandInput')"
+          @keyup.enter="send_line"
+        />
+        <v-btn
+          prepend-icon="mdi-send"
+          variant="tonal"
+          color="primary"
+          :disabled="!terminal_login || !resend"
+          @click="send_line"
+        >
+          {{ $t('node.control.terminal.send') }}
+        </v-btn>
+      </div>
     </div>
-    <div class="terminal-login" v-show="!terminal_login && online">
-      <terminalLogin :send-request="sendRequest"></terminalLogin>
+
+    <div v-show="!showActiveWorkspace && online" class="terminal-launch" data-testid="terminal-launch-card">
+      <v-card variant="outlined" class="terminal-launch__card">
+        <v-card-text class="d-flex flex-column ga-4 pa-6">
+          <div class="d-flex align-center ga-3">
+            <v-avatar color="primary" variant="tonal" rounded="lg" size="42">
+              <v-icon icon="mdi-console" size="22" />
+            </v-avatar>
+            <div>
+              <h3 class="text-subtitle-1 font-weight-bold mb-1">
+                {{ $t('node.control.terminal.localPtyTitle') }}
+              </h3>
+              <p class="text-body-2 text-medium-emphasis mb-0">
+                {{ $t('node.control.terminal.localPtySubtitle') }}
+              </p>
+            </div>
+          </div>
+
+          <v-text-field
+            v-if="!isWindows"
+            v-model="usernameOverride"
+            data-testid="terminal-username-input"
+            density="compact"
+            variant="outlined"
+            clearable
+            hide-details="auto"
+            :label="$t('node.control.terminal.usernameOptional')"
+            :placeholder="$t('node.control.terminal.usernamePlaceholder')"
+            @keyup.enter="openLocalPty"
+          />
+
+          <div class="d-flex justify-end">
+            <v-btn
+              data-testid="terminal-connect"
+              color="primary"
+              variant="flat"
+              prepend-icon="mdi-console-line"
+              :loading="connecting"
+              @click="openLocalPty"
+            >
+              {{ $t('node.control.terminal.openLocalTerminal') }}
+            </v-btn>
+          </div>
+        </v-card-text>
+      </v-card>
     </div>
   </v-sheet>
 </template>
@@ -315,39 +540,80 @@ usePanelRefresh(() => {
   src: url('@/assets/fonts/NotoSansSC-Medium.otf');
 }
 
-/*
- * 终端高度跟随视口而不是固定 75vh：面板本身已有外层留白与页头，
- * 固定视口单位会在矮窗口下超出工作区被裁切。
- */
 .terminal-sheet {
-  height: clamp(320px, calc(100dvh - 360px), 800px);
+  position: relative;
+  height: clamp(380px, calc(100dvh - 300px), 840px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 10px;
+  padding: 2px;
+  box-sizing: border-box;
 }
 
-#terminal {
+.terminal-workspace {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  gap: 8px;
+  padding-bottom: 4px;
+}
+
+.terminal-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-radius: 8px;
+  background: rgba(var(--v-theme-on-surface), 0.03);
+  flex: 0 0 auto;
+}
+
+.terminal-toolbar__status,
+.terminal-toolbar__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.terminal-toolbar__elapsed {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  color: rgba(var(--v-theme-on-surface), 0.68);
+}
+
+.terminal-canvas {
+  flex: 1 1 auto;
+  min-height: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  padding: 6px;
   font-family: 'NotoSansSC-Medium', 'Courier New', Courier, monospace;
-  font-size: 16px;
-  line-height: 1.5;
-  background-color: #272822;
+  background-color: #1e1f1c;
   color: #F8F8F2;
 }
 
-.terminal_box {
-  height: 100%;
-
-  #terminal {
-    height: calc(100% - 80px);
-  }
-
-  .terminal_input_bar {
-    margin-top: 10px;
-    height: 80px;
-  }
+.terminal-input-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
 }
 
-.terminal-login {
+.terminal-launch {
   height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 24px;
+}
+
+.terminal-launch__card {
+  width: min(460px, 100%);
+  border-radius: 12px;
 }
 </style>

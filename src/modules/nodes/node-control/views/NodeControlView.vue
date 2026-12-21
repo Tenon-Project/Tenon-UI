@@ -1,14 +1,27 @@
 <script setup lang="ts">
-import { computed, defineComponent, ref, shallowRef, toRef, watch } from 'vue'
+import { computed, defineAsyncComponent, defineComponent, ref, shallowRef, toRef, watch } from 'vue'
 import type { Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { LocationQueryRaw } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 
 import HostSlot from '@/shared/plugin-sdk/HostSlot.vue'
-import nodeManagerApi from '@/shared/api/node_manager'
+import nodeManagerApi, {
+  getNodeSystemOperationSummaryApi,
+  submitNodeSystemOperationApi,
+} from '@/shared/api/node_manager'
 import NodeOfflineOverlay from '@/components/nodeControl/nodeOfflineOverlay.vue'
+import confirmDialog from '@/scripts/utils/confirmDialog'
+import message from '@/scripts/utils/message'
+import { showRequestError } from '@/scripts/utils/apiError'
+import { collectOperationTwoFactorCode } from '@/shared/two-factor/operationGate'
 import NodeOperationNavigation from '../components/NodeOperationNavigation.vue'
 import NodeWorkspaceHeader from '../components/NodeWorkspaceHeader.vue'
+
+const EditNodeDialog = defineAsyncComponent(() => import('@/components/dialogs/node/editNode.vue'))
+const DeleteNodeDialog = defineAsyncComponent(() => import('@/components/dialogs/node/DeleteNodeDialog.vue'))
+const ResetTokenResultDialog = defineAsyncComponent(() => import('@/components/dialogs/node/ResetTokenResult.vue'))
+const NodeConfigGuideDialog = defineAsyncComponent(() => import('@/components/dialogs/node/NodeConfigGuide.vue'))
 import { useNodeControl } from '../composables/useNodeControl'
 import {
   NODE_OPERATION_SPECS,
@@ -24,6 +37,117 @@ const props = defineProps<{
 
 const route = useRoute()
 const router = useRouter()
+const { t } = useI18n()
+const editDialogOpen = ref(false)
+const deleteDialogOpen = ref(false)
+const configGuideOpen = ref(false)
+const resetTokenResult = ref<{ flag: boolean; token: string; nodeName: string }>({ flag: false, token: '', nodeName: '' })
+
+// 页头电源操作确认弹窗状态（复用 system-operations/summary 接口）
+const powerDialogOpen = ref(false)
+const powerOperation = ref<'reboot' | 'shutdown'>('reboot')
+const powerReason = ref('')
+const powerShutdownConfirmation = ref('')
+const powerSummaryLoading = ref(false)
+const powerSubmitting = ref(false)
+const powerSystemEnabled = ref(false)
+const powerRunningTaskCount = ref<number | null>(null)
+const powerPluginRunningTaskCount = ref<number | null>(null)
+const powerActiveOperationStatus = ref('')
+const powerSummaryError = ref('')
+
+function handleSwitchNode(nextUuid: string) {
+  void router.push({
+    name: 'nodeControl',
+    hash: `#${nextUuid}`,
+    query: { ...route.query, uuid: nextUuid },
+  })
+}
+
+async function loadPowerSummary() {
+  if (!props.nodeUuid) return
+  powerSummaryLoading.value = true
+  powerSummaryError.value = ''
+  try {
+    const response = await getNodeSystemOperationSummaryApi(props.nodeUuid)
+    const data = (response as { data?: Record<string, unknown> } | null)?.data || {}
+    powerRunningTaskCount.value = Number(data.running_task_count ?? 0)
+    powerPluginRunningTaskCount.value = data.plugin_running_task_count === null
+      ? null
+      : Number(data.plugin_running_task_count ?? 0)
+    powerSystemEnabled.value = Boolean(data.system_operation_enabled)
+    powerActiveOperationStatus.value = String(data.active_operation_status || '')
+  } catch (err) {
+    powerRunningTaskCount.value = null
+    powerPluginRunningTaskCount.value = null
+    powerSystemEnabled.value = false
+    powerActiveOperationStatus.value = ''
+    powerSummaryError.value = err instanceof Error ? err.message : t('common.feedback.requestError')
+  } finally {
+    powerSummaryLoading.value = false
+  }
+}
+
+async function handleHeaderPowerAction(operation: 'reboot' | 'shutdown') {
+  powerOperation.value = operation
+  powerReason.value = ''
+  powerShutdownConfirmation.value = ''
+  powerRunningTaskCount.value = null
+  powerPluginRunningTaskCount.value = null
+  powerSystemEnabled.value = false
+  powerActiveOperationStatus.value = ''
+  powerSummaryError.value = ''
+  powerDialogOpen.value = true
+  await loadPowerSummary()
+}
+
+async function submitHeaderPowerAction() {
+  if (!props.nodeUuid || !powerCanSubmit.value) return
+  powerSubmitting.value = true
+  const actionLabel = powerActionLabel.value
+  try {
+    const idempotencyKey = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `header-${powerOperation.value}-${Date.now()}`
+    await submitNodeSystemOperationApi(props.nodeUuid, {
+      operation: powerOperation.value,
+      idempotency_key: idempotencyKey,
+      reason: powerReason.value.trim() || undefined,
+    })
+    powerDialogOpen.value = false
+    message.showSuccess(null, `${actionLabel} ✓`)
+  } catch (err) {
+    showRequestError(message, null, err, t('common.feedback.operationFailed'))
+    await loadPowerSummary()
+  } finally {
+    powerSubmitting.value = false
+  }
+}
+
+function handleHeaderResetToken() {
+  confirmDialog(
+    t('node.list.messages.resetTokenConfirmTitle'),
+    t('node.list.messages.resetTokenConfirmText'),
+    () => {
+      void (async () => {
+        const code = await collectOperationTwoFactorCode()
+        if (code === null) return
+        nodeManagerApi.reset_token(null, props.nodeUuid, (token: string) => {
+          resetTokenResult.value = { flag: true, token, nodeName: baseInfo.value?.node_name || props.nodeUuid }
+        }, code)
+      })()
+    },
+    'warning',
+  )
+}
+
+function handleNodeDeleted(payload: { nodeUuids: string[]; uninstallingTasks: Array<{ nodeUuid: string; taskId: string }> }) {
+  if (payload.uninstallingTasks.length > 0) {
+    selectOperation('install')
+    return
+  }
+  void router.push({ name: 'nodeList' })
+}
 const {
   client,
   baseInfo,
@@ -196,13 +320,13 @@ async function loadNodeEffectivePermissions(uuid: string): Promise<void> {
     } else {
       nodeEffectivePermissions.value = []
       permissionsStatus.value = 'error'
-      permissionsError.value = '节点权限信息格式异常，已按最小可见性隐藏敏感功能'
+      permissionsError.value = t('node.control.permissions.invalidFormat')
     }
   } catch (err: unknown) {
     if (generation !== permissionsLoadGeneration) return
     nodeEffectivePermissions.value = []
     permissionsStatus.value = 'error'
-    permissionsError.value = err instanceof Error ? err.message : '加载节点权限失败，已隐藏受限功能'
+    permissionsError.value = err instanceof Error ? err.message : t('node.control.permissions.loadFailed')
   }
 }
 
@@ -222,11 +346,47 @@ function reloadEffectivePermissions(): void {
   void loadNodeEffectivePermissions(props.nodeUuid)
 }
 
-/** 仅访问授权面板声明该事件，其他面板不接收监听器，避免无谓的事件透传。 */
+const deleteState = computed(() => baseInfo.value?.delete_state || 'active')
+const showDeleteStateBanner = computed(() => (
+  deleteState.value === 'uninstalling' || deleteState.value === 'uninstall_failed'
+))
+
+const powerNodeName = computed(() => baseInfo.value?.node_name || props.nodeUuid)
+const powerActionLabel = computed(() => t(
+  powerOperation.value === 'reboot'
+    ? 'node.control.systemOperations.actions.reboot'
+    : 'node.control.systemOperations.actions.shutdown',
+))
+const powerHasActiveOperation = computed(() => Boolean(powerActiveOperationStatus.value))
+const powerTotalRunningTaskCount = computed(() => {
+  if (powerRunningTaskCount.value === null || powerPluginRunningTaskCount.value === null) return null
+  return powerRunningTaskCount.value + powerPluginRunningTaskCount.value
+})
+const powerCanSubmit = computed(() => (
+  online.value
+  && !powerSummaryLoading.value
+  && !powerSubmitting.value
+  && powerSystemEnabled.value
+  && powerTotalRunningTaskCount.value === 0
+  && !powerHasActiveOperation.value
+  && (powerOperation.value !== 'shutdown' || powerShutdownConfirmation.value === powerNodeName.value)
+))
+
+const configGuideNode = computed(() => ({
+  node_uuid: baseInfo.value?.node_uuid || props.nodeUuid,
+  node_name: baseInfo.value?.node_name || props.nodeUuid,
+  token: '<NODE_TOKEN>',
+  server_host: typeof window !== 'undefined' ? window.location.origin : '',
+}))
+
+/** 仅声明了专属事件的面板才接收监听器，避免无谓的事件透传。 */
 const panelListeners = computed<Record<string, () => void>>(() => {
   const listeners: Record<string, () => void> = {}
   if (activeOperationId.value === 'access-control') {
     listeners['permissions-changed'] = reloadEffectivePermissions
+  }
+  if (activeOperationId.value === 'overview') {
+    listeners['open-storage'] = () => selectOperation('storage')
   }
   return listeners
 })
@@ -239,7 +399,11 @@ const panelBindings = computed<Record<string, unknown>>(() => {
         && isNodeOperationVisible(findNodeOperation('install'), nodeEffectivePermissions.value, nodeSafeFlags.value),
     }
   }
-  if (activeOperationId.value === 'system-users') {
+  if (
+    activeOperationId.value === 'system-users'
+    || activeOperationId.value === 'access-control'
+    || activeOperationId.value === 'install'
+  ) {
     return { effectivePermissions: nodeEffectivePermissions.value }
   }
   return {}
@@ -274,7 +438,62 @@ watch(
       :connection-status="connectionStatus"
       :connection-error="connectionError"
       :reconnect-attempt="reconnectAttempt"
+      :effective-permissions="nodeEffectivePermissions"
+      @switch-node="handleSwitchNode"
+      @open-install="selectOperation('install')"
+      @open-upgrade="selectOperation('install')"
+      @open-config-guide="configGuideOpen = true"
+      @power-action="handleHeaderPowerAction"
+      @edit-node="editDialogOpen = true"
+      @reset-token="handleHeaderResetToken"
+      @delete-node="deleteDialogOpen = true"
     />
+
+    <v-alert
+      v-if="showDeleteStateBanner"
+      :type="deleteState === 'uninstall_failed' ? 'error' : 'warning'"
+      variant="tonal"
+      density="compact"
+      data-testid="node-delete-state-banner"
+    >
+      <div class="d-flex align-center justify-space-between flex-wrap ga-2 w-100">
+        <span>
+          {{ deleteState === 'uninstall_failed'
+            ? $t('node.control.deleteBanner.uninstallFailed')
+            : $t('node.control.deleteBanner.uninstalling') }}
+        </span>
+        <div class="d-flex align-center ga-2">
+          <v-btn
+            data-testid="delete-banner-view-progress"
+            size="x-small"
+            variant="tonal"
+            @click="selectOperation('install')"
+          >
+            {{ $t('node.control.deleteBanner.viewProgress') }}
+          </v-btn>
+          <template v-if="deleteState === 'uninstall_failed'">
+            <v-btn
+              data-testid="delete-banner-retry-uninstall"
+              size="x-small"
+              variant="tonal"
+              color="warning"
+              @click="deleteDialogOpen = true"
+            >
+              {{ $t('node.control.deleteBanner.retryUninstall') }}
+            </v-btn>
+            <v-btn
+              data-testid="delete-banner-skip-delete"
+              size="x-small"
+              variant="flat"
+              color="error"
+              @click="deleteDialogOpen = true"
+            >
+              {{ $t('node.control.deleteBanner.skipAndDelete') }}
+            </v-btn>
+          </template>
+        </div>
+      </div>
+    </v-alert>
 
     <v-alert
       v-if="permissionsStatus === 'error' && permissionsError"
@@ -285,7 +504,7 @@ watch(
     >
       <div class="d-flex align-center justify-space-between ga-2 w-100">
         <span>{{ permissionsError }}</span>
-        <v-btn size="x-small" variant="text" @click="loadNodeEffectivePermissions(nodeUuid)">重试</v-btn>
+        <v-btn size="x-small" variant="text" @click="loadNodeEffectivePermissions(nodeUuid)">{{ $t('node.control.permissions.retry') }}</v-btn>
       </div>
     </v-alert>
 
@@ -351,6 +570,135 @@ watch(
     </div>
 
     <host-slot slot-id="node.detail.tabs" :props="{ node: baseInfo }" />
+
+    <EditNodeDialog
+      v-if="editDialogOpen"
+      :flag="editDialogOpen"
+      :uuid="nodeUuid"
+      @close="editDialogOpen = false"
+      @success="editDialogOpen = false; client.refreshOverview()"
+    />
+    <DeleteNodeDialog
+      v-if="deleteDialogOpen"
+      v-model="deleteDialogOpen"
+      :targets="[{ uuid: nodeUuid, name: baseInfo?.node_name || nodeUuid, online }]"
+      @deleted="handleNodeDeleted"
+    />
+    <ResetTokenResultDialog
+      v-if="resetTokenResult.flag"
+      :flag="resetTokenResult.flag"
+      :token="resetTokenResult.token"
+      :node-name="resetTokenResult.nodeName"
+      @close="resetTokenResult.flag = false"
+    />
+    <NodeConfigGuideDialog
+      v-if="configGuideOpen"
+      :flag="configGuideOpen"
+      :node="configGuideNode"
+      mode="reset"
+      @close="configGuideOpen = false"
+    />
+    <v-dialog
+      v-if="powerDialogOpen"
+      v-model="powerDialogOpen"
+      max-width="520"
+      persistent
+      data-testid="header-power-dialog"
+    >
+      <v-card>
+        <v-card-title>{{ powerActionLabel }}</v-card-title>
+        <v-card-text>
+          <v-progress-linear v-if="powerSummaryLoading" indeterminate color="primary" class="mb-3" />
+          <p class="mb-1">{{ $t('node.control.systemOperations.details.node', { name: powerNodeName }) }}</p>
+          <p class="mb-1">
+            {{ $t('node.control.systemOperations.details.status', {
+              status: $t(online ? 'node.control.systemOperations.online' : 'node.control.systemOperations.offline'),
+            }) }}
+          </p>
+          <p class="mb-3">
+            {{ $t('node.control.systemOperations.details.runningTasks', {
+              count: powerSummaryLoading || powerTotalRunningTaskCount === null
+                ? $t('node.control.systemOperations.checking')
+                : powerTotalRunningTaskCount,
+            }) }}
+          </p>
+
+          <v-alert v-if="powerSummaryError" type="error" variant="tonal" density="compact" class="mb-3">
+            {{ powerSummaryError }}
+          </v-alert>
+          <v-alert v-else-if="!powerSummaryLoading && !powerSystemEnabled" type="warning" variant="tonal" density="compact" class="mb-3">
+            {{ $t('node.control.systemOperations.hints.disabled') }}
+          </v-alert>
+          <v-alert
+            v-else-if="!powerSummaryLoading && powerTotalRunningTaskCount !== null && powerTotalRunningTaskCount > 0"
+            type="warning"
+            variant="tonal"
+            density="compact"
+            class="mb-3"
+          >
+            {{ $t('node.control.systemOperations.hints.runningTasks', { count: powerTotalRunningTaskCount }) }}
+          </v-alert>
+          <v-alert
+            v-else-if="!powerSummaryLoading && powerHasActiveOperation"
+            type="warning"
+            variant="tonal"
+            density="compact"
+            class="mb-3"
+          >
+            {{ $t('node.control.systemOperations.hints.activeOperation') }}
+          </v-alert>
+
+          <v-alert
+            :type="powerOperation === 'shutdown' ? 'error' : 'warning'"
+            variant="tonal"
+            density="compact"
+            class="mb-3"
+          >
+            {{ powerOperation === 'shutdown'
+              ? $t('node.control.systemOperations.warnings.shutdown')
+              : $t('node.control.systemOperations.warnings.reboot') }}
+          </v-alert>
+
+          <v-text-field
+            v-model="powerReason"
+            density="compact"
+            variant="outlined"
+            :label="$t('node.control.systemOperations.reason')"
+            maxlength="512"
+            hide-details="auto"
+            class="mb-3"
+          />
+          <v-text-field
+            v-if="powerOperation === 'shutdown'"
+            v-model="powerShutdownConfirmation"
+            data-testid="power-shutdown-confirm-input"
+            density="compact"
+            variant="outlined"
+            :label="$t('node.control.systemOperations.shutdownConfirmation')"
+            :hint="powerNodeName"
+            persistent-hint
+          />
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn variant="text" :disabled="powerSubmitting" @click="powerDialogOpen = false">
+            {{ $t('common.actions.cancel') }}
+          </v-btn>
+          <v-btn
+            data-testid="power-confirm-submit"
+            :color="powerOperation === 'shutdown' ? 'error' : 'warning'"
+            variant="flat"
+            :loading="powerSubmitting"
+            :disabled="!powerCanSubmit"
+            @click="submitHeaderPowerAction"
+          >
+            {{ powerOperation === 'shutdown'
+              ? $t('node.control.systemOperations.confirmShutdown')
+              : $t('node.control.systemOperations.confirmReboot') }}
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
     </template>
   </section>
 </template>

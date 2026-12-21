@@ -16,6 +16,7 @@ import NodeGpuHealthPanel from './NodeGpuHealthPanel.vue'
 const stubs = {
   VAlert: { template: '<div class="alert"><slot /></div>' },
   VChip: { template: '<span class="chip"><slot /></span>' },
+  VBtnToggle: { props: ['modelValue'], emits: ['update:modelValue'], template: '<div><slot /></div>' },
   // 只透传 click，避免把 variant/size 等属性当作事件监听器绑定。
   VBtn: {
     props: ['disabled', 'loading'],
@@ -92,6 +93,8 @@ describe('NodeGpuHealthPanel', () => {
     expect(wrapper.find('svg').exists()).toBe(true)
     expect(wrapper.findAll('line')).toHaveLength(1)
     expect(wrapper.text()).toContain('GPU0 ↔ GPU1 · NV12 · 12')
+    ;(wrapper.vm as unknown as { topologyView: 'graph' | 'matrix' }).topologyView = 'matrix'
+    await flushPromises()
     expect(wrapper.text()).toContain('NV12')
   })
 

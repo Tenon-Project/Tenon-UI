@@ -116,6 +116,11 @@ const stubs = {
     emits: ['update:modelValue'],
     template: '<select :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)" />',
   },
+  'v-autocomplete': {
+    props: ['modelValue'],
+    emits: ['update:modelValue'],
+    template: '<input :value="modelValue ?? \'\'" @input="$emit(\'update:modelValue\', $event.target.value)" />',
+  },
   'v-divider': { template: '<hr />' },
 }
 

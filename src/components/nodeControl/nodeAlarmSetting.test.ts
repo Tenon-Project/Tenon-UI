@@ -72,6 +72,7 @@ const stubs = {
   'v-table': { template: '<table><slot /></table>' },
   'v-icon': { template: '<i><slot /></i>' },
   'v-alert': { template: '<div><slot /></div>' },
+  'v-skeleton-loader': { template: '<div data-testid="skeleton-stub" />' },
 }
 
 describe('nodeAlarmSetting', () => {
@@ -184,5 +185,38 @@ describe('nodeAlarmSetting', () => {
 
     expect(wrapper.text()).toContain('node.control.alarm.empty.noDisks')
     expect(wrapper.find('button[disabled]').exists()).toBe(true)
+  })
+
+  it('dims and disables sections when alarmEnabled is false, and supports unsaved badge + reset', async () => {
+    const wrapper = mount(NodeAlarmSetting, {
+      props: { node_uuid: 'node-123' },
+      global: {
+        mocks: {
+          $t: (key: string) => TRANSLATIONS[key] || key,
+        },
+        stubs,
+      },
+    })
+
+    await nextTick()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await nextTick()
+
+    expect(wrapper.find('[data-testid="alarm-unsaved-badge"]').exists()).toBe(false)
+
+    const vm = wrapper.vm as any
+    vm.settings.enable = false
+    vm.settings.delay_seconds = 999
+    await nextTick()
+
+    expect(wrapper.findAll('.alarm-section--dimmed')).toHaveLength(3)
+    expect(wrapper.find('[data-testid="alarm-unsaved-badge"]').exists()).toBe(true)
+
+    await wrapper.find('[data-testid="alarm-reset-btn"]').trigger('click')
+    await nextTick()
+
+    expect(vm.settings.enable).toBe(true)
+    expect(vm.settings.delay_seconds).toBe(360)
+    expect(wrapper.find('[data-testid="alarm-unsaved-badge"]').exists()).toBe(false)
   })
 })

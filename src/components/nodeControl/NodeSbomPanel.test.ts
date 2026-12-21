@@ -4,6 +4,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const api = vi.hoisted(() => ({ createNodeSbomArtifactApi: vi.fn(), downloadNodeSbomArtifactApi: vi.fn(), listNodeSbomArtifactsApi: vi.fn() }))
 vi.mock('@/shared/api/node_manager', () => api)
 vi.mock('@/scripts/utils/message', () => ({ default: { showSuccess: vi.fn(), showError: vi.fn() } }))
+vi.mock('vue-i18n', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('vue-i18n')>()),
+  useI18n: () => ({ t: (key: string) => key }),
+}))
 
 import NodeSbomPanel from './NodeSbomPanel.vue'
 
@@ -14,6 +18,8 @@ const stubs = {
   VListItemTitle: { template: '<strong><slot /></strong>' }, VListItemSubtitle: { template: '<small><slot /></small>' },
   VSelect: { props: ['modelValue'], template: '<select :value="modelValue"><slot /></select>' },
   VBtn: { template: '<button @click="$emit(\'click\')"><slot /></button>' },
+  VTooltip: { template: '<span><slot name="activator" :props="{}" /><slot /></span>' },
+  VIcon: true,
 }
 
 describe('NodeSbomPanel', () => {
@@ -26,7 +32,7 @@ describe('NodeSbomPanel', () => {
   })
 
   it('loads and generates SBOM only through the shared node API', async () => {
-    const wrapper = mount(NodeSbomPanel, { props: { nodeUuid: 'node-1' }, global: { stubs } })
+    const wrapper = mount(NodeSbomPanel, { props: { nodeUuid: 'node-1' }, global: { stubs, mocks: { $t: (key: string) => key } } })
     await flushPromises()
     expect(api.listNodeSbomArtifactsApi).toHaveBeenCalledWith('node-1')
     await wrapper.find('[data-testid="sbom-generate"]').trigger('click')

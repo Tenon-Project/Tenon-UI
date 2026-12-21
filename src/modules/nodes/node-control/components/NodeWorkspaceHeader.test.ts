@@ -12,9 +12,16 @@ import NodeWorkspaceHeader from './NodeWorkspaceHeader.vue'
 
 const stubs = {
   VIcon: true,
-  VChip: { template: '<span><slot /></span>' },
-  VBtn: { template: '<button><slot /></button>' },
+  VChip: { template: '<span v-bind="$attrs"><slot /></span>' },
+  VBtn: { template: '<button v-bind="$attrs"><slot /></button>' },
   VTooltip: { template: '<span><slot name="activator" :props="{}" /><slot /></span>' },
+  VMenu: { template: '<span><slot name="activator" :props="{}" /><slot /></span>' },
+  VList: { template: '<div><slot /></div>' },
+  VListItem: { props: ['title'], template: '<div v-bind="$attrs">{{ title }}<slot /></div>' },
+  VListItemTitle: { template: '<span><slot /></span>' },
+  VCard: { template: '<div><slot /></div>' },
+  VTextField: { template: '<input />' },
+  VProgressLinear: { template: '<div />' },
   VAlert: { template: '<div><slot /></div>' },
   RouterLink: { template: '<a><slot /></a>' },
 }
@@ -54,5 +61,58 @@ describe('NodeWorkspaceHeader', () => {
 
     expect(writeText).toHaveBeenCalledWith('node-from-base-info')
     expect(message.showSuccess).toHaveBeenCalledWith(null, '复制节点UUID成功')
+  })
+
+  it('shows maintenance remaining duration, gates reboot/shutdown separately, exposes config guide, and emits open-upgrade', async () => {
+    i18n.global.locale.value = 'zh-CN'
+    const futureIso = new Date(Date.now() + 95 * 60_000).toISOString()
+    const wrapper = mount(NodeWorkspaceHeader, {
+      props: {
+        nodeUuid: 'node-1',
+        online: true,
+        effectivePermissions: ['node.view', 'node.power.reboot'],
+        baseInfo: {
+          node_uuid: 'node-1',
+          node_name: 'edge-01',
+          node_online: true,
+          node_description: '',
+          node_group: '',
+          node_group_id: null,
+          node_tags: [],
+          safe_flags: {},
+          node_system_info: null,
+          agent_version: '1.0.0',
+          latest_agent_version: '1.2.3',
+          upgrade_available: true,
+          maintenance_window: {
+            window_id: 'mw-1',
+            status: 'active',
+            expires_at: futureIso,
+          },
+        },
+      },
+      global: { plugins: [i18n], stubs },
+    })
+
+    // Maintenance badge includes remaining duration
+    const maintBadge = wrapper.get('[data-testid="header-maintenance-badge"]')
+    expect(maintBadge.text()).toContain('维护模式')
+    expect(maintBadge.text()).toMatch(/1h \d+m/)
+
+    // Power menu exposes reboot only (not shutdown)
+    expect(wrapper.find('[data-testid="header-power-reboot"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="header-power-shutdown"]').exists()).toBe(false)
+
+    // Upgrade badge displays target version and emits open-upgrade
+    const upgradeBadge = wrapper.get('[data-testid="header-upgrade-badge"]')
+    expect(upgradeBadge.text()).toContain('1.2.3')
+    await upgradeBadge.trigger('click')
+    expect(wrapper.emitted('open-upgrade')).toHaveLength(1)
+
+    // Config guide menu item emits open-config-guide
+    await wrapper.get('[data-testid="header-config-guide"]').trigger('click')
+    expect(wrapper.emitted('open-config-guide')).toHaveLength(1)
+
+    wrapper.unmount()
   })
 })

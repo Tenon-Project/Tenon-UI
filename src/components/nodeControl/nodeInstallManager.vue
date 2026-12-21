@@ -1,13 +1,17 @@
 <script setup lang="ts">
 import InstallProgressPanel from '@/components/nodeControl/InstallProgressPanel.vue'
+import NodeAgentUpgradeBanner from '@/components/nodeControl/NodeAgentUpgradeBanner.vue'
+import SshCredentialDialog from '@/components/nodeControl/SshCredentialDialog.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { usePanelRefresh } from '@/modules/nodes/node-control/composables/usePanelRefresh'
 import { displayBrowserDateTime } from '@/shared/time/datetime'
 import dialogs from '@/scripts/utils/dialogs'
 import message from '@/scripts/utils/message'
 import { showRequestError } from '@/scripts/utils/apiError'
 import { collectOperationTwoFactorCode } from '@/shared/two-factor/operationGate'
 import { isSameUuid } from '@/shared/utils/uuid'
+import type { NodeControlBaseInfo } from '@/modules/nodes/node-control/protocol'
 import {
   cancelNodeInstallApi,
   deleteNodeInstallCredentialApi,
@@ -15,6 +19,7 @@ import {
   getNodeInstallTaskApi,
   listNodeInstallTasksApi,
   startNodeInstallApi,
+  testNodeInstallCredentialApi,
   type NodeInstallAction,
   type NodeInstallAuthMethod,
   type NodeInstallCredentialSnapshot,
@@ -40,7 +45,9 @@ const { t, te } = useI18n()
 type InstallFormState = {
   action: NodeInstallAction
   useSavedCredential: boolean
+  saveCredential: boolean
   allowUnknownHost: boolean
+  enableDocker: boolean
   provisionSshKey: boolean
   autoElevateRoot: boolean
   ssh: {
@@ -54,22 +61,47 @@ type InstallFormState = {
   }
 }
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   nodeUuid: string
-}>()
+  baseInfo?: NodeControlBaseInfo | null
+  online?: boolean
+  canEdit?: boolean
+  effectivePermissions?: readonly string[] | null
+}>(), {
+  baseInfo: null,
+  online: false,
+  canEdit: true,
+  effectivePermissions: null,
+})
+
+const effectiveCanEdit = computed(() => {
+  if (props.effectivePermissions) {
+    return props.effectivePermissions.includes('*') || props.effectivePermissions.includes('node.edit')
+  }
+  return props.canEdit
+})
 
 const loading = ref(false)
 const starting = ref(false)
 const deletingCredential = ref(false)
+const testingCredential = ref(false)
+const credentialDialogOpen = ref(false)
 const cancelingTaskId = ref('')
 const taskLoading = ref(false)
 const taskDetailLoading = ref(false)
 const savedCredential = ref<NodeInstallCredentialSnapshot>({ exists: false })
 const progressId = ref('')
 const tasks = ref<NodeInstallTaskItem[]>([])
+const taskPage = ref(1)
+const taskMaxPage = ref(1)
+const TASK_PAGE_SIZE = 20
 const selectedTaskId = ref('')
 const selectedTask = ref<NodeInstallTaskDetail | null>(null)
 const privateKeyFileInput = ref<HTMLInputElement | null>(null)
+const showPassword = ref(false)
+const showPassphrase = ref(false)
+const formShellRef = ref<HTMLFormElement | null>(null)
+const detailSectionRef = ref<HTMLElement | null>(null)
 let streamClient: NodeInstallTaskStreamClient | null = null
 let listRevision = 0
 let detailRevision = 0
@@ -81,8 +113,10 @@ const streamFailed = ref(false)
 const form = reactive<InstallFormState>({
   action: 'install',
   useSavedCredential: false,
+  saveCredential: true,
   allowUnknownHost: false,
-  provisionSshKey: false,
+  enableDocker: false,
+  provisionSshKey: true,
   autoElevateRoot: true,
   ssh: {
     host: '',
@@ -119,19 +153,50 @@ const liveLogs = computed(() => {
   return task.log ? [task.log] : []
 })
 const latestInstallTask = computed<NodeInstallTaskItem | null>(() => (
-  tasks.value.find((task) => task.task_id && Number(task.action) !== 3) ?? null
+  tasks.value.find((task) => Boolean(task.task_id)) ?? null
 ))
 
+const startButtonLabel = computed(() => {
+  if (form.action === 'reinstall') return t('node.control.install.actions.startReinstall')
+  if (form.action === 'uninstall') return t('node.control.install.actions.startUninstall')
+  return t('node.control.install.actions.start')
+})
+
+const nodeUpgradeEnabled = computed(() => Boolean(props.baseInfo?.safe_flags?.node_upgrade))
+const nodeOsType = computed(() => String(props.baseInfo?.node_system_info?.system_type || ''))
+
+const canProvisionSshKey = computed(() => (
+  form.action !== 'uninstall'
+  && (form.useSavedCredential ? savedCredential.value?.auth_method === 1 : form.ssh.auth_method === 'password')
+))
+
+const savedCredentialEndpoint = computed(() => {
+  if (!hasSavedCredential.value) return ''
+  const user = savedCredential.value.username || '--'
+  const host = savedCredential.value.host || '--'
+  const port = savedCredential.value.port || 22
+  return `${user}@${host}:${port}`
+})
+
 const actionOptions = computed(() => [
-  { title: t('node.control.install.actions.install'), value: 'install' },
-  { title: t('node.control.install.actions.reinstall'), value: 'reinstall' },
-  { title: t('node.control.install.actions.uninstall'), value: 'uninstall' },
+  { title: t('node.control.install.actions.install'), value: 'install' as NodeInstallAction },
+  { title: t('node.control.install.actions.reinstall'), value: 'reinstall' as NodeInstallAction },
+  { title: t('node.control.install.actions.uninstall'), value: 'uninstall' as NodeInstallAction },
 ])
 
 const authMethodOptions = computed(() => [
-  { title: t('node.control.install.authMethods.password'), value: 'password' },
-  { title: t('node.control.install.authMethods.privateKey'), value: 'private_key' },
+  { title: t('node.control.install.authMethods.password'), value: 'password' as NodeInstallAuthMethod },
+  { title: t('node.control.install.authMethods.privateKey'), value: 'private_key' as NodeInstallAuthMethod },
 ])
+
+const taskTableLabels = computed(() => ({
+  '--label-time': JSON.stringify(t('node.control.install.tasks.fields.time')),
+  '--label-action': JSON.stringify(t('node.control.install.tasks.fields.action')),
+  '--label-status': JSON.stringify(t('node.control.install.tasks.fields.status')),
+  '--label-target': JSON.stringify(t('node.control.install.tasks.fields.target')),
+  '--label-result': JSON.stringify(t('node.control.install.tasks.fields.result')),
+  '--label-actions': JSON.stringify(t('node.control.install.tasks.fields.actions')),
+}))
 
 function clearValidationErrors() {
   generalErrors.value = []
@@ -201,6 +266,16 @@ function formatLogTime(raw: string | null | undefined): string {
   return formatInstallLogTime(raw)
 }
 
+async function copyText(text: string, successKey: string) {
+  if (!text) return
+  try {
+    await navigator.clipboard.writeText(text)
+    message.showSuccess(null, t(successKey))
+  } catch {
+    message.showError(null, t('common.feedback.operationFailed'))
+  }
+}
+
 async function copySelectedTaskLogs() {
   if (!selectedTaskLogs.value.length) return
   const text = selectedTaskLogs.value
@@ -211,12 +286,13 @@ async function copySelectedTaskLogs() {
       return [time ? `[${time}]` : '', step ? `[${step}]` : '', msg].filter(Boolean).join(' ')
     })
     .join('\n')
-  try {
-    await navigator.clipboard.writeText(text)
-    message.showSuccess(null, t('node.control.install.wizard.copiedLogs'))
-  } catch {
-    message.showError(null, t('common.feedback.operationFailed'))
-  }
+  await copyText(text, 'node.control.install.wizard.copiedLogs')
+}
+
+async function copyFingerprint() {
+  const fingerprint = savedCredential.value?.host_key_sha256
+  if (!fingerprint) return
+  await copyText(fingerprint, 'common.feedback.copySuccess')
 }
 
 function formatAuthMethod(method: number | string | undefined): string {
@@ -301,6 +377,23 @@ async function importPrivateKeyFile(event: Event) {
   }
 }
 
+function focusFirstInvalidField() {
+  const root = formShellRef.value
+  if (!root) return
+  const orderedNames = [
+    hostErrors.value.length ? 'ssh_host' : '',
+    portErrors.value.length ? 'ssh_port' : '',
+    usernameErrors.value.length ? 'ssh_username' : '',
+    authMethodErrors.value.length ? 'ssh_auth_method' : '',
+    passwordErrors.value.length ? 'ssh_password' : '',
+    privateKeyErrors.value.length ? 'ssh_private_key' : '',
+  ].filter(Boolean)
+  const firstName = orderedNames[0]
+  if (!firstName) return
+  const target = root.querySelector<HTMLElement>(`[name="${firstName}"]`)
+  target?.focus()
+}
+
 function validateForm(): boolean {
   clearValidationErrors()
 
@@ -332,33 +425,46 @@ function validateForm(): boolean {
     privateKeyErrors.value = [t('node.control.install.validation.privateKeyRequired')]
   }
 
-  return !hostErrors.value.length
+  const valid = !hostErrors.value.length
     && !portErrors.value.length
     && !usernameErrors.value.length
     && !authMethodErrors.value.length
     && !passwordErrors.value.length
     && !privateKeyErrors.value.length
+
+  if (!valid) {
+    void nextTick(focusFirstInvalidField)
+  }
+  return valid
 }
 
 async function loadCredential() {
   try {
     const response = await getNodeInstallCredentialApi(props.nodeUuid)
     savedCredential.value = extractResponseData<NodeInstallCredentialSnapshot>(response)
+    if (!savedCredential.value?.exists && form.useSavedCredential) {
+      form.useSavedCredential = false
+    }
   } catch (error) {
     showRequestError(message, null, error, t('common.feedback.operationFailed'))
   }
 }
 
-async function loadTasks(selectFirst = true) {
+async function loadTasks(selectFirst = true, page = taskPage.value) {
   const request = ++listRevision
   const before = eventRevision
   taskLoading.value = true
   try {
-    const response = await listNodeInstallTasksApi(props.nodeUuid, { page: 1, pageSize: 20 })
-    const data = extractResponseData<{ list?: NodeInstallTaskItem[] }>(response)
+    const response = await listNodeInstallTasksApi(props.nodeUuid, { page, pageSize: TASK_PAGE_SIZE })
+    const data = extractResponseData<{ list?: NodeInstallTaskItem[]; maxPage?: number; currentPage?: number; total?: number }>(response)
     const nextTasks = Array.isArray(data?.list) ? data.list.map((task) => normalizeTaskItem(task)) : []
     if (request !== listRevision || before !== eventRevision) return
     tasks.value = nextTasks
+    const computedMaxPage = typeof data?.maxPage === 'number' && data.maxPage > 0
+      ? data.maxPage
+      : Math.max(1, Math.ceil(Number(data?.total ?? nextTasks.length) / TASK_PAGE_SIZE))
+    taskMaxPage.value = computedMaxPage
+    taskPage.value = typeof data?.currentPage === 'number' && data.currentPage > 0 ? data.currentPage : page
     if ((selectFirst || !selectedTaskId.value) && nextTasks.length > 0) {
       await loadTaskDetail(String(nextTasks[0].task_id || ''))
     } else if (nextTasks.length === 0) {
@@ -369,6 +475,11 @@ async function loadTasks(selectFirst = true) {
   } finally {
     if (request === listRevision) taskLoading.value = false
   }
+}
+
+function handleTaskPageChange(nextPage: number) {
+  taskPage.value = nextPage
+  void loadTasks(false, nextPage)
 }
 
 async function loadTaskDetail(taskId: string) {
@@ -411,6 +522,7 @@ async function reloadTaskData(): Promise<void> {
   if (selectedTaskId.value) {
     await loadTaskDetail(selectedTaskId.value)
   }
+  markRefreshed()
 }
 
 async function refreshAll() {
@@ -452,18 +564,36 @@ async function initialize() {
     loadCredential(),
     loadTasks(true),
   ])
+  markRefreshed()
   await ensureStreamClient()
 }
 
+function handleStartClick(event?: Event) {
+  event?.preventDefault()
+  void startInstall()
+}
+
 async function startInstall() {
+  if (!effectiveCanEdit.value || starting.value) return
   if (!validateForm()) {
     message.showError(null, t('node.control.install.validation.failed'))
     return
   }
 
+  const confirmTitle = form.action === 'uninstall'
+    ? t('node.control.install.messages.uninstallConfirmTitle')
+    : form.action === 'reinstall'
+      ? t('node.control.install.messages.reinstallConfirmTitle')
+      : t('node.control.install.messages.startConfirmTitle')
+  const confirmText = form.action === 'uninstall'
+    ? t('node.control.install.messages.uninstallConfirmText')
+    : form.action === 'reinstall'
+      ? t('node.control.install.messages.reinstallConfirmText')
+      : t('node.control.install.messages.startConfirmText')
+
   const confirmed = await dialogs.confirm(
-    t('node.control.install.messages.startConfirmTitle'),
-    t('node.control.install.messages.startConfirmText'),
+    confirmTitle,
+    confirmText,
     'warning',
   )
   if (!confirmed) return
@@ -477,9 +607,11 @@ async function startInstall() {
       action: form.action,
       code,
       allow_unknown_host: form.allowUnknownHost,
-      ...(form.provisionSshKey && (form.action !== 'uninstall' && (form.useSavedCredential ? savedCredential.value?.auth_method === 1 : form.ssh.auth_method === 'password')) ? { provision_ssh_key: true } : {}),
+      ...(form.action !== 'uninstall' && form.enableDocker ? { enable_docker: true } : {}),
+      ...(form.provisionSshKey && canProvisionSshKey.value ? { provision_ssh_key: true } : {}),
       auto_elevate_root: form.autoElevateRoot,
       use_saved_credential: form.useSavedCredential,
+      ...(!form.useSavedCredential ? { save_credential: form.saveCredential } : {}),
     }
     if (!form.useSavedCredential) {
       payload.ssh = {
@@ -499,7 +631,6 @@ async function startInstall() {
       loadCredential(),
       loadTasks(false),
     ])
-    form.provisionSshKey = false
     if (data?.task_id) {
       await loadTaskDetail(String(data.task_id))
     }
@@ -511,7 +642,7 @@ async function startInstall() {
 }
 
 async function cancelTask(task: NodeInstallTaskItem) {
-  if (!task.task_id) return
+  if (!effectiveCanEdit.value || !task.task_id) return
   const confirmed = await dialogs.confirm(
     t('node.control.install.messages.cancelConfirmTitle'),
     t('node.control.install.messages.cancelConfirmText'),
@@ -534,7 +665,35 @@ async function cancelTask(task: NodeInstallTaskItem) {
   }
 }
 
+async function testSavedCredential() {
+  if (!effectiveCanEdit.value || !hasSavedCredential.value || testingCredential.value) return
+  testingCredential.value = true
+  try {
+    const res = await testNodeInstallCredentialApi(props.nodeUuid, {
+      use_saved_credential: true,
+      allow_unknown_host: form.allowUnknownHost,
+    })
+    const msg = (res as { message?: string })?.message || t('node.control.install.credential.testSuccess')
+    message.showSuccess(null, msg)
+  } catch (error) {
+    showRequestError(message, null, error, t('node.control.install.credential.testFailed'))
+  } finally {
+    testingCredential.value = false
+  }
+}
+
+function handleCredentialSaved(snapshot: NodeInstallCredentialSnapshot) {
+  savedCredential.value = { ...snapshot, exists: true }
+}
+
+async function handleUpgradeSshTaskStarted(taskId: string) {
+  progressId.value = taskId
+  await loadTasks(false)
+  await loadTaskDetail(taskId)
+}
+
 async function deleteCredential() {
+  if (!effectiveCanEdit.value) return
   const confirmed = await dialogs.confirm(
     t('node.control.install.messages.deleteConfirmTitle'),
     t('node.control.install.messages.deleteConfirmText'),
@@ -549,6 +708,7 @@ async function deleteCredential() {
   try {
     await deleteNodeInstallCredentialApi(props.nodeUuid, code)
     savedCredential.value = { exists: false }
+    form.useSavedCredential = false
     message.showSuccess(null, t('node.control.install.messages.deleteSuccess'))
   } catch (error) {
     showRequestError(message, null, error, t('common.feedback.operationFailed'))
@@ -557,9 +717,14 @@ async function deleteCredential() {
   }
 }
 
-function selectTask(task: NodeInstallTaskItem) {
+function selectTask(task: NodeInstallTaskItem, scrollToDetail = false) {
   if (!task.task_id) return
   void loadTaskDetail(task.task_id)
+  if (scrollToDetail) {
+    void nextTick(() => {
+      detailSectionRef.value?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    })
+  }
 }
 
 /** 重试会生成新任务：进度面板跟随新任务，任务列表同步选中它。 */
@@ -569,15 +734,48 @@ async function followRetry(taskId: string) {
 }
 
 watch(
+  () => form.ssh.auth_method,
+  () => {
+    authMethodErrors.value = []
+  },
+)
+
+watch(
+  () => form.action,
+  (nextAction) => {
+    form.saveCredential = nextAction !== 'uninstall'
+  },
+)
+
+watch(
   () => props.nodeUuid,
   () => {
     listRevision++
     detailRevision++
     progressId.value = ''
     tasks.value = []
+    taskPage.value = 1
+    taskMaxPage.value = 1
     setSelectedTask(null)
     if (!props.nodeUuid) return
     void initialize()
+  },
+)
+
+const { markRefreshed } = usePanelRefresh(
+  () => { void reloadTaskData() },
+  {
+    resume: () => {
+      if (!streamClient && props.nodeUuid) {
+        void ensureStreamClient()
+      }
+    },
+    pause: () => {
+      if (streamClient) {
+        streamClient.close()
+        streamClient = null
+      }
+    },
   },
 )
 
@@ -624,18 +822,26 @@ onBeforeUnmount(() => {
         </v-card-text>
       </v-card>
     </v-dialog>
+
+    <SshCredentialDialog
+      v-model="credentialDialogOpen"
+      :node-uuid="nodeUuid"
+      :initial-credential="savedCredential"
+      @saved="handleCredentialSaved"
+    />
+
     <header class="node-install-panel__toolbar">
-      <div>
-        <div class="node-install-panel__title">
-          <v-icon icon="mdi-cloud-download-outline" size="18" />
-          <span>{{ t('node.control.install.sections.form') }}</span>
-        </div>
+      <div class="node-install-panel__title">
+        <v-icon icon="mdi-cloud-download-outline" size="18" class="node-install-panel__title-icon" />
+        <span>{{ t('node.control.tabs.install') }}</span>
       </div>
       <div class="node-install-panel__toolbar-actions">
         <v-btn
           data-testid="node-install-refresh"
           :loading="loading"
-          variant="text"
+          size="small"
+          variant="tonal"
+          color="primary"
           prepend-icon="mdi-refresh"
           @click="refreshAll"
         >
@@ -644,249 +850,473 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <v-alert
-      v-if="generalErrors.length"
-      type="warning"
-      variant="tonal"
-      density="comfortable"
-    >
-      {{ generalErrors[0] }}
-    </v-alert>
+    <NodeAgentUpgradeBanner
+      :node-uuid="nodeUuid"
+      :online="online"
+      :agent-version="baseInfo?.agent_version || ''"
+      :latest-agent-version="baseInfo?.latest_agent_version || ''"
+      :upgrade-available="Boolean(baseInfo?.upgrade_available)"
+      :has-saved-credential="hasSavedCredential"
+      :node-upgrade-enabled="nodeUpgradeEnabled"
+      :os-type="nodeOsType"
+      @ssh-task-started="handleUpgradeSshTaskStarted"
+    />
 
-    <div class="node-install-form" data-testid="node-install-form-shell">
-      <div class="node-install-form__primary-row" data-testid="node-install-primary-row">
-        <v-select
-          v-model="form.action"
-          class="node-install-form__action"
-          variant="outlined"
-          density="comfortable"
-          hide-details
-          :items="actionOptions"
-          item-title="title"
-          item-value="value"
-          :label="t('node.control.install.form.action')"
-        />
-        <v-switch
-          v-model="form.useSavedCredential"
-          class="node-install-form__switch"
-          color="primary"
-          hide-details
-          inset
-          :disabled="!hasSavedCredential"
-          :label="t('node.control.install.form.useSavedCredential')"
-        />
-      </div>
-
-      <div
-        v-if="!form.useSavedCredential"
-        class="node-install-form__fields"
-        data-testid="node-install-ssh-fields"
+    <div class="node-install-workspace">
+      <form
+        ref="formShellRef"
+        class="node-install-surface node-install-form"
+        data-testid="node-install-form-shell"
+        aria-labelledby="node-install-form-heading"
+        novalidate
+        @submit.prevent="startInstall"
       >
-        <v-text-field
-          v-model="form.ssh.host"
-          class="node-install-form__host"
-          variant="outlined"
-          density="comfortable"
-          hide-details="auto"
-          required
-          :error-messages="hostErrors"
-          :label="t('node.control.install.form.host')"
-          @update:model-value="hostErrors = []"
-        />
-        <v-text-field
-          v-model="form.ssh.port"
-          type="number"
-          variant="outlined"
-          density="comfortable"
-          hide-details="auto"
-          required
-          :error-messages="portErrors"
-          :label="t('node.control.install.form.port')"
-          @update:model-value="portErrors = []"
-        />
-        <v-text-field
-          v-model="form.ssh.username"
-          variant="outlined"
-          density="comfortable"
-          hide-details="auto"
-          required
-          :error-messages="usernameErrors"
-          :label="t('node.control.install.form.username')"
-          @update:model-value="usernameErrors = []"
-        />
-        <v-select
-          v-model="form.ssh.auth_method"
-          variant="outlined"
-          density="comfortable"
-          hide-details="auto"
-          required
-          :items="authMethodOptions"
-          item-title="title"
-          item-value="value"
-          :error-messages="authMethodErrors"
-          :label="t('node.control.install.form.authMethod')"
-          @update:model-value="authMethodErrors = []"
-        />
-        <v-text-field
-          v-if="form.ssh.auth_method === 'private_key'"
-          v-model="form.ssh.passphrase"
-          data-testid="node-install-passphrase-field"
-          type="password"
-          variant="outlined"
-          density="comfortable"
-          hide-details="auto"
-          :label="t('node.control.install.form.passphrase')"
-        />
-        <v-text-field
-          v-if="form.ssh.auth_method === 'password'"
-          v-model="form.ssh.password"
-          class="node-install-form__secret"
-          type="password"
-          variant="outlined"
-          density="comfortable"
-          hide-details="auto"
-          required
-          :error-messages="passwordErrors"
-          :label="t('node.control.install.form.password')"
-          @update:model-value="passwordErrors = []"
-        />
-        <div
-          v-else
-          class="node-install-form__private-key-row node-install-form__wide-row"
-          data-testid="node-install-private-key-row"
-        >
-          <div class="node-install-form__private-key-tools">
-            <v-btn
-              data-testid="node-install-import-private-key"
-              variant="tonal"
-              size="small"
-              prepend-icon="mdi-file-key-outline"
-              @click="openPrivateKeyFilePicker"
-            >
-              {{ t('node.control.install.actions.importPrivateKey') }}
-            </v-btn>
-            <input
-              ref="privateKeyFileInput"
-              data-testid="node-install-private-key-file"
-              class="node-install-form__file-input"
-              type="file"
-              @change="importPrivateKeyFile"
-            />
+        <div class="node-install-surface__header">
+          <div id="node-install-form-heading" class="node-install-panel__title node-install-panel__title--small">
+            <v-icon icon="mdi-tune-variant" size="16" class="node-install-panel__title-icon" />
+            <span>{{ t('node.control.install.sections.form') }}</span>
           </div>
-          <v-textarea
-            v-model="form.ssh.private_key"
-            class="node-install-form__private-key"
-            data-testid="node-install-private-key-textarea"
-            variant="outlined"
-            density="comfortable"
-            hide-details="auto"
-            rows="3"
-            no-resize
-            required
-            :error-messages="privateKeyErrors"
-            :label="t('node.control.install.form.privateKey')"
-            @update:model-value="privateKeyErrors = []"
+          <v-switch
+            v-model="form.useSavedCredential"
+            class="node-install-form__saved-switch"
+            color="primary"
+            density="compact"
+            hide-details
+            inset
+            :disabled="!hasSavedCredential"
+            :label="t('node.control.install.form.useSavedCredential')"
           />
         </div>
-      </div>
 
-      <div class="node-install-form__action-row" data-testid="node-install-action-row">
-        <v-switch
-          v-model="form.allowUnknownHost"
-          class="node-install-form__switch"
-          color="primary"
-          hide-details
-          inset
-          :label="t('node.control.install.form.allowUnknownHost')"
-        />
-        <v-switch v-if="form.action !== 'uninstall' && (form.useSavedCredential ? savedCredential?.auth_method === 1 : form.ssh.auth_method === 'password')" v-model="form.provisionSshKey"
-          color="primary" density="compact" hide-details inset
-          :label="t('node.control.install.form.provisionSshKey')" />
-        <v-switch v-model="form.autoElevateRoot"
-          class="node-install-form__switch"
-          color="primary"
-          hide-details
-          inset
-          :label="t('node.control.install.form.autoElevateRoot')"
-          :hint="t('node.control.install.form.autoElevateRootHint')"
-          persistent-hint
-        />
-        <v-btn
-          data-testid="node-install-start"
-          color="primary"
-          prepend-icon="mdi-rocket-launch-outline"
-          :loading="starting"
-          :disabled="!!activeTask || (form.useSavedCredential && !hasSavedCredential)"
-          @click="startInstall"
+        <v-alert
+          v-if="!effectiveCanEdit"
+          type="info"
+          variant="tonal"
+          density="compact"
+          data-testid="node-install-readonly-hint"
         >
-          {{ t('node.control.install.actions.start') }}
-        </v-btn>
-      </div>
+          {{ t('node.control.install.messages.readOnlySshHint') }}
+        </v-alert>
+
+        <v-alert
+          v-if="generalErrors.length"
+          type="warning"
+          variant="tonal"
+          density="compact"
+          role="alert"
+        >
+          {{ generalErrors[0] }}
+        </v-alert>
+
+        <div class="node-install-form__primary-row" data-testid="node-install-primary-row">
+          <span class="node-install-form__row-label">{{ t('node.control.install.form.action') }}</span>
+          <fieldset class="node-install-fieldset">
+            <legend class="node-install-sr-only">{{ t('node.control.install.form.action') }}</legend>
+            <div class="node-install-segmented">
+              <label
+                v-for="option in actionOptions"
+                :key="option.value"
+                class="node-install-segmented__item"
+                :class="{
+                  'node-install-segmented__item--active': form.action === option.value,
+                  'node-install-segmented__item--danger': form.action === option.value && option.value === 'uninstall',
+                }"
+              >
+                <input
+                  v-model="form.action"
+                  class="node-install-sr-only"
+                  type="radio"
+                  name="install_action"
+                  :value="option.value"
+                />
+                <span>{{ option.title }}</span>
+              </label>
+            </div>
+          </fieldset>
+        </div>
+
+        <div
+          v-if="form.useSavedCredential && hasSavedCredential"
+          class="node-install-form__saved-banner"
+        >
+          <v-icon icon="mdi-shield-check-outline" size="16" color="primary" />
+          <span class="node-install-panel__mono">{{ savedCredentialEndpoint }}</span>
+          <v-chip size="x-small" variant="tonal" color="primary">
+            {{ formatAuthMethod(savedCredential.auth_method) }}
+          </v-chip>
+        </div>
+
+        <div
+          v-if="!form.useSavedCredential"
+          class="node-install-form__fields"
+          data-testid="node-install-ssh-fields"
+        >
+          <v-text-field
+            v-model="form.ssh.host"
+            class="node-install-form__host"
+            name="ssh_host"
+            variant="outlined"
+            density="compact"
+            hide-details="auto"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="none"
+            spellcheck="false"
+            enterkeyhint="next"
+            required
+            :error-messages="hostErrors"
+            :label="t('node.control.install.form.host')"
+            @update:model-value="hostErrors = []"
+          />
+          <v-text-field
+            v-model="form.ssh.port"
+            class="node-install-form__port"
+            name="ssh_port"
+            type="text"
+            inputmode="numeric"
+            variant="outlined"
+            density="compact"
+            hide-details="auto"
+            enterkeyhint="next"
+            required
+            :error-messages="portErrors"
+            :label="t('node.control.install.form.port')"
+            @update:model-value="portErrors = []"
+          />
+          <v-text-field
+            v-model="form.ssh.username"
+            class="node-install-form__username"
+            name="ssh_username"
+            variant="outlined"
+            density="compact"
+            hide-details="auto"
+            autocomplete="username"
+            autocorrect="off"
+            autocapitalize="none"
+            spellcheck="false"
+            enterkeyhint="next"
+            required
+            :error-messages="usernameErrors"
+            :label="t('node.control.install.form.username')"
+            @update:model-value="usernameErrors = []"
+          />
+
+          <div class="node-install-form__auth-method">
+            <fieldset class="node-install-fieldset">
+              <legend class="node-install-sr-only">{{ t('node.control.install.form.authMethod') }}</legend>
+              <div class="node-install-segmented node-install-segmented--full">
+                <label
+                  v-for="option in authMethodOptions"
+                  :key="option.value"
+                  class="node-install-segmented__item"
+                  :class="{ 'node-install-segmented__item--active': form.ssh.auth_method === option.value }"
+                >
+                  <input
+                    v-model="form.ssh.auth_method"
+                    class="node-install-sr-only"
+                    type="radio"
+                    name="ssh_auth_method"
+                    :value="option.value"
+                  />
+                  <span>{{ option.title }}</span>
+                </label>
+              </div>
+            </fieldset>
+            <div v-if="authMethodErrors.length" class="node-install-form__field-error" role="alert">
+              {{ authMethodErrors[0] }}
+            </div>
+          </div>
+
+          <v-text-field
+            v-if="form.ssh.auth_method === 'password'"
+            v-model="form.ssh.password"
+            class="node-install-form__secret"
+            name="ssh_password"
+            :type="showPassword ? 'text' : 'password'"
+            variant="outlined"
+            density="compact"
+            hide-details="auto"
+            autocomplete="current-password"
+            enterkeyhint="done"
+            required
+            :error-messages="passwordErrors"
+            :label="t('node.control.install.form.password')"
+            @update:model-value="passwordErrors = []"
+          >
+            <template #append-inner>
+              <button
+                type="button"
+                class="node-install-icon-toggle"
+                :aria-pressed="showPassword"
+                :aria-label="t('node.control.install.form.password')"
+                @click="showPassword = !showPassword"
+              >
+                <v-icon :icon="showPassword ? 'mdi-eye-off-outline' : 'mdi-eye-outline'" size="18" />
+              </button>
+            </template>
+          </v-text-field>
+
+          <v-text-field
+            v-if="form.ssh.auth_method === 'private_key'"
+            v-model="form.ssh.passphrase"
+            class="node-install-form__secret"
+            data-testid="node-install-passphrase-field"
+            name="ssh_passphrase"
+            :type="showPassphrase ? 'text' : 'password'"
+            variant="outlined"
+            density="compact"
+            hide-details="auto"
+            enterkeyhint="next"
+            :label="t('node.control.install.form.passphrase')"
+          >
+            <template #append-inner>
+              <button
+                type="button"
+                class="node-install-icon-toggle"
+                :aria-pressed="showPassphrase"
+                :aria-label="t('node.control.install.form.passphrase')"
+                @click="showPassphrase = !showPassphrase"
+              >
+                <v-icon :icon="showPassphrase ? 'mdi-eye-off-outline' : 'mdi-eye-outline'" size="18" />
+              </button>
+            </template>
+          </v-text-field>
+
+          <div
+            v-if="form.ssh.auth_method === 'private_key'"
+            class="node-install-form__private-key-row node-install-form__wide-row"
+            data-testid="node-install-private-key-row"
+          >
+            <div class="node-install-form__private-key-tools">
+              <v-btn
+                type="button"
+                data-testid="node-install-import-private-key"
+                variant="tonal"
+                size="x-small"
+                prepend-icon="mdi-file-key-outline"
+                @click="openPrivateKeyFilePicker"
+              >
+                {{ t('node.control.install.actions.importPrivateKey') }}
+              </v-btn>
+              <input
+                ref="privateKeyFileInput"
+                data-testid="node-install-private-key-file"
+                class="node-install-sr-only"
+                type="file"
+                @change="importPrivateKeyFile"
+              />
+            </div>
+            <v-textarea
+              v-model="form.ssh.private_key"
+              class="node-install-form__private-key"
+              data-testid="node-install-private-key-textarea"
+              name="ssh_private_key"
+              variant="outlined"
+              density="compact"
+              hide-details="auto"
+              rows="3"
+              required
+              :error-messages="privateKeyErrors"
+              :label="t('node.control.install.form.privateKey')"
+              @update:model-value="privateKeyErrors = []"
+            />
+          </div>
+        </div>
+
+        <div class="node-install-form__action-row" data-testid="node-install-action-row">
+          <div class="node-install-form__options">
+            <div class="node-install-form__option">
+              <v-switch
+                v-model="form.allowUnknownHost"
+                class="node-install-form__switch"
+                color="primary"
+                density="compact"
+                hide-details
+                inset
+                :label="t('node.control.install.form.allowUnknownHost')"
+              />
+            </div>
+            <div class="node-install-form__option">
+              <v-switch
+                v-model="form.autoElevateRoot"
+                class="node-install-form__switch"
+                color="primary"
+                density="compact"
+                hide-details
+                inset
+                :label="t('node.control.install.form.autoElevateRoot')"
+              />
+              <span class="node-install-form__option-hint">
+                {{ t('node.control.install.form.autoElevateRootHint') }}
+              </span>
+            </div>
+            <div v-if="!form.useSavedCredential" class="node-install-form__option">
+              <v-switch
+                v-model="form.saveCredential"
+                data-testid="node-install-save-credential"
+                class="node-install-form__switch"
+                color="primary"
+                density="compact"
+                hide-details
+                inset
+                :label="t('node.control.install.form.saveCredential')"
+              />
+            </div>
+            <div v-if="form.action !== 'uninstall'" class="node-install-form__option">
+              <v-switch
+                v-model="form.enableDocker"
+                data-testid="node-install-enable-docker"
+                class="node-install-form__switch"
+                color="primary"
+                density="compact"
+                hide-details
+                inset
+                :label="t('node.control.install.form.enableDocker')"
+              />
+            </div>
+            <div v-if="canProvisionSshKey" class="node-install-form__option node-install-form__option--wide">
+              <v-switch
+                v-model="form.provisionSshKey"
+                class="node-install-form__switch"
+                color="primary"
+                density="compact"
+                hide-details
+                inset
+                :label="t('node.control.install.form.provisionSshKey')"
+              />
+            </div>
+          </div>
+
+          <div class="node-install-form__submit-bar">
+            <v-btn
+              v-if="effectiveCanEdit"
+              type="submit"
+              data-testid="node-install-start"
+              :color="form.action === 'uninstall' ? 'error' : 'primary'"
+              variant="flat"
+              :prepend-icon="form.action === 'uninstall' ? 'mdi-delete-sweep-outline' : 'mdi-rocket-launch-outline'"
+              :loading="starting"
+              :disabled="!!activeTask || (form.useSavedCredential && !hasSavedCredential)"
+              @click="handleStartClick"
+            >
+              {{ startButtonLabel }}
+            </v-btn>
+          </div>
+        </div>
+      </form>
+
+      <aside
+        class="node-install-surface node-install-credential"
+        :class="{ 'node-install-credential--active': form.useSavedCredential && hasSavedCredential }"
+      >
+        <div class="node-install-surface__header">
+          <div class="node-install-panel__title node-install-panel__title--small">
+            <v-icon icon="mdi-key-outline" size="16" class="node-install-panel__title-icon" />
+            <span>{{ t('node.control.install.sections.credential') }}</span>
+          </div>
+          <div class="d-flex align-center ga-1">
+            <v-btn
+              v-if="hasSavedCredential && effectiveCanEdit"
+              data-testid="node-install-test-credential"
+              icon="mdi-lan-connect"
+              color="primary"
+              :title="t('node.control.install.credential.testButton')"
+              :aria-label="t('node.control.install.credential.testButton')"
+              variant="text"
+              size="small"
+              :loading="testingCredential"
+              @click="testSavedCredential"
+            />
+            <v-btn
+              v-if="effectiveCanEdit"
+              data-testid="node-install-edit-credential"
+              :icon="hasSavedCredential ? 'mdi-pencil-outline' : 'mdi-plus'"
+              color="primary"
+              :title="t('node.control.install.credential.editTitle')"
+              :aria-label="t('node.control.install.credential.editTitle')"
+              variant="text"
+              size="small"
+              @click="credentialDialogOpen = true"
+            />
+            <v-btn
+              v-if="hasSavedCredential && effectiveCanEdit"
+              data-testid="node-install-delete-credential"
+              icon="mdi-delete-outline"
+              color="error"
+              :title="t('common.actions.delete')"
+              :aria-label="t('common.actions.delete')"
+              variant="text"
+              size="small"
+              :loading="deletingCredential"
+              @click="deleteCredential"
+            />
+          </div>
+        </div>
+
+        <div
+          v-if="!hasSavedCredential"
+          class="node-install-empty node-install-credential__empty"
+        >
+          <v-icon icon="mdi-information-outline" size="18" />
+          <span>{{ t('node.control.install.credential.empty') }}</span>
+        </div>
+
+        <dl v-else class="node-install-credential__list">
+          <div class="node-install-credential__item">
+            <dt>{{ t('node.control.install.credential.host') }}</dt>
+            <dd class="node-install-panel__mono">{{ savedCredential.host || '--' }}</dd>
+          </div>
+          <div class="node-install-credential__item">
+            <dt>{{ t('node.control.install.credential.port') }}</dt>
+            <dd class="node-install-panel__mono node-install-panel__tabular">{{ savedCredential.port || '--' }}</dd>
+          </div>
+          <div class="node-install-credential__item">
+            <dt>{{ t('node.control.install.credential.username') }}</dt>
+            <dd class="node-install-panel__mono">{{ savedCredential.username || '--' }}</dd>
+          </div>
+          <div class="node-install-credential__item">
+            <dt>{{ t('node.control.install.credential.authMethod') }}</dt>
+            <dd>
+              <v-chip size="x-small" variant="tonal" color="primary">
+                {{ formatAuthMethod(savedCredential.auth_method) }}
+              </v-chip>
+            </dd>
+          </div>
+          <div class="node-install-credential__item node-install-credential__item--wide">
+            <dt>{{ t('node.control.install.credential.fingerprint') }}</dt>
+            <dd class="node-install-credential__fingerprint">
+              <span
+                class="node-install-ellipsis node-install-panel__mono"
+                :title="savedCredential.host_key_sha256 || ''"
+              >
+                {{ savedCredential.host_key_sha256 || '--' }}
+              </span>
+              <v-btn
+                v-if="savedCredential.host_key_sha256"
+                type="button"
+                icon="mdi-content-copy"
+                variant="text"
+                size="x-small"
+                :title="t('common.actions.copy')"
+                :aria-label="t('common.actions.copy')"
+                @click="copyFingerprint"
+              />
+            </dd>
+          </div>
+          <div class="node-install-credential__item node-install-credential__item--wide">
+            <dt>{{ t('node.control.install.credential.updatedAt') }}</dt>
+            <dd class="node-install-panel__tabular">{{ formatDateTime(savedCredential.updated_at) }}</dd>
+          </div>
+        </dl>
+      </aside>
     </div>
 
-    <section class="node-install-block">
+    <section class="node-install-surface node-install-block">
       <div class="node-install-block__header">
-        <div class="node-install-panel__title node-install-panel__title--small">
-          <v-icon icon="mdi-key-outline" size="16" />
-          <span>{{ t('node.control.install.sections.credential') }}</span>
-        </div>
-        <v-btn
-          v-if="hasSavedCredential"
-          data-testid="node-install-delete-credential"
-          icon="mdi-delete-outline"
-          color="error"
-          :title="t('common.actions.delete')"
-          :aria-label="t('common.actions.delete')"
-          variant="text"
-          size="small"
-          :loading="deletingCredential"
-          @click="deleteCredential"
-        />
-      </div>
-
-      <div
-        v-if="!hasSavedCredential"
-        class="node-install-empty"
-      >
-        <v-icon icon="mdi-information-outline" size="18" />
-        <span>{{ t('node.control.install.credential.empty') }}</span>
-      </div>
-
-      <v-table v-else density="compact" class="node-install-table">
-        <tbody>
-          <tr>
-            <td>{{ t('node.control.install.credential.host') }}</td>
-            <td>{{ savedCredential.host || '--' }}</td>
-          </tr>
-          <tr>
-            <td>{{ t('node.control.install.credential.port') }}</td>
-            <td>{{ savedCredential.port || '--' }}</td>
-          </tr>
-          <tr>
-            <td>{{ t('node.control.install.credential.username') }}</td>
-            <td>{{ savedCredential.username || '--' }}</td>
-          </tr>
-          <tr>
-            <td>{{ t('node.control.install.credential.authMethod') }}</td>
-            <td>{{ formatAuthMethod(savedCredential.auth_method) }}</td>
-          </tr>
-          <tr>
-            <td>{{ t('node.control.install.credential.fingerprint') }}</td>
-            <td class="node-install-panel__mono">{{ savedCredential.host_key_sha256 || '--' }}</td>
-          </tr>
-          <tr>
-            <td>{{ t('node.control.install.credential.updatedAt') }}</td>
-            <td>{{ formatDateTime(savedCredential.updated_at) }}</td>
-          </tr>
-        </tbody>
-      </v-table>
-    </section>
-
-    <section class="node-install-block">
-      <div class="node-install-block__header">
-        <div class="node-install-panel__title node-install-panel__title--small">
-          <v-icon icon="mdi-format-list-bulleted" size="16" />
+        <div id="node-install-tasks-heading" class="node-install-panel__title node-install-panel__title--small">
+          <v-icon icon="mdi-format-list-bulleted" size="16" class="node-install-panel__title-icon" />
           <span>{{ t('node.control.install.sections.tasks') }}</span>
+          <span v-if="tasks.length" class="node-install-detail__log-count">{{ tasks.length }}</span>
         </div>
         <span v-if="streamFailed" class="text-error text-caption" role="status">{{ t('node.control.install.stream.failed') }}</span>
       </div>
@@ -896,8 +1326,13 @@ onBeforeUnmount(() => {
         class="node-install-active-task"
       >
         <div class="node-install-active-task__header">
+          <div class="node-install-active-task__progress-meta">
+            <span class="node-install-active-task__message">
+              {{ activeTask.error_message || (liveLogs.at(-1)?.step ? formatStepLabel(liveLogs.at(-1)?.step) : t('node.control.install.wizard.steps.progress')) }}
+            </span>
+          </div>
           <v-btn
-            v-if="isRunningStatus(activeTask.status)"
+            v-if="isRunningStatus(activeTask.status) && effectiveCanEdit"
             color="error"
             size="small"
             variant="text"
@@ -908,16 +1343,11 @@ onBeforeUnmount(() => {
             @click="cancelTask(activeTask)"
           />
         </div>
-        <div class="node-install-active-task__progress-meta">
-          <span class="node-install-active-task__message">
-            {{ activeTask.error_message || (liveLogs.at(-1)?.step ? formatStepLabel(liveLogs.at(-1)?.step) : t('node.control.install.wizard.steps.progress')) }}
-          </span>
-        </div>
         <v-progress-linear
           :indeterminate="!activeTask.progress || !(activeTask.progress.total && activeTask.progress.total > 0)"
           :model-value="activeTask.progress && activeTask.progress.total ? Math.min(100, Math.round(((activeTask.progress.current || 0) / activeTask.progress.total) * 100)) : 0"
           :color="taskStatusColor(activeTask.status)"
-          height="7"
+          height="6"
           rounded
           bg-opacity="0.14"
         />
@@ -937,83 +1367,131 @@ onBeforeUnmount(() => {
         <span>{{ t('node.control.install.tasks.empty') }}</span>
       </div>
 
-      <v-table v-if="tasks.length" density="compact" class="node-install-table">
-        <thead>
-          <tr>
-            <th>{{ t('node.control.install.tasks.fields.time') }}</th>
-            <th>{{ t('node.control.install.tasks.fields.action') }}</th>
-            <th>{{ t('node.control.install.tasks.fields.status') }}</th>
-            <th>{{ t('node.control.install.tasks.fields.target') }}</th>
-            <th>{{ t('node.control.install.tasks.fields.result') }}</th>
-            <th>{{ t('node.control.install.tasks.fields.actions') }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="task in tasks"
-            :key="task.task_id"
-            :class="{ 'node-install-table__row--selected': selectedTaskId === task.task_id }"
-            @click="selectTask(task)"
-          >
-            <td>{{ formatDateTime(task.created_at as string | null) }}</td>
-            <td>
-              <v-chip size="small" variant="tonal" color="primary">{{ formatAction(task.action) }}</v-chip>
-            </td>
-            <td>
-              <v-chip size="small" variant="tonal" :color="taskStatusColor(task.status)">
-                <v-icon v-if="taskStatusIcon(task.status)" :icon="taskStatusIcon(task.status)" size="13" class="mr-1" />
-                {{ formatStatus(task.status) }}
-              </v-chip>
-            </td>
-            <td>{{ task.target_host || '--' }}</td>
-            <td>{{ task.error_message || task.target_os || '--' }}</td>
-            <td>
-              <div class="node-install-table__actions" @click.stop>
-                <v-btn
-                  v-if="task.task_id && task.task_id === latestInstallTask?.task_id"
-                  data-testid="node-install-progress"
-                  icon="mdi-progress-clock"
-                  variant="text"
-                  size="small"
-                  :title="t('node.control.install.wizard.steps.progress')"
-                  :aria-label="t('node.control.install.wizard.steps.progress')"
-                  @click="progressId = task.task_id || ''"
-                />
-                <v-btn
-                  icon="mdi-text-box-search-outline"
-                  :aria-label="t('node.control.install.actions.viewDetail')"
-                  variant="text"
-                  size="small"
-                  :title="t('node.control.install.actions.viewDetail')"
-                  @click="selectTask(task)"
-                />
-                <v-btn
-                  v-if="isRunningStatus(task.status)"
-                  icon="mdi-stop-circle-outline"
-                  :aria-label="t('node.control.install.actions.cancel')"
-                  variant="text"
-                  size="small"
-                  color="error"
-                  :loading="cancelingTaskId === task.task_id"
-                  :title="t('node.control.install.actions.cancel')"
-                  @click="cancelTask(task)"
-                />
-              </div>
-            </td>
-          </tr>
-        </tbody>
-      </v-table>
+      <div
+        v-if="tasks.length"
+        tabindex="0"
+        role="region"
+        aria-labelledby="node-install-tasks-heading"
+        class="node-install-table-wrap"
+        :style="taskTableLabels"
+      >
+        <v-table density="compact" class="node-install-table node-install-table--tasks">
+          <colgroup>
+            <col class="node-install-col--time" />
+            <col class="node-install-col--action" />
+            <col class="node-install-col--status" />
+            <col class="node-install-col--target" />
+            <col class="node-install-col--result" />
+            <col class="node-install-col--actions" />
+          </colgroup>
+          <thead>
+            <tr>
+              <th>{{ t('node.control.install.tasks.fields.time') }}</th>
+              <th>{{ t('node.control.install.tasks.fields.action') }}</th>
+              <th>{{ t('node.control.install.tasks.fields.status') }}</th>
+              <th>{{ t('node.control.install.tasks.fields.target') }}</th>
+              <th>{{ t('node.control.install.tasks.fields.result') }}</th>
+              <th class="node-install-table__th-actions">{{ t('node.control.install.tasks.fields.actions') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="task in tasks"
+              :key="task.task_id"
+              class="node-install-table__row"
+              :class="{ 'node-install-table__row--selected': selectedTaskId === task.task_id }"
+              @click="selectTask(task)"
+            >
+              <td class="node-install-cell--time node-install-panel__tabular">
+                {{ formatDateTime(task.created_at as string | null) }}
+              </td>
+              <td class="node-install-cell--action">
+                <v-chip size="small" variant="tonal" color="primary">{{ formatAction(task.action) }}</v-chip>
+              </td>
+              <td class="node-install-cell--status">
+                <v-chip size="small" variant="tonal" :color="taskStatusColor(task.status)">
+                  <v-icon v-if="taskStatusIcon(task.status)" :icon="taskStatusIcon(task.status)" size="13" class="mr-1" />
+                  {{ formatStatus(task.status) }}
+                </v-chip>
+              </td>
+              <td class="node-install-cell--target node-install-panel__mono" :title="task.target_host || ''">
+                <span class="node-install-ellipsis">{{ task.target_host || '--' }}</span>
+              </td>
+              <td
+                class="node-install-cell--result"
+                :title="task.error_message || task.target_os || ''"
+              >
+                <span
+                  class="node-install-ellipsis"
+                  :class="{ 'node-install-cell--error': Boolean(task.error_message) }"
+                >
+                  {{ task.error_message || task.target_os || '--' }}
+                </span>
+              </td>
+              <td class="node-install-cell--actions">
+                <div class="node-install-table__actions" @click.stop>
+                  <v-btn
+                    v-if="task.task_id && task.task_id === latestInstallTask?.task_id"
+                    data-testid="node-install-progress"
+                    icon="mdi-progress-clock"
+                    variant="text"
+                    size="small"
+                    :title="t('node.control.install.wizard.steps.progress')"
+                    :aria-label="t('node.control.install.wizard.steps.progress')"
+                    @click="progressId = task.task_id || ''"
+                  />
+                  <v-btn
+                    icon="mdi-text-box-search-outline"
+                    :aria-label="t('node.control.install.actions.viewDetail')"
+                    variant="text"
+                    size="small"
+                    :title="t('node.control.install.actions.viewDetail')"
+                    @click="selectTask(task, true)"
+                  />
+                  <v-btn
+                    v-if="isRunningStatus(task.status) && effectiveCanEdit"
+                    icon="mdi-stop-circle-outline"
+                    :aria-label="t('node.control.install.actions.cancel')"
+                    variant="text"
+                    size="small"
+                    color="error"
+                    :loading="cancelingTaskId === task.task_id"
+                    :title="t('node.control.install.actions.cancel')"
+                    @click="cancelTask(task)"
+                  />
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </v-table>
+        <div v-if="taskMaxPage > 1" class="d-flex justify-center pt-2">
+          <v-pagination
+            v-model="taskPage"
+            :length="taskMaxPage"
+            :total-visible="5"
+            density="compact"
+            data-testid="node-install-task-pagination"
+            @update:model-value="handleTaskPageChange"
+          />
+        </div>
+      </div>
 
-      <section v-if="selectedTask" class="node-install-detail">
+      <section v-if="selectedTask" ref="detailSectionRef" class="node-install-detail">
         <div class="node-install-detail__header">
-          <div>
+          <div class="node-install-detail__heading">
             <div class="node-install-panel__title node-install-panel__title--small">
-              <v-icon icon="mdi-text-box-outline" size="16" />
+              <v-icon icon="mdi-text-box-outline" size="16" class="node-install-panel__title-icon" />
               <span>{{ t('node.control.install.tasks.detail') }}</span>
             </div>
-            <div class="node-install-panel__subtitle node-install-panel__mono">
+            <v-chip size="x-small" variant="tonal" color="primary">
+              {{ formatAction(selectedTask.action) }}
+            </v-chip>
+            <v-chip size="x-small" variant="tonal" :color="taskStatusColor(selectedTask.status)">
+              {{ formatStatus(selectedTask.status) }}
+            </v-chip>
+            <span class="node-install-detail__id node-install-panel__mono" :title="selectedTask.task_id">
               {{ selectedTask.task_id }}
-            </div>
+            </span>
           </div>
         </div>
 
@@ -1022,22 +1500,31 @@ onBeforeUnmount(() => {
           type="list-item-three-line"
         />
         <template v-else>
-          <v-table density="compact" class="node-install-table node-install-table--detail">
-            <tbody>
-              <tr>
-                <td>{{ t('node.control.install.tasks.fields.platform') }}</td>
-                <td>{{ selectedTask.target_os || '--' }} / {{ selectedTask.target_arch || '--' }}</td>
-              </tr>
-              <tr>
-                <td>{{ t('node.control.install.tasks.fields.worker') }}</td>
-                <td class="node-install-panel__mono">{{ selectedTask.worker_task_id || '--' }}</td>
-              </tr>
-              <tr>
-                <td>{{ t('node.control.install.tasks.fields.updated') }}</td>
-                <td>{{ formatDateTime(selectedTask.finished_at || selectedTask.started_at || selectedTask.created_at) }}</td>
-              </tr>
-            </tbody>
-          </v-table>
+          <dl class="node-install-detail__meta">
+            <div class="node-install-detail__meta-item">
+              <dt>{{ t('node.control.install.tasks.fields.platform') }}</dt>
+              <dd>{{ selectedTask.target_os || '--' }} / {{ selectedTask.target_arch || '--' }}</dd>
+            </div>
+            <div class="node-install-detail__meta-item">
+              <dt>{{ t('node.control.install.tasks.fields.worker') }}</dt>
+              <dd class="node-install-panel__mono">{{ selectedTask.worker_task_id || '--' }}</dd>
+            </div>
+            <div class="node-install-detail__meta-item">
+              <dt>{{ t('node.control.install.tasks.fields.updated') }}</dt>
+              <dd class="node-install-panel__tabular">
+                {{ formatDateTime(selectedTask.finished_at || selectedTask.started_at || selectedTask.created_at) }}
+              </dd>
+            </div>
+          </dl>
+
+          <v-alert
+            v-if="selectedTask.error_message"
+            type="error"
+            variant="tonal"
+            density="compact"
+          >
+            {{ selectedTask.error_message }}
+          </v-alert>
 
           <div class="node-install-detail__logs">
             <div class="node-install-detail__logs-bar">
@@ -1091,19 +1578,40 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .node-install-panel {
+  container: install-panel / inline-size;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 14px;
+  min-inline-size: 0;
 }
 
-.node-install-panel__toolbar,
-.node-install-block__header,
-.node-install-detail__header {
+.node-install-sr-only {
+  position: absolute;
+  clip-path: inset(50%);
+  overflow: hidden;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  white-space: nowrap;
+}
+
+.node-install-ellipsis {
+  display: block;
+  min-inline-size: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.node-install-panel__toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-width: 0;
+  min-inline-size: 0;
+  padding: 0 2px;
 }
 
 .node-install-panel__toolbar-actions {
@@ -1124,173 +1632,491 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: rgba(var(--v-theme-on-surface), 0.82);
+  color: rgb(var(--v-theme-on-surface));
   font-size: 14px;
-  font-weight: 800;
+  font-weight: 700;
   line-height: 1.35;
 }
 
 .node-install-panel__title--small {
-  font-size: 13px;
+  font-size: 13.5px;
 }
 
-.node-install-panel__subtitle {
-  margin-top: 4px;
-  color: rgba(var(--v-theme-on-surface), 0.58);
-  font-size: 12px;
-  line-height: 1.4;
+.node-install-panel__title-icon {
+  color: rgb(var(--v-theme-primary));
+  opacity: 0.9;
 }
 
 .node-install-panel__mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
 }
 
-.node-install-form {
+.node-install-panel__tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.node-install-surface {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  min-width: 0;
-  padding-bottom: 18px;
-  border-bottom: 1px solid rgba(var(--v-border-color), 0.08);
+  gap: 14px;
+  min-inline-size: 0;
+  padding: 14px 16px;
+  border: 1px solid rgba(var(--v-border-color), var(--sm-card-border-opacity, 0.12));
+  border-radius: 10px;
+  background: rgba(var(--v-theme-on-surface), 0.025);
 }
 
-.node-install-form__primary-row,
-.node-install-form__action-row {
-  display: grid;
-  grid-template-columns: minmax(180px, 260px) minmax(220px, 1fr);
-  gap: 12px;
+.node-install-surface__header,
+.node-install-block__header,
+.node-install-detail__header {
+  display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-inline-size: 0;
+  flex-wrap: wrap;
 }
 
-.node-install-form__action-row {
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-  padding-top: 2px;
+.node-install-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+  min-inline-size: 0;
+}
+
+@container install-panel (inline-size >= 740px) {
+  .node-install-workspace {
+    grid-template-columns: minmax(0, 1.55fr) minmax(248px, 0.85fr);
+  }
+}
+
+.node-install-form__saved-switch {
+  flex: 0 0 auto;
+}
+
+.node-install-form__primary-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.node-install-form__row-label {
+  color: rgba(var(--v-theme-on-surface), 0.64);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.node-install-fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+
+.node-install-segmented {
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  align-items: stretch;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid rgba(var(--v-border-color), 0.16);
+  border-radius: 8px;
+  background: rgba(var(--v-theme-on-surface), 0.04);
+  block-size: 36px;
+  box-sizing: border-box;
+}
+
+.node-install-segmented--full {
+  display: grid;
+  inline-size: 100%;
+  block-size: 40px;
+}
+
+.node-install-segmented__item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  block-size: 100%;
+  padding: 0 14px;
+  border-radius: 6px;
+  color: rgba(var(--v-theme-on-surface), 0.72);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+
+.node-install-segmented__item:hover {
+  color: rgb(var(--v-theme-on-surface));
+}
+
+.node-install-segmented__item:has(input:focus-visible) {
+  outline: 2px solid rgb(var(--v-theme-primary));
+  outline-offset: 1px;
+}
+
+.node-install-segmented__item--active {
+  background: rgba(var(--v-theme-primary), 0.18);
+  color: rgb(var(--v-theme-primary));
+}
+
+.node-install-segmented__item--danger {
+  background: rgba(var(--v-theme-error), 0.18);
+  color: rgb(var(--v-theme-error));
+}
+
+.node-install-form__saved-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(var(--v-theme-primary), 0.25);
+  background: rgba(var(--v-theme-primary), 0.06);
+  font-size: 13px;
+  color: rgba(var(--v-theme-on-surface), 0.88);
 }
 
 .node-install-form__fields {
   display: grid;
-  grid-template-columns: minmax(180px, 1.25fr) minmax(88px, 0.45fr) minmax(140px, 0.8fr) minmax(140px, 0.8fr);
-  gap: 16px 12px;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 12px;
   align-items: start;
 }
 
-.node-install-form__action,
-.node-install-form__switch {
-  min-width: 0;
+.node-install-form__host {
+  grid-column: span 6;
 }
 
-.node-install-form__switch {
-  justify-self: start;
-}
-
-.node-install-form__host,
-.node-install-form__secret,
-.node-install-form__wide-row {
+.node-install-form__port {
   grid-column: span 2;
 }
 
+.node-install-form__username {
+  grid-column: span 4;
+}
+
+.node-install-form__auth-method {
+  grid-column: span 4;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-inline-size: 0;
+}
+
+.node-install-form__secret {
+  grid-column: span 8;
+}
+
+.node-install-form__wide-row {
+  grid-column: 1 / -1;
+}
+
+.node-install-form__field-error {
+  color: rgb(var(--v-theme-error));
+  font-size: 12px;
+  line-height: 1.3;
+  padding-inline-start: 4px;
+}
+
+.node-install-icon-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: rgba(var(--v-theme-on-surface), 0.56);
+  cursor: pointer;
+}
+
+.node-install-icon-toggle:hover {
+  color: rgb(var(--v-theme-on-surface));
+}
+
+.node-install-icon-toggle:focus-visible {
+  outline: 2px solid rgb(var(--v-theme-primary));
+  outline-offset: 1px;
+}
+
 .node-install-form__private-key-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   gap: 8px;
-  align-items: start;
 }
 
 .node-install-form__private-key-tools {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  min-height: 32px;
+  gap: 8px;
 }
 
-.node-install-form__file-input {
-  display: none;
+.node-install-form__private-key :deep(textarea) {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  font-size: 12.5px;
 }
 
-.node-install-form :deep(.v-switch) {
-  min-height: 40px;
+.node-install-form__action-row {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.node-install-form__options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(var(--v-border-color), 0.08);
+}
+
+.node-install-form__option {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-inline-size: 0;
+}
+
+.node-install-form__option--wide {
+  grid-column: 1 / -1;
+}
+
+.node-install-form__option-hint {
+  padding-inline-start: 56px;
+  color: rgba(var(--v-theme-on-surface), 0.54);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.node-install-form__switch {
+  min-inline-size: 0;
+}
+
+.node-install-form__submit-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(var(--v-border-color), 0.08);
 }
 
 .node-install-form :deep(.v-field) {
   border-radius: 8px;
 }
 
-.node-install-form :deep(.v-textarea .v-field) {
-  min-height: 92px;
-}
-
 .node-install-form :deep(.v-select),
 .node-install-form :deep(.v-text-field),
 .node-install-form :deep(.v-textarea) {
-  min-width: 0;
+  min-inline-size: 0;
 }
 
-.node-install-block {
+.node-install-credential {
+}
+
+.node-install-credential--active {
+  border-color: rgba(var(--v-theme-primary), 0.48);
+}
+
+.node-install-credential__empty {
+  min-block-size: 64px;
+  justify-content: center;
+}
+
+.node-install-credential__list {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(72px, 0.75fr);
+  gap: 10px 10px;
+  margin: 0;
+}
+
+.node-install-credential__item {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding-top: 2px;
+  gap: 3px;
+  min-inline-size: 0;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: rgba(var(--v-theme-on-surface), 0.025);
 }
 
-.node-install-block + .node-install-block {
-  padding-top: 18px;
-  border-top: 1px solid rgba(var(--v-border-color), 0.08);
+.node-install-credential__item--wide {
+  grid-column: 1 / -1;
+}
+
+.node-install-credential__item dt {
+  color: rgba(var(--v-theme-on-surface), 0.54);
+  font-size: 11.5px;
+  line-height: 1.3;
+}
+
+.node-install-credential__item dd {
+  margin: 0;
+  color: rgba(var(--v-theme-on-surface), 0.9);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.node-install-credential__fingerprint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
 }
 
 .node-install-empty {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 36px;
+  min-block-size: 36px;
   color: rgba(var(--v-theme-on-surface), 0.6);
   font-size: 13px;
   line-height: 1.45;
 }
 
+.node-install-table-wrap {
+  container: tasks-table / inline-size;
+  overflow: auto;
+  max-inline-size: 100%;
+  max-block-size: 270px;
+  border: 1px solid rgba(var(--v-border-color), 0.1);
+  border-radius: 8px;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+
+.node-install-table-wrap:focus-visible {
+  outline: 2px solid rgb(var(--v-theme-primary));
+  outline-offset: 2px;
+}
+
 .node-install-table {
-  width: 100%;
+  inline-size: 100%;
+  background: transparent !important;
 }
 
-.node-install-table :deep(th),
-.node-install-table :deep(td) {
-  padding: 8px 10px;
+.node-install-table--tasks :deep(table) {
+  table-layout: fixed;
+  inline-size: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
 }
 
-.node-install-table :deep(th) {
+.node-install-col--time {
+  inline-size: 152px;
+}
+
+.node-install-col--action {
+  inline-size: 72px;
+}
+
+.node-install-col--status {
+  inline-size: 98px;
+}
+
+.node-install-col--target {
+  inline-size: 148px;
+}
+
+.node-install-col--result {
+  inline-size: auto;
+}
+
+.node-install-col--actions {
+  inline-size: 96px;
+}
+
+.node-install-table :deep(thead th) {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  background: rgb(var(--v-theme-surface));
   color: rgba(var(--v-theme-on-surface), 0.6);
   font-size: 12px;
   font-weight: 700;
-  text-align: left;
+  text-align: start;
+  white-space: nowrap;
+  padding: 8px 10px;
+  border-bottom: 1px solid rgba(var(--v-border-color), 0.12);
+}
+
+.node-install-table :deep(td) {
+  padding: 8px 10px;
+  font-size: 13px;
+  vertical-align: middle;
 }
 
 .node-install-table :deep(tr + tr td) {
   border-top: 1px solid rgba(var(--v-border-color), 0.06);
 }
 
+.node-install-table__th-actions {
+  text-align: end !important;
+}
+
+.node-install-table__row {
+  cursor: pointer;
+}
+
+.node-install-table__row:hover {
+  background: rgba(var(--v-theme-on-surface), 0.035);
+}
+
 .node-install-table__row--selected {
-  background: rgba(var(--v-theme-primary), 0.06);
+  background: rgba(var(--v-theme-primary), 0.08);
+}
+
+.node-install-table__row--selected :deep(td:first-child) {
+  box-shadow: inset 3px 0 0 rgb(var(--v-theme-primary));
+}
+
+.node-install-cell--time,
+.node-install-cell--action,
+.node-install-cell--status,
+.node-install-cell--actions {
+  white-space: nowrap;
+}
+
+.node-install-cell--error {
+  color: rgb(var(--v-theme-error));
 }
 
 .node-install-table__actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  justify-content: flex-end;
+  gap: 2px;
 }
 
 .node-install-live-logs {
   padding: 8px 12px;
   border-radius: 6px;
-  background: rgba(var(--v-theme-on-surface), .045);
+  background: rgba(var(--v-theme-on-surface), 0.045);
   font: 12px/1.6 ui-monospace, monospace;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
-  max-height: 160px;
+  max-block-size: 140px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
 }
 
 .node-install-live-logs time {
   margin-inline-end: 8px;
-  opacity: .7;
+  opacity: 0.7;
 }
 
 .node-install-active-task {
@@ -1298,9 +2124,9 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 10px;
   padding: 12px 14px;
-  border-radius: 10px;
-  border: 1px solid rgba(var(--v-border-color), 0.16);
-  background: rgba(var(--v-theme-on-surface), 0.03);
+  border-radius: 8px;
+  border: 1px solid rgba(var(--v-theme-primary), 0.28);
+  background: rgba(var(--v-theme-primary), 0.04);
 }
 
 .node-install-active-task__header {
@@ -1308,38 +2134,85 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  flex-wrap: wrap;
 }
 
 .node-install-active-task__progress-meta {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
+  min-inline-size: 0;
   font-size: 12.5px;
-  color: rgba(var(--v-theme-on-surface), 0.72);
+  color: rgba(var(--v-theme-on-surface), 0.78);
 }
 
 .node-install-active-task__message {
-  color: rgba(var(--v-theme-on-surface), 0.82);
-  font-size: 12.5px;
-  line-height: 1.45;
+  color: rgba(var(--v-theme-on-surface), 0.88);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
 }
 
 .node-install-detail {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   padding-top: 14px;
-  border-top: 1px solid rgba(var(--v-border-color), 0.08);
+  border-top: 1px solid rgba(var(--v-border-color), 0.1);
+}
+
+.node-install-detail__heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-inline-size: 0;
+}
+
+.node-install-detail__id {
+  color: rgba(var(--v-theme-on-surface), 0.56);
+  font-size: 11.5px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(var(--v-theme-on-surface), 0.05);
+}
+
+.node-install-detail__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(var(--v-theme-on-surface), 0.03);
+  border: 1px solid rgba(var(--v-border-color), 0.08);
+}
+
+.node-install-detail__meta-item {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-inline-size: 0;
+  font-size: 12.5px;
+}
+
+.node-install-detail__meta-item dt {
+  color: rgba(var(--v-theme-on-surface), 0.54);
+  white-space: nowrap;
+}
+
+.node-install-detail__meta-item dd {
+  margin: 0;
+  color: rgba(var(--v-theme-on-surface), 0.88);
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .node-install-detail__logs {
   display: flex;
   flex-direction: column;
-  border-radius: 10px;
-  border: 1px solid rgba(var(--v-border-color), 0.16);
-  background: rgba(var(--v-theme-on-surface), 0.035);
+  border-radius: 8px;
+  border: 1px solid rgba(var(--v-border-color), 0.14);
+  background: rgba(var(--v-theme-on-surface), 0.03);
   overflow: hidden;
 }
 
@@ -1348,18 +2221,18 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 7px 12px;
-  border-bottom: 1px solid rgba(var(--v-border-color), 0.12);
+  padding: 6px 12px;
+  border-bottom: 1px solid rgba(var(--v-border-color), 0.1);
   background: rgba(var(--v-theme-on-surface), 0.025);
 }
 
 .node-install-detail__log-count {
   font-size: 11px;
-  font-weight: 500;
+  font-weight: 600;
   padding: 1px 6px;
   border-radius: 999px;
   background: rgba(var(--v-theme-on-surface), 0.08);
-  color: rgba(var(--v-theme-on-surface), 0.6);
+  color: rgba(var(--v-theme-on-surface), 0.64);
 }
 
 .node-install-detail__empty {
@@ -1373,8 +2246,10 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  max-height: 280px;
+  max-block-size: 260px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
   padding: 8px 10px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
 }
@@ -1405,7 +2280,7 @@ onBeforeUnmount(() => {
   color: rgb(var(--v-theme-primary));
   font-size: 11.5px;
   font-weight: 600;
-  min-width: 84px;
+  min-inline-size: 84px;
   text-align: center;
 }
 
@@ -1421,7 +2296,7 @@ onBeforeUnmount(() => {
 
 .node-install-detail__log-message {
   flex: 1;
-  min-width: 0;
+  min-inline-size: 0;
   color: rgba(var(--v-theme-on-surface), 0.88);
   font-size: 12.5px;
   line-height: 1.5;
@@ -1443,60 +2318,129 @@ onBeforeUnmount(() => {
   font-size: 11.5px;
 }
 
-@media screen and (max-width: 900px) {
-  .node-install-form__action-row {
-    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  }
-}
-
-@media screen and (max-width: 1180px) {
-  .node-install-form__primary-row,
+@container install-panel (inline-size < 640px) {
   .node-install-form__fields {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .node-install-form__host,
-  .node-install-form__wide-row {
-    grid-column: span 2;
-  }
-
-  .node-install-form__secret {
-    grid-column: auto;
-  }
-}
-
-@media screen and (max-width: 720px) {
-  .node-install-panel__toolbar,
-  .node-install-block__header,
-  .node-install-detail__header,
-  .node-install-form__primary-row,
-  .node-install-form__action-row,
-  .node-install-form__fields {
-    grid-template-columns: 1fr;
-  }
-
-  .node-install-panel__toolbar,
-  .node-install-block__header,
-  .node-install-detail__header {
-    align-items: flex-start;
-  }
-
-  .node-install-form__host,
+  .node-install-form__auth-method,
   .node-install-form__secret,
   .node-install-form__wide-row {
-    grid-column: auto;
+    grid-column: 1 / -1;
   }
 
-  .node-install-form__private-key-row {
+  .node-install-form__port,
+  .node-install-form__username {
+    grid-column: span 1;
+  }
+
+  .node-install-form__options {
     grid-template-columns: 1fr;
   }
 
-  .node-install-form__action-row :deep(.v-btn) {
-    width: 100%;
+  .node-install-form__submit-bar :deep(.v-btn) {
+    inline-size: 100%;
   }
 
   .node-install-detail__log-item {
-    grid-template-columns: 1fr;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+
+  .node-install-detail__log-message {
+    flex: 1 0 100%;
+    order: 3;
+  }
+
+  .node-install-table-wrap {
+    max-block-size: none;
+    border: 0;
+    overflow: visible;
+  }
+}
+
+@container tasks-table (inline-size < 640px) {
+  .node-install-table--tasks :deep(.v-table__wrapper) {
+    overflow: visible !important;
+  }
+
+  .node-install-table--tasks :deep(table),
+  .node-install-table--tasks :deep(thead),
+  .node-install-table--tasks :deep(tbody),
+  .node-install-table--tasks :deep(tr),
+  .node-install-table--tasks :deep(td) {
+    display: block;
+  }
+
+  .node-install-table--tasks :deep(colgroup),
+  .node-install-table--tasks :deep(thead) {
+    display: none;
+  }
+
+  .node-install-table--tasks :deep(tbody) {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .node-install-table--tasks :deep(tr) {
+    padding: 8px 12px;
+    border: 1px solid rgba(var(--v-border-color), 0.14);
+    border-radius: 8px;
+    background: rgba(var(--v-theme-on-surface), 0.02);
+  }
+
+  .node-install-table--tasks :deep(tr.node-install-table__row--selected) {
+    border-color: rgba(var(--v-theme-primary), 0.45);
+    box-shadow: inset 3px 0 0 rgb(var(--v-theme-primary));
+  }
+
+  .node-install-table--tasks :deep(tr.node-install-table__row--selected td:first-child) {
+    box-shadow: none;
+  }
+
+  .node-install-table--tasks :deep(td) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    block-size: auto !important;
+    padding: 4px 0 !important;
+    border-top: 0 !important;
+    border-bottom: 0 !important;
+    white-space: normal;
+  }
+
+  .node-install-table--tasks :deep(td::before) {
+    color: rgba(var(--v-theme-on-surface), 0.54);
+    font-size: 11.5px;
+    font-weight: 600;
+    flex-shrink: 0;
+  }
+
+  .node-install-table--tasks :deep(td.node-install-cell--time::before) {
+    content: var(--label-time);
+  }
+
+  .node-install-table--tasks :deep(td.node-install-cell--action::before) {
+    content: var(--label-action);
+  }
+
+  .node-install-table--tasks :deep(td.node-install-cell--status::before) {
+    content: var(--label-status);
+  }
+
+  .node-install-table--tasks :deep(td.node-install-cell--target::before) {
+    content: var(--label-target);
+  }
+
+  .node-install-table--tasks :deep(td.node-install-cell--result::before) {
+    content: var(--label-result);
+  }
+
+  .node-install-table--tasks :deep(td.node-install-cell--actions::before) {
+    content: var(--label-actions);
   }
 }
 </style>

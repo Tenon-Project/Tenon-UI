@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef } from 'vue'
+import { useI18n } from 'vue-i18n'
 import message from '@/scripts/utils/message'
 import {
   collectNodePackageInventoryApi,
@@ -12,22 +13,69 @@ import {
 } from '@/shared/api/node_manager'
 
 const props = defineProps<{ nodeUuid: string; online: boolean }>()
+const { t } = useI18n()
 
 const snapshot = ref<NodePackageInventorySnapshot | null>(null)
 const loading = shallowRef(false)
 const collecting = shallowRef(false)
 const history = ref<NodePackageInventoryHistoryItem[]>([])
-const visiblePackages = computed(() => (snapshot.value?.packages || []).slice(0, 100))
-const hiddenPackageCount = computed(() => Math.max(0, (snapshot.value?.packages?.length || 0) - visiblePackages.value.length))
-const historicalItems = computed(() => history.value.filter(item => !item.is_current))
+const selectedSnapshotId = shallowRef('')
+const searchKeyword = shallowRef('')
+const sourceFilter = shallowRef('all')
+const changesPanel = ref<string[]>([])
+const page = shallowRef(1)
+const pageSize = 50
+
+const currentSnapshotId = computed(() => (
+  history.value.find((item) => item.is_current)?.snapshot_id || history.value[0]?.snapshot_id || ''
+))
+const viewingHistorical = computed(() => (
+  Boolean(selectedSnapshotId.value && currentSnapshotId.value && selectedSnapshotId.value !== currentSnapshotId.value)
+))
+const historySelectOptions = computed(() => history.value.map((item) => ({
+  title: t('node.control.packageInventory.historyOption', {
+    collectedAt: item.collected_at,
+    currentSuffix: item.is_current ? t('node.control.packageInventory.latestSuffix') : '',
+    packages: item.package_count,
+    changes: item.change_count,
+  }),
+  value: item.snapshot_id,
+})))
+
+const sourceFilterOptions = computed(() => {
+  const uniqueSources = [...new Set((snapshot.value?.packages || []).map((item) => String(item.source || '')).filter(Boolean))].sort()
+  return [
+    { title: t('node.control.packageInventory.allSources'), value: 'all' },
+    ...uniqueSources.map((src) => ({ title: src, value: src })),
+  ]
+})
+
+const filteredPackages = computed(() => {
+  const list = snapshot.value?.packages || []
+  const kw = searchKeyword.value.trim().toLowerCase()
+  const src = sourceFilter.value
+  return list.filter((item) => {
+    if (src !== 'all' && String(item.source || '') !== src) return false
+    if (!kw) return true
+    return String(item.name || '').toLowerCase().includes(kw)
+      || String(item.version || '').toLowerCase().includes(kw)
+      || String(item.source || '').toLowerCase().includes(kw)
+  })
+})
+const pageCount = computed(() => Math.max(1, Math.ceil(filteredPackages.value.length / pageSize)))
+const visiblePackages = computed(() => {
+  const current = Math.min(page.value, pageCount.value)
+  const start = (current - 1) * pageSize
+  return filteredPackages.value.slice(start, start + pageSize)
+})
 const maintenanceRelatedChanges = computed(() => history.value.reduce((total, item) => total + item.maintenance_related_changes, 0))
 const visibleChanges = computed(() => (snapshot.value?.changes || []).slice(0, 30))
 const hiddenChangeCount = computed(() => Math.max(0, (snapshot.value?.changes?.length || 0) - visibleChanges.value.length))
 
 function changeLabel(change: NodePackageChange) {
-  if (change.kind === 'added') return '新增'
-  if (change.kind === 'removed') return '移除'
-  return '版本变化'
+  if (change.kind === 'added') return t('node.control.packageInventory.changeKinds.added')
+  if (change.kind === 'removed') return t('node.control.packageInventory.changeKinds.removed')
+  return t('node.control.packageInventory.changeKinds.changed')
 }
 
 function changeDetail(change: NodePackageChange) {
@@ -53,23 +101,35 @@ async function refresh() {
     ])
     snapshot.value = dataOf<NodePackageInventorySnapshot>(snapshotResponse)
     history.value = dataOf<{ items?: NodePackageInventoryHistoryItem[] }>(historyResponse)?.items || []
+    selectedSnapshotId.value = snapshot.value?.snapshot_id || currentSnapshotId.value
   } catch (error: any) {
-    message.showError(null, error?.response?.data?.message || '无法读取节点软件包清单')
+    message.showError(null, error?.response?.data?.message || t('node.control.packageInventory.messages.loadFailed'))
   } finally {
     loading.value = false
   }
 }
 
 async function viewHistory(snapshotId: string) {
-  if (!props.nodeUuid) return
+  if (!props.nodeUuid || !snapshotId) return
+  if (snapshotId === currentSnapshotId.value) {
+    await refresh()
+    return
+  }
   loading.value = true
   try {
+    selectedSnapshotId.value = snapshotId
     snapshot.value = dataOf<NodePackageInventorySnapshot>(await getNodePackageInventoryHistorySnapshotApi(props.nodeUuid, snapshotId))
+    page.value = 1
   } catch (error: any) {
-    message.showError(null, error?.response?.data?.message || '无法读取历史软件包快照')
+    message.showError(null, error?.response?.data?.message || t('node.control.packageInventory.messages.historyLoadFailed'))
   } finally {
     loading.value = false
   }
+}
+
+function handleSnapshotSelect(value: string) {
+  if (!value) return
+  void viewHistory(value)
 }
 
 async function collect() {
@@ -77,54 +137,128 @@ async function collect() {
   collecting.value = true
   try {
     await collectNodePackageInventoryApi(props.nodeUuid, crypto.randomUUID())
-    message.showSuccess(null, '软件包清单采集已下发')
+    message.showSuccess(null, t('node.control.packageInventory.messages.collectDispatched'))
   } catch (error: any) {
-    message.showError(null, error?.response?.data?.message || '软件包清单采集提交失败')
+    message.showError(null, error?.response?.data?.message || t('node.control.packageInventory.messages.collectFailed'))
   } finally {
     collecting.value = false
   }
 }
 
 onMounted(refresh)
+defineExpose({ refresh, viewHistory })
 </script>
 
 <template>
   <v-card class="node-package-inventory" variant="tonal">
-    <v-card-title class="text-subtitle-1">软件包清单</v-card-title>
-    <v-card-text class="node-package-inventory__body">
-      <div class="node-package-inventory__actions">
-        <v-btn v-permission="'node.inventory.collect'" data-testid="package-inventory-collect" color="primary" :disabled="!online" :loading="collecting" @click="collect">采集软件包</v-btn>
-        <v-btn variant="tonal" :loading="loading" @click="refresh">刷新</v-btn>
+    <v-card-title class="text-subtitle-1 d-flex align-center justify-space-between flex-wrap ga-2">
+      <span>{{ $t('node.control.packageInventory.title') }}</span>
+      <div class="d-flex align-center flex-wrap ga-2">
+        <v-select
+          v-if="historySelectOptions.length > 1"
+          v-model="selectedSnapshotId"
+          data-testid="package-history-select"
+          :items="historySelectOptions"
+          density="compact"
+          variant="outlined"
+          hide-details
+          :label="$t('node.control.packageInventory.historyLabel')"
+          style="min-width: 240px; max-width: 340px"
+          @update:model-value="handleSnapshotSelect"
+        />
+        <v-btn v-permission="'node.inventory.collect'" data-testid="package-inventory-collect" size="small" color="primary" :disabled="!online" :loading="collecting" @click="collect">{{ $t('node.control.packageInventory.actions.collect') }}</v-btn>
+        <v-btn size="small" variant="tonal" :loading="loading" @click="refresh">{{ $t('node.control.packageInventory.actions.refresh') }}</v-btn>
       </div>
-      <v-alert v-if="!online" density="compact" type="warning" variant="tonal">节点离线，不能采集软件包清单。</v-alert>
-      <v-alert v-else-if="snapshot?.status === 'none'" density="compact" type="info" variant="tonal">尚无软件包清单。</v-alert>
-      <template v-else>
-        <div class="node-package-inventory__meta">
-          {{ snapshot?.platform }} / {{ snapshot?.package_manager }}
-          <span v-if="snapshot?.collected_at">，采集时间：{{ snapshot.collected_at }}</span>
-          <span v-if="snapshot?.reboot_required">，节点报告需要重启</span>
+    </v-card-title>
+    <v-card-text class="node-package-inventory__body">
+      <v-alert
+        v-if="viewingHistorical"
+        data-testid="package-historical-banner"
+        type="warning"
+        variant="tonal"
+        density="compact"
+      >
+        <div class="d-flex align-center justify-space-between flex-wrap ga-2">
+          <span>{{ $t('node.control.packageInventory.historicalBanner', { snapshot: snapshot?.collected_at || selectedSnapshotId }) }}</span>
+          <v-btn size="x-small" color="warning" variant="flat" @click="refresh">{{ $t('node.control.packageInventory.actions.returnToLatest') }}</v-btn>
         </div>
-        <div v-if="history.length" class="node-package-inventory__meta">历史快照：{{ history.length }}；维护关联差异：{{ maintenanceRelatedChanges }}</div>
-        <v-list v-if="historicalItems.length" density="compact">
-          <v-list-item v-for="item in historicalItems" :key="item.snapshot_id" :title="item.collected_at" :subtitle="`${item.package_count} 个软件包，${item.change_count} 项变化`">
-            <template #append><v-btn size="small" variant="text" @click="viewHistory(item.snapshot_id)">查看快照</v-btn></template>
-          </v-list-item>
-        </v-list>
-        <v-table v-if="visiblePackages.length" density="compact" class="node-package-inventory__table">
-          <thead><tr><th>软件包</th><th>版本</th><th>来源</th></tr></thead>
+      </v-alert>
+
+      <v-alert v-if="!online" density="compact" type="warning" variant="tonal">{{ $t('node.control.packageInventory.messages.offline') }}</v-alert>
+      <v-alert v-else-if="snapshot?.status === 'none'" density="compact" type="info" variant="tonal">{{ $t('node.control.packageInventory.messages.empty') }}</v-alert>
+      <template v-else>
+        <div class="d-flex flex-wrap ga-3 node-package-inventory__meta">
+          <span>
+            {{ snapshot?.platform }} / {{ snapshot?.package_manager }}
+            <span v-if="snapshot?.collected_at">{{ $t('node.control.packageInventory.meta.collectedAt', { time: snapshot.collected_at }) }}</span>
+            <span v-if="snapshot?.reboot_required">{{ $t('node.control.packageInventory.meta.rebootRequired') }}</span>
+          </span>
+          <span v-if="history.length">{{ $t('node.control.packageInventory.meta.historySummary', { count: history.length, maintenanceChanges: maintenanceRelatedChanges }) }}</span>
+        </div>
+
+        <div class="d-flex align-center justify-space-between flex-wrap ga-2">
+          <div class="d-flex align-center flex-wrap ga-2">
+            <v-text-field
+              v-model="searchKeyword"
+              density="compact"
+              variant="outlined"
+              hide-details
+              clearable
+              prepend-inner-icon="mdi-magnify"
+              :placeholder="$t('node.control.packageInventory.searchPlaceholder')"
+              style="min-width: 240px; max-width: 320px"
+              @update:model-value="page = 1"
+            />
+            <v-select
+              v-model="sourceFilter"
+              data-testid="package-source-filter"
+              :items="sourceFilterOptions"
+              density="compact"
+              variant="outlined"
+              hide-details
+              :label="$t('node.control.packageInventory.sourceFilterLabel')"
+              style="min-width: 150px; max-width: 200px"
+              @update:model-value="page = 1"
+            />
+          </div>
+          <span class="node-package-inventory__meta">
+            {{ $t('node.control.packageInventory.packageCount', { filtered: filteredPackages.length, total: snapshot?.packages?.length || 0 }) }}
+          </span>
+        </div>
+
+        <v-table v-if="visiblePackages.length" density="compact" class="node-package-inventory__table border rounded">
+          <thead><tr><th>{{ $t('node.control.packageInventory.columns.name') }}</th><th>{{ $t('node.control.packageInventory.columns.version') }}</th><th>{{ $t('node.control.packageInventory.columns.source') }}</th></tr></thead>
           <tbody>
             <tr v-for="item in visiblePackages" :key="`${item.source}:${item.name}:${item.version}`">
-              <td>{{ item.name }}</td><td>{{ item.version }}</td><td>{{ item.source }}</td>
+              <td>{{ item.name }}</td><td><code>{{ item.version }}</code></td><td>{{ item.source }}</td>
             </tr>
           </tbody>
         </v-table>
-        <div v-if="hiddenPackageCount" class="node-package-inventory__meta">当前视图仅显示前 100 项，其余 {{ hiddenPackageCount }} 项已保留在快照中。</div>
-        <v-list v-if="visibleChanges.length" density="compact" class="node-package-inventory__changes">
-          <v-list-item v-for="change in visibleChanges" :key="`${change.source}:${change.package_name}`" :title="changeDetail(change)" :subtitle="`${change.source} · ${changeLabel(change)}`">
-            <template #append><v-chip v-if="change.maintenance_context?.maintenance_window_id" color="success" size="small">维护关联</v-chip></template>
-          </v-list-item>
-        </v-list>
-        <div v-if="hiddenChangeCount" class="node-package-inventory__meta">仅显示前 30 项软件包差异。</div>
+        <div v-if="pageCount > 1" class="d-flex justify-end">
+          <v-pagination v-model="page" :length="pageCount" density="compact" total-visible="5" />
+        </div>
+
+        <!-- Collapsible Diff Changes Section -->
+        <v-expansion-panels v-if="visibleChanges.length" v-model="changesPanel" variant="accordion" flat class="border rounded">
+          <v-expansion-panel value="changes">
+            <v-expansion-panel-title class="text-caption py-2">
+              <div class="d-flex align-center ga-2">
+                <span>{{ $t('node.control.packageInventory.changes.title', { count: snapshot?.changes?.length || visibleChanges.length }) }}</span>
+                <v-chip v-if="maintenanceRelatedChanges" color="success" size="x-small" variant="tonal">
+                  {{ $t('node.control.packageInventory.changes.maintenanceRelatedCount', { count: maintenanceRelatedChanges }) }}
+                </v-chip>
+              </div>
+            </v-expansion-panel-title>
+            <v-expansion-panel-text>
+              <v-list density="compact" class="node-package-inventory__changes">
+                <v-list-item v-for="change in visibleChanges" :key="`${change.source}:${change.package_name}`" :title="changeDetail(change)" :subtitle="`${change.source} · ${changeLabel(change)}`">
+                  <template #append><v-chip v-if="change.maintenance_context?.maintenance_window_id" color="success" size="x-small" variant="tonal">{{ $t('node.control.packageInventory.changes.maintenanceRelated') }}</v-chip></template>
+                </v-list-item>
+              </v-list>
+              <div v-if="hiddenChangeCount" class="node-package-inventory__meta pt-1">{{ $t('node.control.packageInventory.changes.truncatedHint', { limit: 30 }) }}</div>
+            </v-expansion-panel-text>
+          </v-expansion-panel>
+        </v-expansion-panels>
       </template>
     </v-card-text>
   </v-card>
@@ -132,8 +266,7 @@ onMounted(refresh)
 
 <style scoped>
 .node-package-inventory__body { display: grid; gap: 12px; }
-.node-package-inventory__actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .node-package-inventory__meta { color: rgba(var(--v-theme-on-surface), .62); font-size: 12px; }
 .node-package-inventory__table { max-height: 360px; overflow: auto; }
-.node-package-inventory__changes { border-top: 1px solid rgba(var(--v-theme-on-surface), .12); }
+.node-package-inventory__changes { padding: 0; }
 </style>

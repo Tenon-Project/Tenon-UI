@@ -58,14 +58,22 @@ import SystemUsersPanel from './SystemUsersPanel.vue'
 const vuetify = createVuetify()
 
 const stubs = {
-  // VDialog 依赖真实 visualViewport 定位，happy-dom 不提供；只替换浮层容器。
+  // VDialog / VNavigationDrawer 依赖真实 visualViewport 或 VApp 布局，happy-dom 不提供；只替换浮层容器。
   'v-dialog': {
     props: ['modelValue'],
     template: '<section v-if="modelValue" data-testid="dialog"><slot /></section>',
   },
+  'v-navigation-drawer': {
+    props: ['modelValue'],
+    template: '<aside v-if="modelValue" data-testid="drawer"><slot /></aside>',
+  },
   'v-menu': {
     props: [],
     template: '<div data-testid="menu"><slot name="activator" /><slot /></div>',
+  },
+  'node-offline-overlay': {
+    props: ['flag'],
+    template: '<div v-if="flag" data-test="system-users-offline" />',
   },
 }
 
@@ -258,6 +266,35 @@ describe('SystemUsersPanel', () => {
     await vi.advanceTimersByTimeAsync(1)
     expect(getSystemUserOperationApi).toHaveBeenCalledTimes(2)
     expect(wrapper.text()).toContain('smu-abc')
+    wrapper.unmount()
+  })
+
+  it('shows offline overlay explicitly when node is offline', async () => {
+    const wrapper = mount(SystemUsersPanel, {
+      props: { nodeUuid: 'node-1', online: false, effectivePermissions: ['*'] },
+      global: { plugins: [vuetify], stubs },
+    })
+    await flushPromises()
+    expect(wrapper.find('[data-test="system-users-offline"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="system-users-empty"]').exists()).toBe(false)
+    expect(querySystemUsersApi).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('opens read-only detail drawer on row click and supports header select-all for managed users', async () => {
+    const wrapper = mountPanel()
+    await flushPromises()
+    await waitFor(() => wrapper.findAll('[data-test="system-users-row"]').length === 2)
+
+    await wrapper.findAll('[data-test="system-users-row"]')[0].trigger('click')
+    expect(wrapper.find('[data-testid="drawer"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="drawer"]').text()).toContain('/data/managed_users/x/home')
+    expect(wrapper.find('[data-testid="drawer"]').text()).toContain('sample-owner-plugin')
+
+    const selectAll = wrapper.find('[data-test="system-users-select-all"] input')
+    expect(selectAll.exists()).toBe(true)
+    await selectAll.setValue(true)
+    expect(wrapper.find('[data-test="system-users-batch-cleanup"]').exists()).toBe(true)
     wrapper.unmount()
   })
 })

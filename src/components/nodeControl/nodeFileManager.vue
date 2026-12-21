@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UploadFiles from "@/components/input/uploadFiles.vue"
 import format from "@/scripts/utils/format"
@@ -27,6 +27,10 @@ const FILE_MANAGER_PATH_PREFIX = "tenon:node-file-manager:last-path:"
 const pathInput = ref<string>("")
 const currentPath = ref<string>("")
 const parentPath = ref<string>("")
+const editingPath = ref<boolean>(false)
+const pathFieldRef = ref<{ focus?: () => void } | null>(null)
+const searchQuery = ref<string>("")
+const downloadingPath = ref<string>("")
 const entries = ref<any[]>([])
 const loading = ref<boolean>(false)
 const showHidden = ref<boolean>(true)
@@ -47,23 +51,78 @@ const editorLoading = ref<boolean>(false)
 const editorSaveRequestId = ref<string>("")
 const showUploadPanel = ref<boolean>(false)
 
-const headers = [
+const headers = computed(() => [
   { title: t('node.control.fileManager.fields.name'), key: "name" },
   { title: t('node.control.fileManager.fields.type'), key: "type", width: 100 },
   { title: t('node.control.fileManager.fields.size'), key: "size", width: 120 },
   { title: t('node.control.fileManager.fields.mode'), key: "mode", width: 100 },
   { title: t('node.control.fileManager.fields.mtime'), key: "mtime", width: 180 },
-  { title: t('node.control.fileManager.fields.actions'), key: "actions", sortable: false, width: 280 },
-]
+  { title: t('node.control.fileManager.fields.actions'), key: "actions", sortable: false, width: 240 },
+])
+
+interface BreadcrumbSegment {
+  label: string
+  path: string
+}
 
 const uploadBaseUrl = computed(() => endpoints.nodes.files(props.node_uuid))
 const displayPath = computed(() => currentPath.value || pathInput.value || "/")
+const breadcrumbs = computed<BreadcrumbSegment[]>(() => {
+  const raw = displayPath.value.trim() || "/"
+  const normalized = raw.replace(/\\/g, "/")
+  const driveMatch = /^([A-Za-z]:)(\/.*)?$/.exec(normalized)
+  if (driveMatch) {
+    const drive = driveMatch[1]
+    const rest = (driveMatch[2] || "/").split("/").filter(Boolean)
+    const segments: BreadcrumbSegment[] = [{ label: `${drive}/`, path: `${drive}/` }]
+    let acc = drive
+    for (const part of rest) {
+      acc = `${acc}/${part}`
+      segments.push({ label: part, path: acc })
+    }
+    return segments
+  }
+  const parts = normalized.split("/").filter(Boolean)
+  const segments: BreadcrumbSegment[] = [{ label: "/", path: "/" }]
+  let acc = ""
+  for (const part of parts) {
+    acc = `${acc}/${part}`
+    segments.push({ label: part, path: acc })
+  }
+  return segments
+})
+const filteredEntries = computed(() => {
+  const kw = searchQuery.value.trim().toLowerCase()
+  if (!kw) return entries.value
+  return entries.value.filter((entry) => String(entry.name || "").toLowerCase().includes(kw))
+})
 const folderCount = computed(() => entries.value.filter(e => e.type === "dir").length)
 const fileCount = computed(() => entries.value.filter(e => e.type === "file").length)
+
+function startEditingPath() {
+  pathInput.value = displayPath.value
+  editingPath.value = true
+  void nextTick(() => {
+    pathFieldRef.value?.focus?.()
+  })
+}
+
+function submitPathEdit() {
+  const target = pathInput.value.trim() || "/"
+  editingPath.value = false
+  loadDir(target)
+}
+
+function cancelPathEdit() {
+  if (!editingPath.value) return
+  pathInput.value = currentPath.value || pathInput.value || "/"
+  editingPath.value = false
+}
 
 function handleResult(action: string, data: any) {
   switch (action) {
     case "list":
+      if (data.path !== currentPath.value) searchQuery.value = ""
       currentPath.value = data.path; pathInput.value = data.path; parentPath.value = data.parent; entries.value = data.entries || []; saveLastPath(data.path); break
     case "read":
       if (data.binary) { message.showWarning(null, t('node.control.fileManager.messages.binaryFile')); return }
@@ -137,6 +196,54 @@ function saveLastPath(path: string) {
 function openEntry(item: any) {
   if (item.type === "dir") { loadDir(item.path); return }
   if (item.type === "file") send("node_file:read", { path: item.path })
+}
+
+async function downloadEntry(item: any) {
+  if (!props.online) {
+    message.showWarning(null, t('node.control.fileManager.messages.offline'))
+    return
+  }
+  if (item.type !== "file" || downloadingPath.value === item.path) return
+  downloadingPath.value = item.path
+  try {
+    const res = await executeNodeFileActionApi(props.node_uuid, 'read', { path: item.path })
+    const payload = (res?.data && typeof res.data === 'object' ? res.data : {}) as Record<string, any>
+    if (payload.ok === false) {
+      message.showError(null, getApiMessage(payload, 'node.control.fileManager.messages.operationFailed'))
+      return
+    }
+    const data = (payload.data && typeof payload.data === 'object' ? payload.data : payload) as Record<string, any>
+    let blob: Blob
+    if (data.binary) {
+      if (data.encoding === 'base64' && typeof data.content === 'string' && data.content.length > 0) {
+        const binaryString = atob(data.content)
+        const bytes = new Uint8Array(binaryString.length)
+        for (let i = 0; i < binaryString.length; i += 1) {
+          bytes[i] = binaryString.charCodeAt(i)
+        }
+        blob = new Blob([bytes], { type: 'application/octet-stream' })
+      } else {
+        message.showWarning(null, t('node.control.fileManager.messages.binaryDownloadUnsupported'))
+        return
+      }
+    } else {
+      blob = new Blob([String(data.content ?? '')], { type: 'text/plain;charset=utf-8' })
+    }
+    const fileName = String(data.name || item.name || 'download')
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = fileName
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    URL.revokeObjectURL(url)
+  } catch (err: unknown) {
+    const errData = (err as { response?: { data?: Record<string, unknown> } })?.response?.data
+    message.showError(null, getApiMessage(errData || { message: err instanceof Error ? err.message : '' }, 'node.control.fileManager.messages.operationFailed'))
+  } finally {
+    if (downloadingPath.value === item.path) downloadingPath.value = ""
+  }
 }
 
 function goParent() { if (parentPath.value) loadDir(parentPath.value) }
@@ -222,75 +329,127 @@ watch(() => props.initialPath, () => {
     <node-offline-overlay v-if="!online" :flag="true" />
 
     <template v-else>
-    <header class="file-manager__header">
-      <div class="file-manager__path-card">
-        <div class="file-manager__path-icon">
-          <v-icon icon="mdi-folder-open-outline"/>
-        </div>
-        <div class="file-manager__path-copy">
-          <span>{{ $t('node.control.fileManager.fields.path') }}</span>
-          <strong>{{ displayPath }}</strong>
-        </div>
-      </div>
-      <div class="file-manager__summary">
-        <v-chip size="small" variant="tonal" prepend-icon="mdi-folder-outline">
-          {{ $t('node.control.fileManager.summary.dirs', {count: folderCount}) }}
-        </v-chip>
-        <v-chip size="small" variant="tonal" prepend-icon="mdi-file-outline">
-          {{ $t('node.control.fileManager.summary.files', {count: fileCount}) }}
-        </v-chip>
-      </div>
-    </header>
-
     <div class="file-manager__panel">
       <div class="file-toolbar">
-        <v-text-field
-          v-model="pathInput"
-          :label="$t('node.control.fileManager.fields.path')"
-          prepend-inner-icon="mdi-folder-search-outline"
-          hide-details
-          density="compact"
-          variant="outlined"
-          @keyup.enter="loadDir(pathInput)"
-        />
-        <div class="file-toolbar__buttons">
-          <v-tooltip :text="$t('node.control.fileManager.actions.parent')">
-            <template #activator="{ props }">
-              <v-btn v-bind="props" icon="mdi-arrow-up" variant="text" :disabled="!online || !parentPath" @click="goParent"/>
-            </template>
-          </v-tooltip>
-          <v-tooltip :text="$t('node.control.fileManager.actions.refresh')">
-            <template #activator="{ props }">
-              <v-btn v-bind="props" icon="mdi-refresh" variant="text" :disabled="!online" @click="loadDir(pathInput)"/>
-            </template>
-          </v-tooltip>
-          <v-tooltip :text="$t('node.control.fileManager.actions.newDir')">
-            <template #activator="{ props }">
-              <v-btn v-bind="props" icon="mdi-folder-plus" color="primary" variant="text" :disabled="!online" @click="mkdirDialog = true"/>
-            </template>
-          </v-tooltip>
-          <v-tooltip :text="$t('node.control.fileManager.actions.showHidden')">
-            <template #activator="{ props }">
-              <v-btn
-                v-bind="props"
-                :icon="showHidden ? 'mdi-eye-outline' : 'mdi-eye-off-outline'"
-                :color="showHidden ? 'primary' : undefined"
-                :variant="showHidden ? 'tonal' : 'text'"
-                @click="showHidden = !showHidden"
-              />
-            </template>
-          </v-tooltip>
-          <v-tooltip :text="$t('common.actions.upload')">
-            <template #activator="{ props }">
-              <v-btn
-                v-bind="props"
-                :icon="showUploadPanel ? 'mdi-upload-off-outline' : 'mdi-upload-outline'"
-                :color="showUploadPanel ? 'primary' : undefined"
-                :variant="showUploadPanel ? 'tonal' : 'text'"
-                @click="showUploadPanel = !showUploadPanel"
-              />
-            </template>
-          </v-tooltip>
+        <div class="file-toolbar__path">
+          <v-text-field
+            v-if="editingPath"
+            ref="pathFieldRef"
+            v-model="pathInput"
+            :aria-label="$t('node.control.fileManager.fields.path')"
+            prepend-inner-icon="mdi-folder-search-outline"
+            hide-details
+            density="compact"
+            variant="outlined"
+            data-test="file-manager-path-input"
+            @keyup.enter="submitPathEdit"
+            @keydown.esc.stop.prevent="cancelPathEdit"
+            @blur="cancelPathEdit"
+          />
+          <div
+            v-else
+            class="file-breadcrumb-bar"
+            role="navigation"
+            :aria-label="$t('node.control.fileManager.fields.path')"
+            data-test="file-manager-breadcrumb"
+            @click="startEditingPath"
+          >
+            <div class="file-breadcrumb-bar__icon">
+              <v-icon icon="mdi-folder-open-outline" size="18" />
+            </div>
+            <div class="file-breadcrumb-bar__segments">
+              <template v-for="(seg, idx) in breadcrumbs" :key="seg.path">
+                <v-icon v-if="idx > 0" icon="mdi-chevron-right" size="14" class="file-breadcrumb-bar__sep" />
+                <button
+                  type="button"
+                  class="file-breadcrumb-bar__segment"
+                  :class="{ 'file-breadcrumb-bar__segment--current': idx === breadcrumbs.length - 1 }"
+                  :title="seg.path"
+                  @click.stop="loadDir(seg.path)"
+                >
+                  {{ seg.label }}
+                </button>
+              </template>
+            </div>
+            <v-tooltip :text="$t('node.control.fileManager.actions.editPath')">
+              <template #activator="{ props: tipProps }">
+                <v-btn
+                  v-bind="tipProps"
+                  icon="mdi-pencil-outline"
+                  size="x-small"
+                  variant="text"
+                  :aria-label="$t('node.control.fileManager.actions.editPath')"
+                  :title="$t('node.control.fileManager.actions.editPath')"
+                  @click.stop="startEditingPath"
+                />
+              </template>
+            </v-tooltip>
+          </div>
+        </div>
+        <div class="file-toolbar__controls">
+          <v-text-field
+            v-model="searchQuery"
+            :placeholder="$t('node.control.fileManager.searchPlaceholder')"
+            :aria-label="$t('node.control.fileManager.searchPlaceholder')"
+            prepend-inner-icon="mdi-magnify"
+            hide-details
+            clearable
+            density="compact"
+            variant="outlined"
+            class="file-toolbar__search"
+            data-test="file-manager-search"
+          />
+          <div class="file-manager__summary">
+            <v-chip size="small" variant="tonal" prepend-icon="mdi-folder-outline">
+              {{ $t('node.control.fileManager.summary.dirs', {count: folderCount}) }}
+            </v-chip>
+            <v-chip size="small" variant="tonal" prepend-icon="mdi-file-outline">
+              {{ $t('node.control.fileManager.summary.files', {count: fileCount}) }}
+            </v-chip>
+          </div>
+          <div class="file-toolbar__buttons">
+            <v-tooltip :text="$t('node.control.fileManager.actions.parent')">
+              <template #activator="{ props: tipProps }">
+                <v-btn v-bind="tipProps" icon="mdi-arrow-up" variant="text" :aria-label="$t('node.control.fileManager.actions.parent')" :title="$t('node.control.fileManager.actions.parent')" :disabled="!parentPath" @click="goParent"/>
+              </template>
+            </v-tooltip>
+            <v-tooltip :text="$t('node.control.fileManager.actions.refresh')">
+              <template #activator="{ props: tipProps }">
+                <v-btn v-bind="tipProps" icon="mdi-refresh" variant="text" :aria-label="$t('node.control.fileManager.actions.refresh')" :title="$t('node.control.fileManager.actions.refresh')" @click="loadDir(currentPath || pathInput)"/>
+              </template>
+            </v-tooltip>
+            <v-tooltip :text="$t('node.control.fileManager.actions.newDir')">
+              <template #activator="{ props: tipProps }">
+                <v-btn v-bind="tipProps" icon="mdi-folder-plus" color="primary" variant="text" :aria-label="$t('node.control.fileManager.actions.newDir')" :title="$t('node.control.fileManager.actions.newDir')" @click="mkdirDialog = true"/>
+              </template>
+            </v-tooltip>
+            <v-tooltip :text="$t('node.control.fileManager.actions.showHidden')">
+              <template #activator="{ props: tipProps }">
+                <v-btn
+                  v-bind="tipProps"
+                  :icon="showHidden ? 'mdi-eye-outline' : 'mdi-eye-off-outline'"
+                  :color="showHidden ? 'primary' : undefined"
+                  :variant="showHidden ? 'tonal' : 'text'"
+                  :aria-label="$t('node.control.fileManager.actions.showHidden')"
+                  :title="$t('node.control.fileManager.actions.showHidden')"
+                  @click="showHidden = !showHidden"
+                />
+              </template>
+            </v-tooltip>
+            <v-tooltip :text="$t('common.actions.upload')">
+              <template #activator="{ props: tipProps }">
+                <v-btn
+                  v-bind="tipProps"
+                  :icon="showUploadPanel ? 'mdi-upload-off-outline' : 'mdi-upload-outline'"
+                  :color="showUploadPanel ? 'primary' : undefined"
+                  :variant="showUploadPanel ? 'tonal' : 'text'"
+                  :aria-label="$t('common.actions.upload')"
+                  :title="$t('common.actions.upload')"
+                  @click="showUploadPanel = !showUploadPanel"
+                />
+              </template>
+            </v-tooltip>
+          </div>
         </div>
       </div>
 
@@ -305,17 +464,8 @@ watch(() => props.initialPath, () => {
         />
       </div>
       <div class="file-table-shell">
-        <!--
-          离线时 entries 必然为空，若仍按「空目录」呈现就是在骗人：
-          用户会以为目录真的没有文件，进而尝试新建或上传（都会失败）。
-          这里先判定离线，再判定空目录。
-        -->
         <node-panel-state
-          v-if="!online"
-          kind="offline"
-        />
-        <node-panel-state
-          v-else-if="!loading && entries.length === 0"
+          v-if="!loading && entries.length === 0"
           kind="empty"
           :title="$t('node.control.fileManager.empty.title')"
           :description="$t('node.control.fileManager.empty.text')"
@@ -323,7 +473,7 @@ watch(() => props.initialPath, () => {
         <v-data-table
           v-else
           :headers="headers"
-          :items="entries"
+          :items="filteredEntries"
           :loading="loading"
           item-value="path"
           hover
@@ -331,7 +481,12 @@ watch(() => props.initialPath, () => {
           class="file-table"
         >
           <template v-slot:no-data>
-            <node-panel-state kind="empty" compact :title="$t('node.control.fileManager.empty.title')" :description="$t('node.control.fileManager.empty.text')" />
+            <node-panel-state
+              kind="empty"
+              compact
+              :title="searchQuery.trim() ? $t('node.control.fileManager.empty.noMatchTitle') : $t('node.control.fileManager.empty.title')"
+              :description="searchQuery.trim() ? $t('node.control.fileManager.empty.noMatchText') : $t('node.control.fileManager.empty.text')"
+            />
           </template>
           <template v-slot:item.name="{ item }">
             <button class="entry-name" :title="item.name" @click="openEntry(item)">
@@ -353,10 +508,75 @@ watch(() => props.initialPath, () => {
           </template>
           <template v-slot:item.actions="{ item }">
             <div class="file-actions">
-              <v-btn icon="mdi-pencil" size="small" variant="text" :disabled="item.type !== 'file'" @click="openEntry(item)"/>
-              <v-btn icon="mdi-form-textbox-password" size="small" variant="text" @click="openChmod(item)"/>
-              <v-btn icon="mdi-rename-box" size="small" variant="text" @click="openRename(item)"/>
-              <v-btn icon="mdi-delete" size="small" variant="text" color="error" @click="deleteEntry(item)"/>
+              <v-tooltip :text="$t('common.actions.edit')">
+                <template #activator="{ props: tipProps }">
+                  <v-btn
+                    v-bind="tipProps"
+                    icon="mdi-pencil"
+                    size="small"
+                    variant="text"
+                    :aria-label="$t('common.actions.edit')"
+                    :title="$t('common.actions.edit')"
+                    :disabled="item.type !== 'file'"
+                    @click="openEntry(item)"
+                  />
+                </template>
+              </v-tooltip>
+              <v-tooltip :text="$t('common.actions.download')">
+                <template #activator="{ props: tipProps }">
+                  <v-btn
+                    v-bind="tipProps"
+                    icon="mdi-download"
+                    size="small"
+                    variant="text"
+                    :aria-label="$t('common.actions.download')"
+                    :title="$t('common.actions.download')"
+                    :loading="downloadingPath === item.path"
+                    :disabled="item.type !== 'file'"
+                    @click="downloadEntry(item)"
+                  />
+                </template>
+              </v-tooltip>
+              <v-tooltip :text="$t('node.control.fileManager.dialogs.chmod')">
+                <template #activator="{ props: tipProps }">
+                  <v-btn
+                    v-bind="tipProps"
+                    icon="mdi-form-textbox-password"
+                    size="small"
+                    variant="text"
+                    :aria-label="$t('node.control.fileManager.dialogs.chmod')"
+                    :title="$t('node.control.fileManager.dialogs.chmod')"
+                    @click="openChmod(item)"
+                  />
+                </template>
+              </v-tooltip>
+              <v-tooltip :text="$t('node.control.fileManager.dialogs.rename')">
+                <template #activator="{ props: tipProps }">
+                  <v-btn
+                    v-bind="tipProps"
+                    icon="mdi-rename-box"
+                    size="small"
+                    variant="text"
+                    :aria-label="$t('node.control.fileManager.dialogs.rename')"
+                    :title="$t('node.control.fileManager.dialogs.rename')"
+                    @click="openRename(item)"
+                  />
+                </template>
+              </v-tooltip>
+              <v-tooltip :text="$t('common.actions.delete')">
+                <template #activator="{ props: tipProps }">
+                  <v-btn
+                    v-bind="tipProps"
+                    icon="mdi-delete"
+                    size="small"
+                    variant="text"
+                    color="error"
+                    :aria-label="$t('common.actions.delete')"
+                    :title="$t('common.actions.delete')"
+                    @click="deleteEntry(item)"
+                  />
+                </template>
+              </v-tooltip>
             </div>
           </template>
         </v-data-table>
@@ -433,77 +653,107 @@ watch(() => props.initialPath, () => {
   background: transparent;
 }
 
-.file-manager__header {
+.file-manager__panel {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 0 0 16px;
-  border-bottom: 1px solid rgba(var(--v-border-color), 0.08);
+  flex-direction: column;
+  gap: 14px;
+  padding: 0;
 }
 
-.file-manager__path-card {
+.file-toolbar {
   display: flex;
-  align-items: center;
-  min-width: 0;
+  flex-direction: column;
   gap: 10px;
 }
 
-.file-manager__path-icon {
-  display: grid;
-  flex: 0 0 36px;
-  width: 36px;
-  height: 36px;
-  place-items: center;
+.file-toolbar__path {
+  min-width: 0;
+}
+
+.file-breadcrumb-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px 8px;
+  border: 1px solid rgba(var(--v-border-color), 0.16);
   border-radius: 8px;
+  background: rgba(var(--v-theme-surface-variant), 0.16);
+  cursor: text;
+}
+
+.file-breadcrumb-bar:hover {
+  border-color: rgba(var(--v-theme-primary), 0.5);
+}
+
+.file-breadcrumb-bar__icon {
+  display: grid;
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 6px;
   background: rgba(var(--v-theme-primary), 0.1);
   color: rgb(var(--v-theme-primary));
 }
 
-.file-manager__path-copy {
+.file-breadcrumb-bar__segments {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 2px;
   min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
 
-.file-manager__path-copy span {
-  display: block;
-  color: rgba(var(--v-theme-on-surface), 0.56);
-  font-size: 12px;
-  font-weight: 650;
+.file-breadcrumb-bar__sep {
+  flex: 0 0 auto;
+  opacity: 0.5;
 }
 
-.file-manager__path-copy strong {
-  display: block;
-  max-width: min(860px, 62vw);
-  overflow: hidden;
-  color: rgb(var(--v-theme-on-surface));
+.file-breadcrumb-bar__segment {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: rgba(var(--v-theme-on-surface), 0.72);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
-  font-size: 14px;
-  font-weight: 750;
-  line-height: 1.35;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 13px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.file-breadcrumb-bar__segment:hover {
+  background: rgba(var(--v-theme-primary), 0.1);
+  color: rgb(var(--v-theme-primary));
+}
+
+.file-breadcrumb-bar__segment--current {
+  color: rgb(var(--v-theme-on-surface));
+  font-weight: 700;
+}
+
+.file-toolbar__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.file-toolbar__search {
+  flex: 1 1 200px;
+  max-width: 280px;
 }
 
 .file-manager__summary {
   display: flex;
   flex: 0 0 auto;
   flex-wrap: wrap;
-  gap: 8px;
-  justify-content: flex-end;
-}
-
-.file-manager__panel {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 16px 0 0;
-}
-
-.file-toolbar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px;
-  align-items: center;
+  gap: 6px;
+  margin-inline-end: auto;
 }
 
 .file-toolbar__buttons {
@@ -587,44 +837,9 @@ watch(() => props.initialPath, () => {
   font-size: 13px;
 }
 
-.file-empty {
-  display: flex;
-  min-height: 220px;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  color: rgba(var(--v-theme-on-surface), 0.58);
-}
-
-.file-empty--standalone {
-  min-height: 260px;
-  border: 1px dashed rgba(var(--v-border-color), 0.18);
-  border-radius: 8px;
-  background: rgb(var(--v-theme-surface));
-}
-
-.file-empty .v-icon {
-  font-size: 42px;
-  color: rgba(var(--v-theme-primary), 0.6);
-}
-
-.file-empty strong {
-  color: rgba(var(--v-theme-on-surface), 0.86);
-  font-size: 15px;
-}
-
-.file-empty span {
-  font-size: 13px;
-}
-
 @media screen and (max-width: 1100px) {
-  .file-manager__path-copy strong {
-    max-width: 100%;
-  }
-
-  .file-toolbar {
-    grid-template-columns: 1fr;
+  .file-toolbar__search {
+    max-width: none;
   }
 
   .file-toolbar__buttons {
@@ -643,11 +858,6 @@ watch(() => props.initialPath, () => {
 }
 
 @media screen and (max-width: 560px) {
-  .file-manager__header {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
   .file-table :deep(th:nth-child(2)),
   .file-table :deep(td:nth-child(2)) {
     display: none;

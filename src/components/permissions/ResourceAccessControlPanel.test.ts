@@ -78,30 +78,69 @@ describe('ResourceAccessControlPanel authorization safety', () => {
     mocks.getScopeCatalog.mockResolvedValue([])
   })
 
-  it('exposes grant management to the node workspace that already gated the panel', async () => {
+  it('computes canManage from effectivePermissions on AccessControlPanel', async () => {
     const { default: AccessControlPanel } = await import(
       '@/modules/nodes/node-control/panels/AccessControlPanel.vue'
     )
-    const probe = { props: {} as Record<string, unknown> }
-    mount(AccessControlPanel, {
-      props: { nodeUuid: 'node-123' },
-      global: {
-        plugins: [vuetify],
-        mocks: { $t: (key: string) => key },
-        stubs: {
-          // canManage 是布尔 prop，缺省即为 false，会让增删改按钮整体消失。
-          ResourceAccessControlPanel: {
-            props: ['canManage'],
-            template: '<div />',
-            created() {
-              probe.props = { canManage: this.canManage }
+    const mountWithPerms = (effectivePermissions?: readonly string[] | null) => {
+      const probe = { props: {} as Record<string, unknown> }
+      const wrapper = mount(AccessControlPanel, {
+        props: { nodeUuid: 'node-123', effectivePermissions },
+        global: {
+          plugins: [vuetify],
+          mocks: { $t: (key: string) => key },
+          stubs: {
+            ResourceAccessControlPanel: {
+              props: ['canManage'],
+              template: '<div />',
+              created() {
+                probe.props = { canManage: this.canManage }
+              },
             },
           },
         },
-      },
-    })
+      })
+      wrapper.unmount()
+      return probe.props.canManage
+    }
 
-    expect(probe.props.canManage).toBe(true)
+    expect(mountWithPerms(['*'])).toBe(true)
+    expect(mountWithPerms(['node.access.manage'])).toBe(true)
+    expect(mountWithPerms(['node.edit'])).toBe(true)
+    expect(mountWithPerms(['node.view'])).toBe(false)
+    expect(mountWithPerms([])).toBe(false)
+    expect(mountWithPerms(null)).toBe(false)
+    expect(mountWithPerms(undefined)).toBe(false)
+  })
+
+  it('renders inherited permissions as collapsible chips with +N toggle', async () => {
+    mocks.listGrants.mockResolvedValue({
+      grants: [],
+      inheritedGrants: [
+        {
+          ...GRANT,
+          id: 'inh-1',
+          scopeType: 'node_group',
+          scopeId: 'group-1',
+          scopeName: 'prod',
+          roleTemplateKey: '',
+          roleTemplateName: '',
+          permissionCodes: ['node.view', 'node.file.read', 'node.docker.read', 'node.terminal.connect', 'node.edit'],
+        },
+      ],
+    })
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    const toggle = wrapper.find('[data-test="inherited-perm-toggle"]')
+    expect(toggle.exists()).toBe(true)
+    expect(toggle.text()).toBe('+2')
+    expect(wrapper.text()).not.toContain('node.terminal.connect')
+
+    await toggle.trigger('click')
+    expect(wrapper.text()).toContain('node.terminal.connect')
+    expect(wrapper.text()).toContain('node.edit')
+    wrapper.unmount()
   })
 
   it('keeps the access panel focused on grants', async () => {

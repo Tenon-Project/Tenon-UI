@@ -12,7 +12,9 @@ import { formatBrowserDateTimeInput } from "@/shared/time/datetime"
 import network_performance_record from "@/components/charts/node/performance_record/network_performance_record.vue"
 import message from "@/scripts/utils/message"
 import accelerator_performance_record from "@/components/charts/node/performance_record/accelerator_performance_record.vue"
+import NodePanelState from '@/components/nodeControl/NodePanelState.vue'
 import { getNodePerformanceRecordsApi } from "@/shared/api/node_manager"
+import { usePanelRefresh } from '@/modules/nodes/node-control/composables/usePanelRefresh'
 import type {
   ChartDataset, UsageEntry, NetworkInterface, AcceleratorDevice,
   PerformanceRecordData
@@ -49,6 +51,8 @@ function memoryBytes(source?: Array<number | NetworkInterface[] | undefined>): (
 }
 
 const pre = ref<boolean>(false)
+const loading = ref<boolean>(false)
+const loadError = ref<string>('')
 const select_network_port = ref<string>("_all")
 const network_port_list = ref<string[]>([])
 const cpu = ref<ChartData>({ start_time: "", end_time: "", labels: [], datasets: [] })
@@ -58,39 +62,79 @@ const network = ref<ChartData>({ start_time: "", end_time: "", source_data: [], 
 const loadavg = ref<ChartData>({ start_time: "", end_time: "", labels: [], datasets: [] })
 const accelerator = ref<ChartData>({ start_time: "", end_time: "", labels: [], datasets: [] })
 const showAccelerator = computed(() => props.hasAccelerators === true || accelerator.value.datasets.length > 0)
+const hasChartData = computed(() => (
+  loadavg.value.labels.length > 0
+  || cpu.value.labels.length > 0
+  || memory.value.labels.length > 0
+  || disk_io.value.labels.length > 0
+  || network.value.labels.length > 0
+  || accelerator.value.labels.length > 0
+))
 
-const loadavg_start_time = ref<HTMLInputElement | null>(null)
-const loadavg_end_time = ref<HTMLInputElement | null>(null)
-const cpu_start_time = ref<HTMLInputElement | null>(null)
-const cpu_end_time = ref<HTMLInputElement | null>(null)
-const memory_start_time = ref<HTMLInputElement | null>(null)
-const memory_end_time = ref<HTMLInputElement | null>(null)
-const disk_io_start_time = ref<HTMLInputElement | null>(null)
-const disk_io_end_time = ref<HTMLInputElement | null>(null)
-const network_start_time = ref<HTMLInputElement | null>(null)
-const network_end_time = ref<HTMLInputElement | null>(null)
-const accelerator_start_time = ref<HTMLInputElement | null>(null)
-const accelerator_end_time = ref<HTMLInputElement | null>(null)
+const networkPortItems = computed(() => {
+  const ports = network_port_list.value.length > 0 ? network_port_list.value : ['_all']
+  const unique = Array.from(new Set(ports))
+  return unique.map((port) => ({
+    title: port === '_all' ? t('node.control.performance.fields.allInterfaces') : port,
+    value: port,
+  }))
+})
+
+function clearChartData() {
+  cpu.value.labels = []
+  cpu.value.datasets = []
+  memory.value.labels = []
+  memory.value.datasets = []
+  memory.value.source_data = []
+  disk_io.value.labels = []
+  disk_io.value.datasets = []
+  network.value.labels = []
+  network.value.datasets = []
+  network.value.source_data = []
+  loadavg.value.labels = []
+  loadavg.value.datasets = []
+  accelerator.value.labels = []
+  accelerator.value.datasets = []
+}
 
 async function queryPerformanceRecords(params: { device?: string; start_time?: string; end_time?: string } = {}) {
   if (!props.node_uuid) return
+  loadError.value = ''
   refreshing.value = true
+  if (!pre.value) {
+    loading.value = true
+  }
   try {
     const res = await getNodePerformanceRecordsApi(props.node_uuid, params)
     const payload = res?.data as unknown as PerformanceRecordData | undefined
     if (payload) {
       load_performance_record(payload)
+    } else {
+      clearChartData()
+      pre.value = true
     }
+    markRefreshed()
+  } catch (err) {
+    loadError.value = err instanceof Error && err.message
+      ? err.message
+      : t('node.control.performance.messages.loadFailed')
   } finally {
     refreshing.value = false
+    loading.value = false
   }
 }
 
 function load_performance_record(data: PerformanceRecordData) {
   const usage_data = data.usage_data
-  if (!usage_data || usage_data.length === 0) { pre.value = true; return }
+  if (!usage_data || usage_data.length === 0) {
+    clearChartData()
+    pre.value = true
+    return
+  }
   const startTime = formatBrowserDateTimeInput(data.start_time)
   const endTime = formatBrowserDateTimeInput(data.end_time)
+  if (startTime) customStart.value = startTime
+  if (endTime) customEnd.value = endTime
   if (data.device === "_all" || data.device === "cpu") {
     cpu.value.start_time = startTime; cpu.value.end_time = endTime
     cpu.value.labels = usage_data.map((entry) => entry.timestamp)
@@ -178,28 +222,6 @@ function load_network_port_data() {
   ]
 }
 
-function change_time(type: string) {
-  let data: { start_time?: string; end_time?: string; device: string } = { device: type }
-  const refs: Record<string, { start: HTMLInputElement | null; end: HTMLInputElement | null }> = {
-    loadavg: { start: loadavg_start_time.value, end: loadavg_end_time.value },
-    cpu: { start: cpu_start_time.value, end: cpu_end_time.value },
-    memory: { start: memory_start_time.value, end: memory_end_time.value },
-    disk_io: { start: disk_io_start_time.value, end: disk_io_end_time.value },
-    network: { start: network_start_time.value, end: network_end_time.value },
-    accelerator: { start: accelerator_start_time.value, end: accelerator_end_time.value },
-  }
-  const ref = refs[type]
-  data = { start_time: ref?.start?.value, end_time: ref?.end?.value, device: type }
-  data = check_time(data, type) as typeof data
-  data = {
-    ...data,
-    start_time: data.start_time ? format.browserDateTimeToApi(data.start_time) || data.start_time : undefined,
-    end_time: data.end_time ? format.browserDateTimeToApi(data.end_time) || data.end_time : undefined,
-  }
-  void queryPerformanceRecords(data)
-  if (type === 'network') load_network_port_data()
-}
-
 interface TimeRangeRequest {
   start_time?: string
   end_time?: string
@@ -209,21 +231,68 @@ interface TimeRangeRequest {
 const localInputFromTimestamp = (timestamp: number) => formatBrowserDateTimeInput(timestamp)
 
 function check_time(data: TimeRangeRequest, device: string): TimeRangeRequest {
-  const now = new Date().getTime()
+  const now = Date.now()
   const start_time = strDateToTimestamp(data.start_time)
   const end_time = strDateToTimestamp(data.end_time)
-  if (end_time > now) { (device === 'loadavg' ? loadavg : device === 'cpu' ? cpu : device === 'memory' ? memory : device === 'disk_io' ? disk_io : device === 'network' ? network : accelerator).value.end_time = localInputFromTimestamp(now); message.showWarning(null, t('node.control.performance.messages.endTimeFuture')); data.end_time = localInputFromTimestamp(now); return data }
-  if (start_time > now) { (device === 'loadavg' ? loadavg : device === 'cpu' ? cpu : device === 'memory' ? memory : device === 'disk_io' ? disk_io : device === 'network' ? network : accelerator).value.start_time = localInputFromTimestamp(end_time - 24 * 3600000); message.showWarning(null, t('node.control.performance.messages.startTimeFuture')); data.start_time = localInputFromTimestamp(end_time - 24 * 3600000); return data }
-  if (start_time > end_time) { (device === 'loadavg' ? loadavg : device === 'cpu' ? cpu : device === 'memory' ? memory : device === 'disk_io' ? disk_io : device === 'network' ? network : accelerator).value.start_time = localInputFromTimestamp(end_time - 3600000); message.showWarning(null, t('node.control.performance.messages.startAfterEnd')); data.start_time = localInputFromTimestamp(end_time - 3600000); return data }
-  if (end_time < start_time) { (device === 'loadavg' ? loadavg : device === 'cpu' ? cpu : device === 'memory' ? memory : device === 'disk_io' ? disk_io : device === 'network' ? network : accelerator).value.end_time = localInputFromTimestamp(start_time + 3600000); message.showWarning(null, t('node.control.performance.messages.endBeforeStart')); data.end_time = localInputFromTimestamp(start_time + 3600000); return data }
-  if (end_time - start_time < 3600000) { message.showWarning(null, t('node.control.performance.messages.timeRangeTooClose', { device: t(`node.control.performance.titles.${device === 'disk_io' ? 'diskIo' : device}`) })); return data }
+  if (end_time > now) {
+    const clampedEnd = localInputFromTimestamp(now)
+    customEnd.value = clampedEnd
+    message.showWarning(null, t('node.control.performance.messages.endTimeFuture'))
+    data.end_time = clampedEnd
+    return data
+  }
+  if (start_time > now) {
+    const clampedStart = localInputFromTimestamp(end_time - 24 * 3600000)
+    customStart.value = clampedStart
+    message.showWarning(null, t('node.control.performance.messages.startTimeFuture'))
+    data.start_time = clampedStart
+    return data
+  }
+  if (start_time > end_time) {
+    const clampedStart = localInputFromTimestamp(end_time - 3600000)
+    customStart.value = clampedStart
+    message.showWarning(null, t('node.control.performance.messages.startAfterEnd'))
+    data.start_time = clampedStart
+    return data
+  }
+  if (end_time < start_time) {
+    const clampedEnd = localInputFromTimestamp(start_time + 3600000)
+    customEnd.value = clampedEnd
+    message.showWarning(null, t('node.control.performance.messages.endBeforeStart'))
+    data.end_time = clampedEnd
+    return data
+  }
+  if (end_time - start_time < 3600000) {
+    message.showWarning(null, t('node.control.performance.messages.timeRangeTooClose', { device: t(`node.control.performance.titles.${device === 'disk_io' ? 'diskIo' : device}`) }))
+    return data
+  }
   return data
 }
 
 function strDateToTimestamp(str?: string): number { return new Date(str || '').getTime() }
 
-const activePreset = ref<'1h' | '6h' | '24h' | '7d' | null>('24h')
+const activePreset = ref<'1h' | '6h' | '24h' | '7d' | 'custom'>('24h')
 const refreshing = ref(false)
+const customStart = ref('')
+const customEnd = ref('')
+
+function selectCustomPreset() {
+  activePreset.value = 'custom'
+  if (!customStart.value || !customEnd.value) {
+    const now = Date.now()
+    customStart.value = localInputFromTimestamp(now - 24 * 3600000)
+    customEnd.value = localInputFromTimestamp(now)
+  }
+}
+
+function applyCustomRange() {
+  if (!customStart.value || !customEnd.value) return
+  activePreset.value = 'custom'
+  const validated = check_time({ start_time: customStart.value, end_time: customEnd.value, device: '_all' }, 'cpu')
+  const startApi = validated.start_time ? format.browserDateTimeToApi(validated.start_time) || validated.start_time : undefined
+  const endApi = validated.end_time ? format.browserDateTimeToApi(validated.end_time) || validated.end_time : undefined
+  void queryPerformanceRecords({ device: '_all', start_time: startApi, end_time: endApi })
+}
 
 const TIME_PRESETS: ReadonlyArray<{ id: '1h' | '6h' | '24h' | '7d'; hours: number; labelKey: string }> = [
   { id: '1h', hours: 1, labelKey: 'node.control.performance.presets.last1h' },
@@ -246,12 +315,20 @@ function applyPreset(presetId: '1h' | '6h' | '24h' | '7d') {
 }
 
 function refreshAll() {
-  if (activePreset.value) {
-    applyPreset(activePreset.value)
+  if (activePreset.value === 'custom') {
+    if (customStart.value && customEnd.value) {
+      applyCustomRange()
+      return
+    }
+    void queryPerformanceRecords({ device: '_all' })
     return
   }
-  void queryPerformanceRecords({ device: '_all' })
+  applyPreset(activePreset.value)
 }
+
+const { markRefreshed } = usePanelRefresh(() => {
+  refreshAll()
+}, { staleMs: 30_000 })
 
 onMounted(() => {
   void queryPerformanceRecords({ device: '_all' })
@@ -259,11 +336,10 @@ onMounted(() => {
 
 watch(() => props.node_uuid, (nextUuid, prevUuid) => {
   if (nextUuid && nextUuid !== prevUuid) {
+    pre.value = false
     void queryPerformanceRecords({ device: '_all' })
   }
 })
-// 图表封装自带 ResizeObserver：面板从 KeepAlive 缓存重新显示时容器尺寸变化
-// 会触发自动重排；WS 订阅在停用期间也保持，因此这里不需要额外的激活刷新。
 watch(select_network_port, () => { load_network_port_data() })
 </script>
 
@@ -290,7 +366,32 @@ watch(select_network_port, () => { load_network_port_data() })
           >
             {{ $t(preset.labelKey) }}
           </v-btn>
+          <v-btn
+            value="custom"
+            data-testid="perf-preset-custom"
+            size="small"
+            class="perf-toolbar__preset-btn"
+            @click="selectCustomPreset"
+          >
+            {{ $t('node.control.performance.presets.custom') }}
+          </v-btn>
         </v-btn-toggle>
+      </div>
+
+      <div v-if="activePreset === 'custom'" class="perf-range" data-testid="perf-custom-range">
+        <input
+          class="perf-range__input"
+          type="datetime-local"
+          v-model="customStart"
+          @change="applyCustomRange"
+        >
+        <span class="perf-range__sep">{{ $t('node.control.performance.rangeConnector') }}</span>
+        <input
+          class="perf-range__input"
+          type="datetime-local"
+          v-model="customEnd"
+          @change="applyCustomRange"
+        >
       </div>
 
       <v-btn
@@ -305,30 +406,46 @@ watch(select_network_port, () => { load_network_port_data() })
       </v-btn>
     </div>
 
-    <div class="perf-grid">
+    <v-progress-linear v-if="refreshing && pre" indeterminate color="primary" rounded />
+
+    <v-alert
+      v-if="loadError"
+      type="error"
+      variant="tonal"
+      density="compact"
+      data-testid="perf-load-error"
+    >
+      <div class="d-flex align-center justify-space-between ga-2 w-100">
+        <span>{{ loadError }}</span>
+        <v-btn size="x-small" variant="text" @click="refreshAll">
+          {{ $t('common.actions.retry') }}
+        </v-btn>
+      </div>
+    </v-alert>
+
+    <div v-if="loading && !pre" class="perf-grid" data-testid="perf-loading-skeleton">
+      <div class="perf-card perf-card--wide">
+        <v-skeleton-loader type="heading, image" />
+      </div>
+      <div v-for="n in 4" :key="n" class="perf-card">
+        <v-skeleton-loader type="heading, image" />
+      </div>
+    </div>
+
+    <node-panel-state
+      v-else-if="pre && !hasChartData && !loadError"
+      kind="empty"
+      data-testid="perf-empty-state"
+      :description="$t('node.control.performance.messages.empty')"
+    />
+
+    <div v-else class="perf-grid">
       <!-- 平均负载（全宽） -->
       <section class="perf-card perf-card--wide">
         <header class="perf-card__header">
           <div class="perf-card__title">
             <v-icon icon="mdi-gauge" size="18" class="perf-card__title-icon" />
             <span>{{ $t('node.control.performance.titles.loadavg') }}</span>
-          </div>
-          <div class="perf-range">
-            <input
-              ref="loadavg_start_time"
-              class="perf-range__input"
-              type="datetime-local"
-              v-model="loadavg.start_time"
-              @change="activePreset = null; change_time('loadavg')"
-            >
-            <span class="perf-range__sep">{{ $t('node.control.performance.rangeConnector') }}</span>
-            <input
-              ref="loadavg_end_time"
-              class="perf-range__input"
-              type="datetime-local"
-              v-model="loadavg.end_time"
-              @change="activePreset = null; change_time('loadavg')"
-            >
           </div>
         </header>
         <div class="perf-card__chart">
@@ -346,23 +463,6 @@ watch(select_network_port, () => { load_network_port_data() })
             <v-icon icon="mdi-cpu-64-bit" size="18" class="perf-card__title-icon" />
             <span>{{ $t('node.control.performance.titles.cpu') }}</span>
           </div>
-          <div class="perf-range">
-            <input
-              ref="cpu_start_time"
-              class="perf-range__input"
-              type="datetime-local"
-              v-model="cpu.start_time"
-              @change="activePreset = null; change_time('cpu')"
-            >
-            <span class="perf-range__sep">{{ $t('node.control.performance.rangeConnector') }}</span>
-            <input
-              ref="cpu_end_time"
-              class="perf-range__input"
-              type="datetime-local"
-              v-model="cpu.end_time"
-              @change="activePreset = null; change_time('cpu')"
-            >
-          </div>
         </header>
         <div class="perf-card__chart">
           <cpu_performance_record
@@ -378,23 +478,6 @@ watch(select_network_port, () => { load_network_port_data() })
           <div class="perf-card__title">
             <v-icon icon="mdi-memory" size="18" class="perf-card__title-icon" />
             <span>{{ $t('node.control.performance.titles.memory') }}</span>
-          </div>
-          <div class="perf-range">
-            <input
-              ref="memory_start_time"
-              class="perf-range__input"
-              type="datetime-local"
-              v-model="memory.start_time"
-              @change="activePreset = null; change_time('memory')"
-            >
-            <span class="perf-range__sep">{{ $t('node.control.performance.rangeConnector') }}</span>
-            <input
-              ref="memory_end_time"
-              class="perf-range__input"
-              type="datetime-local"
-              v-model="memory.end_time"
-              @change="activePreset = null; change_time('memory')"
-            >
           </div>
         </header>
         <div class="perf-card__chart">
@@ -413,23 +496,6 @@ watch(select_network_port, () => { load_network_port_data() })
             <v-icon icon="mdi-harddisk" size="18" class="perf-card__title-icon" />
             <span>{{ $t('node.control.performance.titles.diskIo') }}</span>
           </div>
-          <div class="perf-range">
-            <input
-              ref="disk_io_start_time"
-              class="perf-range__input"
-              type="datetime-local"
-              v-model="disk_io.start_time"
-              @change="activePreset = null; change_time('disk_io')"
-            >
-            <span class="perf-range__sep">{{ $t('node.control.performance.rangeConnector') }}</span>
-            <input
-              ref="disk_io_end_time"
-              class="perf-range__input"
-              type="datetime-local"
-              v-model="disk_io.end_time"
-              @change="activePreset = null; change_time('disk_io')"
-            >
-          </div>
         </header>
         <div class="perf-card__chart">
           <disk_io_performance_record
@@ -446,48 +512,19 @@ watch(select_network_port, () => { load_network_port_data() })
           <div class="perf-card__title">
             <v-icon icon="mdi-swap-vertical" size="18" class="perf-card__title-icon" />
             <span>{{ $t('node.control.performance.titles.network') }}</span>
-            <v-menu :close-on-content-click="false">
-              <template #activator="{ props: menuProps }">
-                <v-btn
-                  v-bind="menuProps"
-                  variant="tonal"
-                  color="primary"
-                  size="x-small"
-                  append-icon="mdi-chevron-down"
-                  class="perf-card__nic-btn"
-                >
-                  {{ select_network_port }}
-                </v-btn>
-              </template>
-              <v-sheet class="pa-3" rounded="lg" elevation="4" width="240">
-                <v-select
-                  density="compact"
-                  variant="outlined"
-                  hide-details
-                  :label="$t('node.control.performance.fields.networkPort')"
-                  :items="network_port_list"
-                  v-model="select_network_port"
-                />
-              </v-sheet>
-            </v-menu>
           </div>
-          <div class="perf-range">
-            <input
-              ref="network_start_time"
-              class="perf-range__input"
-              type="datetime-local"
-              v-model="network.start_time"
-              @change="activePreset = null; change_time('network')"
-            >
-            <span class="perf-range__sep">{{ $t('node.control.performance.rangeConnector') }}</span>
-            <input
-              ref="network_end_time"
-              class="perf-range__input"
-              type="datetime-local"
-              v-model="network.end_time"
-              @change="activePreset = null; change_time('network')"
-            >
-          </div>
+          <v-select
+            v-model="select_network_port"
+            class="perf-card__nic-select"
+            data-testid="perf-nic-select"
+            density="compact"
+            variant="outlined"
+            hide-details
+            item-title="title"
+            item-value="value"
+            :items="networkPortItems"
+            :aria-label="$t('node.control.performance.fields.networkPort')"
+          />
         </header>
         <div class="perf-card__chart">
           <network_performance_record
@@ -508,23 +545,6 @@ watch(select_network_port, () => { load_network_port_data() })
             <v-icon icon="mdi-expansion-card" size="18" class="perf-card__title-icon" />
             <span>{{ $t('node.control.performance.titles.accelerator') }}</span>
           </div>
-          <div class="perf-range">
-            <input
-              ref="accelerator_start_time"
-              class="perf-range__input"
-              type="datetime-local"
-              v-model="accelerator.start_time"
-              @change="activePreset = null; change_time('accelerator')"
-            >
-            <span class="perf-range__sep">{{ $t('node.control.performance.rangeConnector') }}</span>
-            <input
-              ref="accelerator_end_time"
-              class="perf-range__input"
-              type="datetime-local"
-              v-model="accelerator.end_time"
-              @change="activePreset = null; change_time('accelerator')"
-            >
-          </div>
         </header>
         <div class="perf-card__chart">
           <accelerator_performance_record
@@ -539,6 +559,7 @@ watch(select_network_port, () => { load_network_port_data() })
 
 <style scoped>
 .perf-panel {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -630,11 +651,20 @@ watch(select_network_port, () => { load_network_port_data() })
   opacity: 0.9;
 }
 
-.perf-card__nic-btn {
-  margin-inline-start: 2px;
-  font-size: 11px;
-  letter-spacing: 0;
-  text-transform: none;
+.perf-card__nic-select {
+  max-width: 190px;
+  min-width: 130px;
+  flex: 0 0 auto;
+}
+
+.perf-card__nic-select :deep(.v-field) {
+  font-size: 12px;
+}
+
+.perf-card__nic-select :deep(.v-field__input) {
+  min-height: 28px;
+  padding-top: 2px;
+  padding-bottom: 2px;
 }
 
 .perf-range {
@@ -684,7 +714,7 @@ watch(select_network_port, () => { load_network_port_data() })
   min-width: 0;
 }
 
-@media (max-width: 1240px) {
+@container (max-width: 779px) {
   .perf-grid {
     grid-template-columns: minmax(0, 1fr);
   }

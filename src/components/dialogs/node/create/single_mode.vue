@@ -5,6 +5,7 @@ import InputTag from '@/components/input/inputTag.vue'
 import SelectNodeGroup from '@/components/input/selectNodeGroup.vue'
 import SelectAuthRestrictionsMethod from '@/components/input/selectAuthRestrictionsMethod.vue'
 import validate from '@/scripts/utils/validate'
+import message from '@/scripts/utils/message'
 import node_manager from '@/shared/api/node_manager'
 import { startNodeInstallApi, type NodeInstallAuthMethod } from '@/shared/api/node_install'
 import { collectOperationTwoFactorCode } from '@/shared/two-factor/operationGate'
@@ -13,6 +14,7 @@ const { t } = useI18n()
 
 const emit = defineEmits<{
   (e: 'success', value: any): void
+  (e: 'created-refresh', value: { node_uuid?: string; node_name?: string }): void
   (e: 'error'): void
 }>()
 
@@ -31,6 +33,8 @@ const authRestrictions = ref({
 
 const autoInstall = ref(false)
 const submitting = ref(false)
+const showSshPassword = ref(false)
+const privateKeyFileInput = ref<HTMLInputElement | null>(null)
 const installForm = reactive({
   sshHost: '',
   sshPort: 22 as number | string,
@@ -40,8 +44,9 @@ const installForm = reactive({
   sshPrivateKey: '',
   sshPassphrase: '',
   allowUnknownHost: false,
+  saveCredential: true,
   enableDocker: false,
-  provisionSshKey: false,
+  provisionSshKey: true,
   autoElevate: true,
 })
 const installErrors = ref<string[]>([])
@@ -170,74 +175,106 @@ function validateInstallForm(): boolean {
   return true
 }
 
-async function submit() {
+async function importPrivateKeyFile(event: Event) {
+  const input = event.target as HTMLInputElement | null
+  const file = input?.files?.[0]
+  if (!file) return
+  try {
+    installForm.sshPrivateKey = await file.text()
+  } finally {
+    if (input) input.value = ''
+  }
+}
+
+async function submit(): Promise<boolean> {
+  if (submitting.value) return false
   nameErrors.value = []
   if (!nodeName.value) {
     nameErrors.value = [t('node.validation.nameRequired')]
-    return
+    return false
   }
-  if (!validateAuthValue()) return
-  if (autoInstall.value && !validateInstallForm()) return
+  if (!validateAuthValue()) return false
+  if (autoInstall.value && !validateInstallForm()) return false
 
   let code = ''
   if (autoInstall.value) {
     const twoFactorCode = await collectOperationTwoFactorCode()
-    if (twoFactorCode === null) return
+    if (twoFactorCode === null) return false
     code = twoFactorCode
   }
 
   submitting.value = true
   try {
-    const res = await node_manager.add_node(
-      nodeName.value,
-      description.value,
-      tags.value,
-      group.value,
-      authRestrictions.value
-    )
+    let res: any
+    try {
+      res = await node_manager.add_node(
+        nodeName.value,
+        description.value,
+        tags.value,
+        group.value,
+        authRestrictions.value
+      )
+    } catch {
+      emit('error')
+      return false
+    }
+
     const nodeUuid = res.data?.node_uuid
     const nodeToken = res.data?.token
     const serverHost = res.data?.server_host || window.location.origin
+    const createdNodeName = res.data?.node_name || nodeName.value
 
     if (!autoInstall.value || !nodeUuid) {
       emit('success', {
         node_uuid: nodeUuid,
-        node_name: res.data?.node_name,
+        node_name: createdNodeName,
         token: nodeToken,
         server_host: serverHost,
       })
-      return
+      return true
     }
 
-    const installRes = await startNodeInstallApi(nodeUuid, {
-      action: 'install',
-      code,
-      allow_unknown_host: installForm.allowUnknownHost,
-      enable_docker: installForm.enableDocker,
-      ...(installForm.provisionSshKey && (installForm.sshAuthMethod === 'password') ? { provision_ssh_key: true } : {}),
-      auto_elevate_root: installForm.autoElevate,
-      use_saved_credential: false,
-      ssh: {
-        host: installForm.sshHost,
-        port: Number(installForm.sshPort) || 22,
-        username: installForm.sshUsername,
-        auth_method: installForm.sshAuthMethod,
-        password: installForm.sshPassword || undefined,
-        private_key: installForm.sshPrivateKey || undefined,
-        passphrase: installForm.sshPassphrase || undefined,
-      },
-    })
-    const taskId = installRes.data?.task_id
-    emit('success', {
-      node_uuid: nodeUuid,
-      node_name: res.data?.node_name,
-      token: nodeToken,
-      server_host: serverHost,
-      install: true,
-      task_id: taskId,
-    })
-  } catch {
-    emit('error')
+    try {
+      const installRes = await startNodeInstallApi(nodeUuid, {
+        action: 'install',
+        code,
+        allow_unknown_host: installForm.allowUnknownHost,
+        save_credential: installForm.saveCredential,
+        enable_docker: installForm.enableDocker,
+        ...(installForm.provisionSshKey && (installForm.sshAuthMethod === 'password') ? { provision_ssh_key: true } : {}),
+        auto_elevate_root: installForm.autoElevate,
+        use_saved_credential: false,
+        ssh: {
+          host: installForm.sshHost,
+          port: Number(installForm.sshPort) || 22,
+          username: installForm.sshUsername,
+          auth_method: installForm.sshAuthMethod,
+          password: installForm.sshPassword || undefined,
+          private_key: installForm.sshPrivateKey || undefined,
+          passphrase: installForm.sshPassphrase || undefined,
+        },
+      })
+      const taskId = installRes.data?.task_id
+      emit('success', {
+        node_uuid: nodeUuid,
+        node_name: createdNodeName,
+        token: nodeToken,
+        server_host: serverHost,
+        install: true,
+        task_id: taskId,
+      })
+      return true
+    } catch {
+      const warnText = t('node.control.install.wizard.createdButInstallFailed', { name: createdNodeName })
+      if (typeof message?.showWarning === 'function') {
+        message.showWarning(null, warnText)
+      } else if (typeof message?.showError === 'function') {
+        message.showError(null, warnText)
+      }
+      emit('created-refresh', { node_uuid: nodeUuid, node_name: createdNodeName })
+      emit('error')
+      return false
+    }
   } finally {
     submitting.value = false
   }
@@ -409,24 +446,32 @@ defineExpose({ submit })
             v-if="installForm.sshAuthMethod === 'password'"
             v-model="installForm.sshPassword"
             class="single-node-install__secret"
-            type="password"
+            :type="showSshPassword ? 'text' : 'password'"
+            :append-inner-icon="showSshPassword ? 'mdi-eye-off' : 'mdi-eye'"
             density="comfortable"
             variant="outlined"
             required
             :label="$t('node.control.install.form.password')"
             hide-details="auto"
+            @click:append-inner="showSshPassword = !showSshPassword"
           />
-          <v-textarea
-            v-else
-            v-model="installForm.sshPrivateKey"
-            class="single-node-install__private-key"
-            density="comfortable"
-            variant="outlined"
-            rows="3"
-            required
-            :label="$t('node.control.install.form.privateKey')"
-            hide-details="auto"
-          />
+          <div v-else class="single-node-install__private-key d-flex flex-column ga-2">
+            <div class="d-flex justify-end">
+              <v-btn size="x-small" variant="tonal" prepend-icon="mdi-file-key-outline" @click="privateKeyFileInput?.click()">
+                {{ $t('node.control.install.actions.importPrivateKey') }}
+              </v-btn>
+              <input ref="privateKeyFileInput" type="file" class="d-none" @change="importPrivateKeyFile" />
+            </div>
+            <v-textarea
+              v-model="installForm.sshPrivateKey"
+              density="comfortable"
+              variant="outlined"
+              rows="3"
+              required
+              :label="$t('node.control.install.form.privateKey')"
+              hide-details="auto"
+            />
+          </div>
           <v-text-field
             v-if="installForm.sshAuthMethod === 'private_key'"
             v-model="installForm.sshPassphrase"
@@ -445,6 +490,14 @@ defineExpose({ submit })
           <v-icon icon="mdi-tune-vertical" size="15" />
           <span>{{ $t('node.control.install.sections.advanced') }}</span>
         </div>
+        <v-switch
+          v-model="installForm.saveCredential"
+          color="primary"
+          density="compact"
+          hide-details
+          inset
+          :label="$t('node.control.install.form.saveCredential')"
+        />
         <v-switch
           v-model="installForm.allowUnknownHost"
           density="compact"

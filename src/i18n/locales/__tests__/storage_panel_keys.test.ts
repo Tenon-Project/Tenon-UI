@@ -5,7 +5,7 @@
  * 段落插错父级"——那种情况下四份语言包 key 集合一致，但运行时全部查空。
  * 这里直接按组件里出现的 `t()` / `$t()` key 逐个解析。
  */
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 import { describe, expect, it } from 'vitest'
@@ -32,14 +32,23 @@ function resolveKey(locale: Record<string, unknown>, key: string): unknown {
 }
 
 function keysUsedByPanel(): string[] {
-  const path = resolve(__dirname, '../../../modules/nodes/node-control/panels/StoragePanel.vue')
-  const source = readFileSync(path, 'utf8')
+  const panelDir = resolve(__dirname, '../../../modules/nodes/node-control/panels')
+  const storageSubDir = resolve(panelDir, 'storage')
+  const files = [
+    resolve(panelDir, 'StoragePanel.vue'),
+    ...readdirSync(storageSubDir)
+      .filter((name) => /\.(vue|ts)$/.test(name))
+      .map((name) => resolve(storageSubDir, name)),
+  ]
   const found = new Set<string>()
-  // 覆盖 t('...') / $t('...') / :hint="$t('...')" 等形态。
-  const pattern = /\$?t\(\s*['"]([A-Za-z0-9_.]+)['"]/g
-  let match: RegExpExecArray | null
-  while ((match = pattern.exec(source)) !== null) {
-    found.add(match[1])
+  // 覆盖 t('...') / $t('...') / :hint="$t('...')" 等形态，排除 emit('...') 等尾字母为 t 的标识符。
+  const pattern = /(?:^|[^A-Za-z0-9_])\$?t\(\s*['"]([A-Za-z0-9_.]+)['"]/g
+  for (const file of files) {
+    const source = readFileSync(file, 'utf8')
+    let match: RegExpExecArray | null
+    while ((match = pattern.exec(source)) !== null) {
+      found.add(match[1])
+    }
   }
   return [...found].sort()
 }

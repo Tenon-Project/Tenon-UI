@@ -89,7 +89,9 @@ const settings = ref<AlarmSettings>({
   disk: [{ device: null, threshold: 70 }]
 })
 
-const disk_partition = ref<string[]>(['/dev/sda', '/dev/sdb', '/dev/sdc'])
+const disk_partition = ref<string[]>([])
+const loading = ref(false)
+const saving = ref(false)
 const alarmEnabled = computed(() => settings.value.enable)
 const hasDiskPartitions = computed(() => disk_partition.value.length > 0)
 
@@ -97,9 +99,10 @@ const hasDiskPartitions = computed(() => disk_partition.value.length > 0)
 const savedSettingsSnapshot = ref<string>(JSON.stringify(settings.value))
 
 const isDirty = (): boolean => JSON.stringify(settings.value) !== savedSettingsSnapshot.value
+const dirty = computed(() => isDirty())
 
 function load_disk_partition_list() {
-  getNodeDisksApi(props.node_uuid).then((response: any) => {
+  return getNodeDisksApi(props.node_uuid).then((response: any) => {
     disk_partition.value = Array.isArray(response?.data?.disk_partition)
       ? response.data.disk_partition
       : []
@@ -109,22 +112,39 @@ function load_disk_partition_list() {
 }
 
 function load_alarm_setting() {
-  getNodeAlarmApi(props.node_uuid).then((response: any) => {
+  return getNodeAlarmApi(props.node_uuid).then((response: any) => {
     settings.value = normalizeAlarmSetting(response.data)
     savedSettingsSnapshot.value = JSON.stringify(settings.value)
   }).catch((err) => { console.warn('加载告警配置失败:', err) })
 }
 
+async function loadAll() {
+  loading.value = true
+  try {
+    await Promise.all([load_disk_partition_list(), load_alarm_setting()])
+  } finally {
+    loading.value = false
+  }
+}
+
+function reset_alarm_setting() {
+  try {
+    settings.value = normalizeAlarmSetting(JSON.parse(savedSettingsSnapshot.value))
+  } catch {
+    void load_alarm_setting()
+  }
+}
+
 function save_alarm_setting() {
-  // 快照必须取「实际提交的那一份」：若等响应回来再序列化 settings，
-  // 用户在请求飞行期间的新编辑会被误记为已保存，随后被刷新覆盖。
   const submitted = JSON.stringify(settings.value)
+  saving.value = true
   updateNodeAlarmApi(props.node_uuid, { setting: settings.value })
     .then((response: any) => {
       savedSettingsSnapshot.value = submitted
       message.showApiSuccess(null, response, 'api.node.alarmUpdated')
     })
     .catch((err) => { message.showApiError(null, err) })
+    .finally(() => { saving.value = false })
 }
 
 function update_network_unit(field: 'send_threshold' | 'receive_threshold', unitField: 'send_threshold_unit' | 'receive_threshold_unit', nextUnit: string) {
@@ -148,7 +168,7 @@ function add_disk_rule() {
 
 function delete_disk_rule(index: number) { settings.value.disk.splice(index, 1) }
 
-onMounted(() => { load_disk_partition_list(); load_alarm_setting() })
+onMounted(() => { void loadAll() })
 
 // 告警配置是可编辑表单：面板被缓存后重新启用时，只有用户没有未保存修改
 // 才按陈旧阈值重取，避免覆盖正在编辑的内容。
@@ -165,11 +185,16 @@ usePanelRefresh(() => {
           {{ alarmEnabled ? $t('node.control.alarm.status.enabled') : $t('node.control.alarm.status.disabled') }}
         </v-chip>
       </div>
-      <v-btn color="primary" prepend-icon="mdi-content-save" variant="flat" @click="save_alarm_setting()">
+      <v-btn color="primary" prepend-icon="mdi-content-save" variant="flat" :loading="saving" @click="save_alarm_setting()">
         {{ $t('common.actions.save') }}
       </v-btn>
     </div>
 
+    <div v-if="loading" class="alarm-setting__skeleton" data-testid="alarm-loading-skeleton">
+      <v-skeleton-loader type="heading, list-item-two-line, list-item-two-line, list-item-two-line" />
+    </div>
+
+    <template v-else>
     <section class="alarm-card alarm-card--base">
       <div class="alarm-card__header">
         <div class="alarm-card__title-row">
@@ -191,9 +216,10 @@ usePanelRefresh(() => {
               :label="$t('node.control.alarm.fields.enableNode')"
             />
           </div>
-          <div class="alarm-grid alarm-grid--basic">
+          <div class="alarm-grid alarm-grid--basic" :class="{ 'alarm-section--dimmed': !alarmEnabled }">
             <v-text-field
               v-model.number="settings.delay_seconds"
+              :disabled="!alarmEnabled"
               type="number"
               variant="outlined"
               density="compact"
@@ -201,6 +227,7 @@ usePanelRefresh(() => {
             />
             <v-text-field
               v-model.number="settings.interval"
+              :disabled="!alarmEnabled"
               type="number"
               variant="outlined"
               density="compact"
@@ -222,7 +249,7 @@ usePanelRefresh(() => {
           </div>
         </div>
       </div>
-      <div class="alarm-card__body alarm-card__body--tight">
+      <div class="alarm-card__body alarm-card__body--tight" :class="{ 'alarm-section--dimmed': !alarmEnabled }">
         <div class="alarm-metric-stack">
           <div class="alarm-metric-row alarm-metric-row--cpu">
             <div class="alarm-metric-row__head">
@@ -237,6 +264,7 @@ usePanelRefresh(() => {
               <div class="alarm-metric-row__switch">
                 <v-switch
                   v-model="settings.cpu.enable"
+                  :disabled="!alarmEnabled"
                   color="primary"
                   density="compact"
                   :label="$t('node.control.alarm.fields.enable')"
@@ -244,6 +272,7 @@ usePanelRefresh(() => {
               </div>
               <v-text-field
                 v-model.number="settings.cpu.threshold"
+                :disabled="!alarmEnabled || !settings.cpu.enable"
                 type="number"
                 variant="outlined"
                 density="compact"
@@ -268,13 +297,15 @@ usePanelRefresh(() => {
               <div class="alarm-metric-row__switch">
                 <v-switch
                   v-model="settings.memory.enable"
+                  :disabled="!alarmEnabled"
                   color="primary"
                   density="compact"
                   :label="$t('node.control.alarm.fields.enable')"
                 />
               </div>
               <v-text-field
-                v-model="settings.memory.threshold"
+                v-model.number="settings.memory.threshold"
+                :disabled="!alarmEnabled || !settings.memory.enable"
                 type="number"
                 variant="outlined"
                 density="compact"
@@ -296,11 +327,22 @@ usePanelRefresh(() => {
               </div>
             </div>
             <div class="alarm-metric-row__controls alarm-metric-row__controls--network">
+              <div class="alarm-metric-row__switch">
+                <v-switch
+                  v-model="settings.network.enable"
+                  data-testid="alarm-network-enable"
+                  :disabled="!alarmEnabled"
+                  color="primary"
+                  density="compact"
+                  :label="$t('node.control.alarm.fields.enable')"
+                />
+              </div>
               <div class="alarm-rate-group">
                 <div class="alarm-rate-group__label">{{ $t('node.control.alarm.metrics.sendThreshold') }}</div>
                 <div class="alarm-rate-group__control">
                   <v-text-field
                     v-model.number="settings.network.send_threshold"
+                    :disabled="!alarmEnabled || !settings.network.enable"
                     type="number"
                     variant="outlined"
                     density="compact"
@@ -311,6 +353,7 @@ usePanelRefresh(() => {
                     :items="NETWORK_RATE_UNIT_OPTIONS"
                     item-title="title"
                     item-value="value"
+                    :disabled="!alarmEnabled || !settings.network.enable"
                     :model-value="settings.network.send_threshold_unit"
                     density="compact"
                     variant="outlined"
@@ -325,6 +368,7 @@ usePanelRefresh(() => {
                 <div class="alarm-rate-group__control">
                   <v-text-field
                     v-model.number="settings.network.receive_threshold"
+                    :disabled="!alarmEnabled || !settings.network.enable"
                     type="number"
                     variant="outlined"
                     density="compact"
@@ -335,6 +379,7 @@ usePanelRefresh(() => {
                     :items="NETWORK_RATE_UNIT_OPTIONS"
                     item-title="title"
                     item-value="value"
+                    :disabled="!alarmEnabled || !settings.network.enable"
                     :model-value="settings.network.receive_threshold_unit"
                     density="compact"
                     variant="outlined"
@@ -361,7 +406,7 @@ usePanelRefresh(() => {
           </div>
         </div>
         <v-btn
-          :disabled="!hasDiskPartitions"
+          :disabled="!alarmEnabled || !hasDiskPartitions"
           color="primary"
           prepend-icon="mdi-plus"
           size="small"
@@ -371,7 +416,7 @@ usePanelRefresh(() => {
           {{ $t('node.control.alarm.actions.addRule') }}
         </v-btn>
       </div>
-      <div class="alarm-card__body">
+      <div class="alarm-card__body" :class="{ 'alarm-section--dimmed': !alarmEnabled }">
         <node-panel-state
           v-if="!hasDiskPartitions"
           kind="empty"
@@ -401,6 +446,7 @@ usePanelRefresh(() => {
               <td>
                 <v-select
                   v-model="item.device"
+                  :disabled="!alarmEnabled"
                   variant="outlined"
                   density="compact"
                   :items="disk_partition"
@@ -410,6 +456,7 @@ usePanelRefresh(() => {
               <td>
                 <v-text-field
                   v-model.number="item.threshold"
+                  :disabled="!alarmEnabled"
                   type="number"
                   variant="outlined"
                   density="compact"
@@ -418,6 +465,7 @@ usePanelRefresh(() => {
               </td>
               <td class="alarm-table__actions">
                 <v-btn
+                  :disabled="!alarmEnabled"
                   :title="$t('node.control.alarm.actions.deleteRule')"
                   color="error"
                   icon
@@ -434,15 +482,92 @@ usePanelRefresh(() => {
         </template>
       </div>
     </section>
+
+    <div class="alarm-setting__footer" data-testid="alarm-sticky-footer">
+      <div class="alarm-setting__footer-status">
+        <v-chip
+          v-if="dirty"
+          data-testid="alarm-unsaved-badge"
+          color="warning"
+          size="small"
+          variant="tonal"
+          prepend-icon="mdi-circle-medium"
+        >
+          {{ $t('node.control.alarm.status.unsavedChanges') }}
+        </v-chip>
+      </div>
+      <div class="alarm-setting__footer-actions">
+        <v-btn
+          data-testid="alarm-reset-btn"
+          variant="text"
+          size="small"
+          :disabled="!dirty || saving"
+          @click="reset_alarm_setting"
+        >
+          {{ $t('node.control.alarm.actions.reset') }}
+        </v-btn>
+        <v-btn
+          data-testid="alarm-footer-save-btn"
+          color="primary"
+          prepend-icon="mdi-content-save"
+          size="small"
+          variant="flat"
+          :loading="saving"
+          :disabled="!dirty && !saving"
+          @click="save_alarm_setting()"
+        >
+          {{ $t('common.actions.save') }}
+        </v-btn>
+      </div>
+    </div>
+    </template>
   </section>
 </template>
 
 <style scoped>
 .alarm-setting {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 0;
   padding: 0 2px 8px;
+}
+
+.alarm-section--dimmed {
+  opacity: 0.55;
+  transition: opacity 150ms ease;
+}
+
+.alarm-setting__skeleton {
+  padding: 12px 0;
+}
+
+.alarm-setting__footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid rgba(var(--v-border-color), 0.14);
+  border-radius: 8px;
+  background: rgba(var(--v-theme-surface), 0.96);
+  backdrop-filter: blur(6px);
+}
+
+.alarm-setting__footer-status {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+}
+
+.alarm-setting__footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .alarm-card {
@@ -552,7 +677,13 @@ usePanelRefresh(() => {
 }
 
 .alarm-grid--basic {
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@container (max-width: 560px) {
+  .alarm-grid--basic {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .alarm-field {

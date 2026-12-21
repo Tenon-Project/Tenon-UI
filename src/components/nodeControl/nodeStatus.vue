@@ -3,7 +3,6 @@
 import { computed } from 'vue'
 import format from "@/scripts/utils/format"
 import { acceleratorMemoryPercent, ACCELERATOR_PLACEHOLDER } from '@/shared/utils/acceleratorDisplay'
-import NodeOfflineOverlay from "@/components/nodeControl/nodeOfflineOverlay.vue"
 
 const props = defineProps<{
   status_data: any
@@ -14,9 +13,8 @@ const main_disk_status = computed(() => get_main_disk_status())
 
 function usage_color(usage: number): string {
   if (usage < 30) return 'green'
-  else if (usage > 30 && usage < 70) return "secondary"
-  else if (usage > 70) return 'red'
-  return 'grey'
+  if (usage < 70) return 'secondary'
+  return 'red'
 }
 
 function get_main_disk_status() {
@@ -88,7 +86,6 @@ const load_percent = computed<number>(() => {
 
 <template>
   <div class="node-status">
-    <node-offline-overlay :flag="base_info.node_name && !base_info.node_online"/>
     <div class="status-container" v-if="base_info.node_online">
       <div class="cpu" v-if="status_data?.cpu_core">
         <v-tooltip location="top" max-width="250px">
@@ -160,7 +157,7 @@ const load_percent = computed<number>(() => {
           <p>{{ $t('node.control.status.total') }}：{{ format.formatBytes(main_disk_status.total) }}</p>
           <p>{{ $t('node.control.status.used') }}：{{ format.formatBytes(main_disk_status.used) }}</p>
           <p>{{ $t('node.control.status.available') }}：{{ format.formatBytes(main_disk_status.total - main_disk_status.used) }}</p>
-          <p>{{ $t('node.control.status.fileSystem') }}：{{ status_data.disk_space[0].fs_type }}</p>
+          <p>{{ $t('node.control.status.fileSystem') }}：{{ main_disk_status.fs_type || '--' }}</p>
           <template v-slot:activator="{ props }">
             <v-progress-circular
               v-bind="props"

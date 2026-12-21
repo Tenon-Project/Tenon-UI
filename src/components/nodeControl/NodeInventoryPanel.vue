@@ -20,6 +20,23 @@ const snapshot = ref<NodeInventorySnapshot | null>(null)
 const loading = shallowRef(false)
 const collecting = shallowRef(false)
 const history = ref<NodeInventoryHistoryItem[]>([])
+const selectedSnapshotId = shallowRef<string>('')
+const gpuHealthRef = ref<{ refresh?: () => Promise<void> | void } | null>(null)
+
+const currentSnapshotId = computed(() => (
+  history.value.find((item) => item.is_current)?.snapshot_id || history.value[0]?.snapshot_id || ''
+))
+const viewingHistorical = computed(() => (
+  Boolean(selectedSnapshotId.value && currentSnapshotId.value && selectedSnapshotId.value !== currentSnapshotId.value)
+))
+const historySelectOptions = computed(() => history.value.map((item) => ({
+  title: t('node.control.inventory.historyOption', {
+    collectedAt: item.collected_at,
+    currentSuffix: item.is_current ? t('node.control.inventory.latestSuffix') : '',
+    count: item.change_count,
+  }),
+  value: item.snapshot_id,
+})))
 
 function formatBytes(value: unknown) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return ''
@@ -36,7 +53,8 @@ function formatBytes(value: unknown) {
 function compactItems(value: unknown, limit = 3) {
   if (!Array.isArray(value) || !value.length) return ''
   const items = value.slice(0, limit).map(item => typeof item === 'string' ? item : item && typeof item === 'object' ? String((item as { name?: unknown; mountpoint?: unknown }).name ?? (item as { mountpoint?: unknown }).mountpoint ?? '') : '').filter(Boolean)
-  return `${items.join('、')}${value.length > limit ? ` 等 ${value.length} 项` : ''}`
+  const sep = t('node.control.inventory.listSeparator')
+  return `${items.join(sep)}${value.length > limit ? t('node.control.inventory.moreItems', { count: value.length }) : ''}`
 }
 
 const inventoryRows = computed(() => {
@@ -46,29 +64,38 @@ const inventoryRows = computed(() => {
   const disks = inventory.disks as Array<{ mountpoint?: unknown; total_bytes?: unknown }> | undefined
   const runtime = inventory.container_runtime as { name?: unknown; version?: unknown } | undefined
   const security = inventory.security_capabilities as { panel_tls?: unknown; require_mtls?: unknown; signed_actions?: unknown } | undefined
+  const listSep = t('node.control.inventory.listSeparator')
+  const clauseSep = t('node.control.inventory.clauseSeparator')
   const cpuSummary = cpu && typeof cpu === 'object'
-    ? `${typeof cpu.model === 'string' && cpu.model ? cpu.model : '未识别'} · ${typeof cpu.physical_count === 'number' ? cpu.physical_count : 0} 核 / ${typeof cpu.logical_count === 'number' ? cpu.logical_count : 0} 线程`
+    ? t('node.control.inventory.cpuSummary', {
+        model: typeof cpu.model === 'string' && cpu.model ? cpu.model : t('node.control.inventory.values.unknown'),
+        physical: typeof cpu.physical_count === 'number' ? cpu.physical_count : 0,
+        logical: typeof cpu.logical_count === 'number' ? cpu.logical_count : 0,
+      })
     : ''
   const diskSummary = Array.isArray(disks) && disks.length
-    ? disks.slice(0, 3).map(item => `${typeof item.mountpoint === 'string' ? item.mountpoint : '?'} ${formatBytes(item.total_bytes)}`).join('；') + (disks.length > 3 ? `；等 ${disks.length} 项` : '')
+    ? disks.slice(0, 3).map(item => `${typeof item.mountpoint === 'string' ? item.mountpoint : '?'} ${formatBytes(item.total_bytes)}`).join(clauseSep) + (disks.length > 3 ? t('node.control.inventory.moreDisks', { count: disks.length }) : '')
     : ''
   const runtimeSummary = runtime && typeof runtime.name === 'string' && runtime.name
     ? `${runtime.name}${typeof runtime.version === 'string' && runtime.version ? ` ${runtime.version}` : ''}`
     : ''
   const securitySummary = security
-    ? `TLS ${security.panel_tls ? '已启用' : '未启用'}；mTLS ${security.require_mtls ? '要求' : '未要求'}；签名 ${security.signed_actions ? '已启用' : '未启用'}`
+    ? t('node.control.inventory.securitySummary', {
+        tls: security.panel_tls ? t('node.control.inventory.values.enabled') : t('node.control.inventory.values.disabled'),
+        mtls: security.require_mtls ? t('node.control.inventory.values.required') : t('node.control.inventory.values.notRequired'),
+        signed: security.signed_actions ? t('node.control.inventory.values.enabled') : t('node.control.inventory.values.disabled'),
+      })
     : ''
   const acceleratorList = Array.isArray(gpus) ? gpus : []
   const acceleratorItems = acceleratorList.length
-    ? acceleratorList.slice(0, 3).map(acceleratorLabel).filter(Boolean).join('、') + (acceleratorList.length > 3 ? ` 等 ${acceleratorList.length} 项` : '')
+    ? acceleratorList.slice(0, 3).map(acceleratorLabel).filter(Boolean).join(listSep) + (acceleratorList.length > 3 ? t('node.control.inventory.moreItems', { count: acceleratorList.length }) : '')
     : ''
   const acceleratorVendors = acceleratorVendorSummary(acceleratorList)
-  // 运行时栈与工具链版本决定该设备能否跑对应框架，缺失时整行省略。
   const acceleratorBackends = [...new Set(
     acceleratorList
       .map(item => (item && typeof item === 'object' ? acceleratorBackendLabel((item as { accelerator_backend?: unknown }).accelerator_backend) : ''))
       .filter(Boolean),
-  )].join('、')
+  )].join(listSep)
   const acceleratorSdk = [...new Set(
     acceleratorList
       .map(item => {
@@ -80,8 +107,7 @@ const inventoryRows = computed(() => {
         return `${acceleratorBackendLabel(family) || family}${version ? ` ${version}` : ''}`.trim()
       })
       .filter(Boolean),
-  )].join('、')
-  // 节点升级前后分别上报 memory_total_mib 与 memory_mib，两者都要能读。
+  )].join(listSep)
   const acceleratorMemory = formatBytes(acceleratorList.reduce((total: number, item) => {
     if (!item || typeof item !== 'object') return total
     const record = item as { memory_total_mib?: unknown; memory_mib?: unknown }
@@ -89,28 +115,27 @@ const inventoryRows = computed(() => {
     return typeof value === 'number' && Number.isFinite(value) ? total + value * 1024 * 1024 : total
   }, 0))
   return [
-    ['主机名', inventory.hostname],
-    ['系统', inventory.system],
-    ['版本', inventory.release],
-    ['内核', inventory.kernel],
-    ['架构', inventory.architecture],
-    ['CPU', cpuSummary || inventory.cpu_count],
-    ['内存', formatBytes(inventory.memory_total_bytes)],
-    ['加速器', acceleratorItems],
-    ['加速器厂商', acceleratorVendors],
+    [t('node.control.inventory.fields.hostname'), inventory.hostname],
+    [t('node.control.inventory.fields.system'), inventory.system],
+    [t('node.control.inventory.fields.release'), inventory.release],
+    [t('node.control.inventory.fields.kernel'), inventory.kernel],
+    [t('node.control.inventory.fields.architecture'), inventory.architecture],
+    [t('node.control.inventory.fields.cpu'), cpuSummary || inventory.cpu_count],
+    [t('node.control.inventory.fields.memory'), formatBytes(inventory.memory_total_bytes)],
+    [t('node.control.inventory.fields.accelerator'), acceleratorItems],
+    [t('node.control.inventory.fields.acceleratorVendor'), acceleratorVendors],
     [t('node.accelerator.fields.memory'), acceleratorMemory],
     [t('node.accelerator.fields.backend'), acceleratorBackends],
     [t('node.accelerator.fields.sdk'), acceleratorSdk],
-    ['MIG', inventory.mig_enabled === true ? '已启用' : inventory.mig_enabled === false ? '未启用' : ''],
-    ['磁盘', diskSummary],
-    ['网络接口', compactItems(inventory.network_interfaces)],
-    ['容器运行时', runtimeSummary],
-    ['Agent 版本', inventory.agent_version],
-    ['时间同步', inventory.time_synchronization_state],
-    ['传输安全', securitySummary],
+    [t('node.control.inventory.fields.mig'), inventory.mig_enabled === true ? t('node.control.inventory.values.enabled') : inventory.mig_enabled === false ? t('node.control.inventory.values.disabled') : ''],
+    [t('node.control.inventory.fields.disks'), diskSummary],
+    [t('node.control.inventory.fields.networkInterfaces'), compactItems(inventory.network_interfaces)],
+    [t('node.control.inventory.fields.containerRuntime'), runtimeSummary],
+    [t('node.control.inventory.fields.agentVersion'), inventory.agent_version],
+    [t('node.control.inventory.fields.timeSync'), inventory.time_synchronization_state],
+    [t('node.control.inventory.fields.transportSecurity'), securitySummary],
   ].filter(([, value]) => value !== undefined && value !== null && value !== '')
 })
-const historicalItems = computed(() => history.value.filter(item => !item.is_current))
 const maintenanceRelatedChanges = computed(() => history.value.reduce((total, item) => total + item.maintenance_related_changes, 0))
 
 function dataOf<T>(response: unknown): T | null {
@@ -130,8 +155,9 @@ async function refresh() {
     ])
     snapshot.value = dataOf<NodeInventorySnapshot>(snapshotResponse)
     history.value = dataOf<{ items?: NodeInventoryHistoryItem[] }>(historyResponse)?.items || []
+    selectedSnapshotId.value = snapshot.value?.snapshot_id || currentSnapshotId.value
   } catch (error: any) {
-    message.showError(null, error?.response?.data?.message || '无法读取节点资产清单')
+    message.showError(null, error?.response?.data?.message || t('node.control.inventory.messages.loadFailed'))
   } finally {
     loading.value = false
   }
@@ -142,63 +168,111 @@ async function collect() {
   collecting.value = true
   try {
     await collectNodeInventoryApi(props.nodeUuid, crypto.randomUUID())
-    message.showSuccess(null, '资产清单采集已下发')
+    message.showSuccess(null, t('node.control.inventory.messages.collectDispatched'))
   } catch (error: any) {
-    message.showError(null, error?.response?.data?.message || '资产清单采集提交失败')
+    message.showError(null, error?.response?.data?.message || t('node.control.inventory.messages.collectFailed'))
   } finally {
     collecting.value = false
   }
 }
 
 async function viewHistory(snapshotId: string) {
-  if (!props.nodeUuid) return
+  if (!props.nodeUuid || !snapshotId) return
+  if (snapshotId === currentSnapshotId.value) {
+    await refresh()
+    return
+  }
   loading.value = true
   try {
+    selectedSnapshotId.value = snapshotId
     snapshot.value = dataOf<NodeInventorySnapshot>(await getNodeInventoryHistorySnapshotApi(props.nodeUuid, snapshotId))
   } catch (error: any) {
-    message.showError(null, error?.response?.data?.message || '无法读取历史资产快照')
+    message.showError(null, error?.response?.data?.message || t('node.control.inventory.messages.historyLoadFailed'))
   } finally {
     loading.value = false
   }
 }
 
+function handleSnapshotSelect(value: string) {
+  if (!value) return
+  void viewHistory(value)
+}
+
+function returnToLatest() {
+  void refresh()
+}
+
+async function refreshAll() {
+  await Promise.all([refresh(), gpuHealthRef.value?.refresh?.()])
+}
+
 onMounted(refresh)
+defineExpose({ refresh: refreshAll, viewHistory })
 </script>
 
 <template>
   <v-card class="node-inventory-panel" variant="tonal">
-    <v-card-title class="text-subtitle-1">硬件与系统信息</v-card-title>
-    <v-card-text class="node-inventory-panel__body">
-      <div class="node-inventory-panel__actions">
-        <v-btn v-permission="'node.inventory.collect'" data-testid="inventory-collect" color="primary" :disabled="!online" :loading="collecting" @click="collect">采集清单</v-btn>
-        <v-btn data-testid="inventory-refresh" variant="tonal" :loading="loading" @click="refresh">刷新</v-btn>
+    <v-card-title class="text-subtitle-1 d-flex align-center justify-space-between flex-wrap ga-2">
+      <span>{{ $t('node.control.inventory.title') }}</span>
+      <div class="d-flex align-center flex-wrap ga-2">
+        <v-select
+          v-if="historySelectOptions.length > 1"
+          v-model="selectedSnapshotId"
+          data-testid="inventory-history-select"
+          :items="historySelectOptions"
+          density="compact"
+          variant="outlined"
+          hide-details
+          :label="$t('node.control.inventory.historyLabel')"
+          style="min-width: 240px; max-width: 320px"
+          @update:model-value="handleSnapshotSelect"
+        />
+        <v-btn v-permission="'node.inventory.collect'" data-testid="inventory-collect" size="small" color="primary" :disabled="!online" :loading="collecting" @click="collect">{{ $t('node.control.inventory.actions.collect') }}</v-btn>
+        <v-btn data-testid="inventory-refresh" size="small" variant="tonal" :loading="loading" @click="refresh">{{ $t('node.control.inventory.actions.refresh') }}</v-btn>
       </div>
-      <v-alert v-if="!online" density="compact" type="warning" variant="tonal">节点离线，不能采集新清单。</v-alert>
-      <v-alert v-else-if="snapshot?.status === 'none'" density="compact" type="info" variant="tonal">尚无资产快照。</v-alert>
+    </v-card-title>
+    <v-card-text class="node-inventory-panel__body">
+      <v-alert
+        v-if="viewingHistorical"
+        data-testid="inventory-historical-banner"
+        type="warning"
+        variant="tonal"
+        density="compact"
+      >
+        <div class="d-flex align-center justify-space-between flex-wrap ga-2">
+          <span>{{ $t('node.control.inventory.historicalBanner', { snapshot: snapshot?.collected_at || selectedSnapshotId }) }}</span>
+          <v-btn size="x-small" color="warning" variant="flat" data-testid="inventory-return-latest" @click="returnToLatest">
+            {{ $t('node.control.inventory.actions.returnToLatest') }}
+          </v-btn>
+        </div>
+      </v-alert>
+
+      <v-alert v-if="!online" density="compact" type="warning" variant="tonal">{{ $t('node.control.inventory.messages.offline') }}</v-alert>
+      <v-alert v-else-if="snapshot?.status === 'none'" density="compact" type="info" variant="tonal">{{ $t('node.control.inventory.messages.empty') }}</v-alert>
       <template v-else>
-        <div v-if="snapshot?.collected_at" class="node-inventory-panel__meta">采集时间：{{ snapshot.collected_at }}</div>
-        <div v-if="history.length" class="node-inventory-panel__meta">历史快照：{{ history.length }}；维护关联差异：{{ maintenanceRelatedChanges }}</div>
-        <v-list v-if="historicalItems.length" density="compact"><v-list-item v-for="item in historicalItems" :key="item.snapshot_id" :title="item.collected_at" :subtitle="`${item.change_count} 项变化`"><template #append><v-btn size="small" variant="text" @click="viewHistory(item.snapshot_id)">查看快照</v-btn></template></v-list-item></v-list>
+        <div class="d-flex flex-wrap ga-3 node-inventory-panel__meta">
+          <span v-if="snapshot?.collected_at">{{ $t('node.control.inventory.meta.collectedAt', { time: snapshot.collected_at }) }}</span>
+          <span v-if="history.length">{{ $t('node.control.inventory.meta.historySummary', { count: history.length, maintenanceChanges: maintenanceRelatedChanges }) }}</span>
+        </div>
         <div v-if="inventoryRows.length" class="node-inventory-panel__grid">
           <template v-for="row in inventoryRows" :key="row[0]">
             <span>{{ row[0] }}</span><strong>{{ row[1] }}</strong>
           </template>
         </div>
         <v-list v-if="snapshot?.changes?.length" density="compact" class="node-inventory-panel__changes">
-          <v-list-item v-for="change in snapshot.changes" :key="change.field" :title="change.field" :subtitle="`${String(change.before?.value ?? '未设置')} -> ${String(change.after?.value ?? '未设置')}`">
-            <template #append><v-chip v-if="change.maintenance_context?.maintenance_window_id" color="success" size="small">维护关联</v-chip><v-chip :color="change.severity === 'warning' ? 'warning' : 'info'" size="small">{{ change.severity === 'warning' ? '需关注' : '已记录' }}</v-chip></template>
+          <v-list-item v-for="change in snapshot.changes" :key="change.field" :title="change.field" :subtitle="`${String(change.before?.value ?? $t('node.control.inventory.values.unset'))} -> ${String(change.after?.value ?? $t('node.control.inventory.values.unset'))}`">
+            <template #append><v-chip v-if="change.maintenance_context?.maintenance_window_id" color="success" size="small">{{ $t('node.control.inventory.changes.maintenanceRelated') }}</v-chip><v-chip :color="change.severity === 'warning' ? 'warning' : 'info'" size="small">{{ change.severity === 'warning' ? $t('node.control.inventory.changes.warning') : $t('node.control.inventory.changes.recorded') }}</v-chip></template>
           </v-list-item>
         </v-list>
       </template>
       <!-- GPU 拓扑与 ECC 健康：与资产清单同源展示，避免另开入口才能看到 -->
-      <NodeGpuHealthPanel :node-uuid="nodeUuid" :online="online" />
+      <NodeGpuHealthPanel ref="gpuHealthRef" :node-uuid="nodeUuid" :online="online" />
     </v-card-text>
   </v-card>
 </template>
 
 <style scoped>
 .node-inventory-panel__body { display: grid; gap: 12px; }
-.node-inventory-panel__actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .node-inventory-panel__meta { color: rgba(var(--v-theme-on-surface), .62); font-size: 12px; }
 .node-inventory-panel__grid { display: grid; grid-template-columns: minmax(96px, .35fr) 1fr; gap: 8px 16px; }
 .node-inventory-panel__grid span { color: rgba(var(--v-theme-on-surface), .62); }

@@ -31,6 +31,10 @@ function createMirror(groupId: string, payload: ApiPayload) {
   return axios.post(`/api/package-proxy/groups/${groupId}/mirrors`, payload)
 }
 
+function rotateMirror(groupId: string, payload: ApiPayload) {
+  return axios.put(`/api/package-proxy/groups/${groupId}/mirrors`, payload)
+}
+
 function listRules(params: ApiPayload = {}) {
   return axios.get('/api/package-proxy/rules', { params })
 }
@@ -59,12 +63,12 @@ function createPreheat(payload: ApiPayload) {
   return axios.post('/api/package-proxy/preheats', payload)
 }
 
-function listPreheats(params: ApiPayload = {}) {
-  return axios.get('/api/package-proxy/preheats', { params })
+function listPreheats(params: ApiPayload = {}, signal?: AbortSignal) {
+  return axios.get('/api/package-proxy/preheats', { params, signal })
 }
 
-function getPreheatDetail(jobId: string) {
-  return axios.get(`/api/package-proxy/preheats/${jobId}`)
+function getPreheatDetail(jobId: string, signal?: AbortSignal) {
+  return axios.get(`/api/package-proxy/preheats/${jobId}`, { signal })
 }
 
 function preheatAction(jobId: string, action: 'cancel' | 'retry') {
@@ -79,8 +83,12 @@ function unlockArtifact(artifactId: string) {
   return axios.delete(`/api/package-proxy/artifacts/${artifactId}/locks`)
 }
 
-function triggerCleanup(payload: ApiPayload = {}) {
-  return axios.post('/api/package-proxy/cleanup', payload)
+function triggerCleanup(payload: ApiPayload, token?: string) {
+  return axios.post('/api/package-proxy/cleanup', payload, { headers: token ? { 'X-Guard-Receipt': token } : {} })
+}
+
+function cleanupResult(ticket: string, signal: AbortSignal) {
+  return axios.get('/api/package-proxy/cleanup', { params: { ticket }, signal })
 }
 
 function getUsage() {
@@ -88,6 +96,8 @@ function getUsage() {
 }
 
 const packageProxyApi = {
+  match: (name: string) => axios.post('/api/package-proxy/match', { package: name }),
+  artifacts: (q: string, page: number) => axios.get('/api/package-proxy/artifacts', { params: { q, page, page_size: 20 } }),
   listGroups,
   createGroup,
   getGroupDetail,
@@ -95,6 +105,7 @@ const packageProxyApi = {
   deleteGroup,
   listMirrors,
   createMirror,
+  rotateMirror,
   listRules,
   createRule,
   listOrigins,
@@ -108,6 +119,7 @@ const packageProxyApi = {
   lockArtifact,
   unlockArtifact,
   triggerCleanup,
+  cleanupResult,
   getUsage,
 }
 

@@ -71,8 +71,9 @@ export default defineComponent({
         privateKey: '',
         passphrase: '',
         allowUnknownHost: false,
+        saveCredential: true,
         enableDocker: false,
-        provisionSshKey: false,
+        provisionSshKey: true,
         autoElevateRoot: true,
       },
     }
@@ -82,7 +83,7 @@ export default defineComponent({
       return apiNodesPath('/import')
     }
   },
-  emits: ['success', 'error'],
+  emits: ['success', 'error', 'update:autoInstall'],
   methods: {
     async downloadTemplate() {
       try {
@@ -162,6 +163,10 @@ export default defineComponent({
         this.$emit('error')
         return message.showError(this, this.$t('node.control.install.validation.passwordRequired'))
       }
+      if (tpl.authMethod === 'private_key' && !tpl.privateKey.trim()) {
+        this.$emit('error')
+        return message.showError(this, this.$t('node.control.install.validation.privateKeyRequired'))
+      }
       const code = await collectOperationTwoFactorCode()
       if (code === null) {
         this.$emit('error')
@@ -190,6 +195,7 @@ export default defineComponent({
           node_group: Number.isFinite(groupId) ? groupId : null,
           ssh,
           allow_unknown_host: tpl.allowUnknownHost,
+          save_credential: tpl.saveCredential,
           enable_docker: tpl.enableDocker,
           ...(tpl.provisionSshKey && (tpl.authMethod === 'password') ? { provision_ssh_key: true } : {}),
           auto_elevate_root: tpl.autoElevateRoot,
@@ -210,6 +216,9 @@ export default defineComponent({
     },
   },
   watch: {
+    autoInstall(enabled: boolean) {
+      this.$emit('update:autoInstall', enabled)
+    },
     'safeConfig.docker_manager'(enabled) {
       if (!enabled) this.resetDockerWriteOptions()
     },
@@ -240,7 +249,7 @@ export default defineComponent({
       <v-icon color="primary">mdi-download</v-icon>
       <a href="javascript:void(0)" @click="downloadTemplate">{{ $t('node.create.downloadTemplate') }}</a>
     </p>
-    <v-expansion-panels class="mb-4" variant="accordion" multiple>
+    <v-expansion-panels v-if="!autoInstall" class="mb-4" variant="accordion" multiple>
       <v-expansion-panel
         v-for="group in allGroups"
         :key="group.key"
@@ -415,10 +424,22 @@ export default defineComponent({
               density="comfortable" variant="outlined"
               :label="$t('node.control.install.form.password')" hide-details="auto" />
             <v-textarea v-else v-model="sshTemplate.privateKey" required
-              density="comfortable" variant="outlined" rows="1"
+              density="comfortable" variant="outlined" rows="2"
               :label="$t('node.control.install.form.privateKey')" hide-details="auto" />
           </v-col>
+          <v-col v-if="sshTemplate.authMethod === 'private_key'" cols="12" md="4">
+            <v-text-field
+              v-model="sshTemplate.passphrase"
+              type="password"
+              density="comfortable"
+              variant="outlined"
+              :label="$t('node.control.install.form.passphrase')"
+              hide-details="auto"
+            />
+          </v-col>
         </v-row>
+        <v-switch v-model="sshTemplate.saveCredential" color="primary" density="compact" hide-details inset
+          :label="$t('node.control.install.form.saveCredential')" class="mt-2" />
         <v-switch v-model="sshTemplate.allowUnknownHost" density="compact" hide-details
           :label="$t('node.control.install.form.allowUnknownHost')" class="mt-1" />
         <v-switch v-model="sshTemplate.enableDocker" density="compact" hide-details

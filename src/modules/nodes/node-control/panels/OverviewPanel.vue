@@ -7,7 +7,6 @@ import NodeInfo from '@/components/nodeControl/nodeInfo.vue'
 import NodeOfflineOverlay from '@/components/nodeControl/nodeOfflineOverlay.vue'
 import NodePanelState from '@/components/nodeControl/NodePanelState.vue'
 import NodeStatus from '@/components/nodeControl/nodeStatus.vue'
-import NodeSystemOperations from '@/components/nodeControl/nodeSystemOperations.vue'
 import NodeWatch from '@/components/nodeControl/nodeWatch.vue'
 import { listNodeInstallTasksApi } from '@/shared/api/node_install'
 import type { NodeInstallTaskItem } from '@/shared/api/node_install'
@@ -27,6 +26,10 @@ defineOptions({ name: 'OverviewPanel' })
 const TRACKED_INSTALL_ACTIONS: ReadonlySet<number> = new Set([1, 2])
 
 const { t } = useI18n()
+
+const emit = defineEmits<{
+  (e: 'open-storage'): void
+}>()
 
 const props = withDefaults(defineProps<{
   canInstall?: boolean
@@ -202,22 +205,21 @@ const installTaskId = computed<string>(() => String(installTask.value?.task_id |
         用统一的离线占位替代此前只重复节点名的空信息卡。
       -->
       <node-panel-state v-else-if="!online" kind="offline" class="overview-panel__card--wide" />
-      <section v-if="online" class="overview-panel__card">
-        <h3>{{ t('node.control.cards.diskList') }}</h3>
+      <section v-if="online" class="overview-panel__card" :class="{ 'overview-panel__card--wide': !nodeInfoVisible }">
+        <div class="overview-panel__card-header">
+          <h3>{{ t('node.control.cards.diskList') }}</h3>
+          <v-btn
+            data-testid="overview-open-storage"
+            size="x-small"
+            variant="text"
+            color="primary"
+            append-icon="mdi-arrow-right"
+            @click="emit('open-storage')"
+          >
+            {{ t('node.control.overview.manageStorage') }}
+          </v-btn>
+        </div>
         <disk-partition-list :partition_list="partitions" />
-      </section>
-      <!--
-        重启与关机是破坏性操作，单独成卡与只读信息区分，
-        避免被读成节点信息的一部分。
-      -->
-      <section v-if="online" class="overview-panel__card overview-panel__card--wide">
-        <h3>{{ t('node.control.systemOperations.title') }}</h3>
-        <node-system-operations
-          :node-uuid="baseInfo.node_uuid"
-          :node-name="baseInfo.node_name"
-          :online="online"
-          :operation-event="systemOperationEvent"
-        />
       </section>
     </div>
   </div>

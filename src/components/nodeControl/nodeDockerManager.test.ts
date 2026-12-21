@@ -339,4 +339,24 @@ describe('nodeDockerManager', () => {
     expect(startCalls).toHaveLength(1)
     expect(startCalls[0][3]).toEqual({ container: 'b' })
   })
+
+  it('confirms and dispatches prune actions for images, networks, and volumes', async () => {
+    const { wrapper } = mountPanel()
+    await flushPromises()
+
+    mocks.confirm.mockClear()
+    const vm = wrapper.vm as unknown as {
+      pruneImages: () => Promise<void>
+      pruneNetworks: () => Promise<void>
+      pruneVolumes: () => Promise<void>
+    }
+    await vm.pruneImages()
+    await vm.pruneNetworks()
+    await vm.pruneVolumes()
+
+    expect(mocks.confirm).toHaveBeenCalledTimes(3)
+    expect(mocks.dockerAction).toHaveBeenCalledWith('node-1', 'image', 'prune', {})
+    expect(mocks.dockerAction).toHaveBeenCalledWith('node-1', 'network', 'prune', {})
+    expect(mocks.dockerAction).toHaveBeenCalledWith('node-1', 'volume', 'prune', {})
+  })
 })

@@ -1,5 +1,9 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import zhCN from '@/i18n/locales/zh-CN'
+
+const testI18n = createI18n({ legacy: false, globalInjection: true, locale: 'zh-CN', fallbackLocale: 'zh-CN', messages: { 'zh-CN': zhCN } })
 
 const api = vi.hoisted(() => ({
   collectNodePackageInventoryApi: vi.fn(),
@@ -17,6 +21,12 @@ const stubs = {
   VCardText: { template: '<div><slot /></div>' }, VAlert: { template: '<div><slot /></div>' },
   VList: { template: '<div><slot /></div>' }, VListItem: { template: '<div><slot /><slot name="append" /></div>' },
   VChip: { template: '<span><slot /></span>' }, VTable: { template: '<table><slot /></table>' },
+  VTextField: { template: '<input />' }, VPagination: { template: '<nav />' },
+  VSelect: { props: ['modelValue', 'items'], template: '<select :value="modelValue"><slot /></select>' },
+  VExpansionPanels: { template: '<div><slot /></div>' },
+  VExpansionPanel: { template: '<div><slot /></div>' },
+  VExpansionPanelTitle: { template: '<div><slot /></div>' },
+  VExpansionPanelText: { template: '<div><slot /></div>' },
   VBtn: { props: ['disabled'], template: '<button :disabled="disabled" @click="$emit(\'click\')"><slot /></button>' },
 }
 
@@ -38,7 +48,7 @@ describe('NodePackageInventoryPanel', () => {
   })
 
   it('loads package history and renders maintenance-associated differences', async () => {
-    const wrapper = mount(NodePackageInventoryPanel, { props: { nodeUuid: 'node-1', online: true }, global: { stubs } })
+    const wrapper = mount(NodePackageInventoryPanel, { props: { nodeUuid: 'node-1', online: true }, global: { plugins: [testI18n], stubs, directives: { permission: {} } } })
     await flushPromises()
     expect(api.getNodePackageInventoryApi).toHaveBeenCalledWith('node-1')
     expect(api.listNodePackageInventoryHistoryApi).toHaveBeenCalledWith('node-1')
@@ -47,7 +57,7 @@ describe('NodePackageInventoryPanel', () => {
   })
 
   it('uses the shared API to load a historic package snapshot', async () => {
-    const wrapper = mount(NodePackageInventoryPanel, { props: { nodeUuid: 'node-1', online: true }, global: { stubs } })
+    const wrapper = mount(NodePackageInventoryPanel, { props: { nodeUuid: 'node-1', online: true }, global: { plugins: [testI18n], stubs, directives: { permission: {} } } })
     await flushPromises()
     await (wrapper.vm as unknown as { viewHistory: (snapshotId: string) => Promise<void> }).viewHistory('old')
     expect(api.getNodePackageInventoryHistorySnapshotApi).toHaveBeenCalledWith('node-1', 'old')
@@ -55,7 +65,7 @@ describe('NodePackageInventoryPanel', () => {
   })
 
   it('submits package collection with a request idempotency key through the shared API', async () => {
-    const wrapper = mount(NodePackageInventoryPanel, { props: { nodeUuid: 'node-1', online: true }, global: { stubs } })
+    const wrapper = mount(NodePackageInventoryPanel, { props: { nodeUuid: 'node-1', online: true }, global: { plugins: [testI18n], stubs, directives: { permission: {} } } })
     await flushPromises()
     await wrapper.find('[data-testid="package-inventory-collect"]').trigger('click')
     await flushPromises()

@@ -6,7 +6,7 @@
  * 周期轮询。健康等级全部由后端派生，这里只负责展示映射，避免阈值在前后端
  * 各写一份而逐渐分叉。
  */
-import { computed, onMounted, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import message from '@/scripts/utils/message'
 import {
@@ -32,6 +32,15 @@ const snapshot = ref<NodeGpuHealthSnapshot | null>(null)
 const loading = shallowRef(false)
 const collecting = shallowRef(false)
 const failed = shallowRef(false)
+const topologyView = shallowRef<'graph' | 'matrix'>('graph')
+let collectRefreshTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearCollectRefreshTimer() {
+  if (collectRefreshTimer !== null) {
+    clearTimeout(collectRefreshTimer)
+    collectRefreshTimer = null
+  }
+}
 
 /** 当前快照的设备列表；缺省为空数组，避免模板里反复判空。 */
 const devices = computed<GpuHealthDevice[]>(() => snapshot.value?.devices ?? [])
@@ -128,7 +137,11 @@ async function collect() {
     await collectNodeGpuHealthApi(props.nodeUuid, crypto.randomUUID())
     message.showSuccess(null, t('node.control.gpu.messages.collectDispatched'))
     // 采集是异步回传，延迟一次刷新让用户无需手动再点。
-    window.setTimeout(() => { void refresh() }, 3000)
+    clearCollectRefreshTimer()
+    collectRefreshTimer = setTimeout(() => {
+      collectRefreshTimer = null
+      void refresh()
+    }, 3000)
   } catch (error: any) {
     message.showError(null, error?.response?.data?.message || t('node.control.gpu.messages.collectFailed'))
   } finally {
@@ -137,6 +150,8 @@ async function collect() {
 }
 
 onMounted(refresh)
+onBeforeUnmount(clearCollectRefreshTimer)
+defineExpose({ refresh })
 </script>
 
 <template>
@@ -223,9 +238,27 @@ onMounted(refresh)
       </div>
 
       <section v-if="hasTopology" class="node-gpu-health__topology">
-        <h4 class="node-gpu-health__section-title">{{ t('node.control.gpu.topology.title') }}</h4>
-        <GpuTopologyGraph :topology="snapshot?.topology" :levels="deviceLevels" />
-        <div class="node-gpu-health__matrix" role="table">
+        <div class="d-flex align-center justify-space-between flex-wrap ga-2">
+          <h4 class="node-gpu-health__section-title mb-0">{{ t('node.control.gpu.topology.title') }}</h4>
+          <v-btn-toggle
+            v-model="topologyView"
+            mandatory
+            density="compact"
+            variant="outlined"
+            divided
+            color="primary"
+            data-testid="gpu-topology-view-toggle"
+          >
+            <v-btn value="graph" size="x-small" data-testid="gpu-topology-mode-graph">
+              {{ t('node.control.gpu.topology.viewGraph') }}
+            </v-btn>
+            <v-btn value="matrix" size="x-small" data-testid="gpu-topology-mode-matrix">
+              {{ t('node.control.gpu.topology.viewMatrix') }}
+            </v-btn>
+          </v-btn-toggle>
+        </div>
+        <GpuTopologyGraph v-if="topologyView === 'graph'" :topology="snapshot?.topology" :levels="deviceLevels" />
+        <div v-else class="node-gpu-health__matrix" role="table" data-testid="gpu-topology-matrix">
           <div class="node-gpu-health__matrix-row" role="row">
             <span role="columnheader" />
             <span v-for="label in snapshot?.topology?.labels" :key="label" role="columnheader">{{ label }}</span>

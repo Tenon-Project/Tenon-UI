@@ -41,6 +41,7 @@ describe('node operation registry', () => {
       'performance',
       'events',
       'alarm-rules',
+      'diagnostics-logs',
       'processes',
       'terminal',
       'files',
@@ -49,6 +50,7 @@ describe('node operation registry', () => {
       'install',
       'system-maintenance',
       'system-management',
+      'assets-security',
       'access-control',
       'system-users',
     ])
@@ -61,6 +63,7 @@ describe('node operation registry', () => {
       'PerformancePanel',
       'EventPanel',
       'AlarmRulesPanel',
+      'DiagnosticsLogsPanel',
       'ProcessPanel',
       'TerminalPanel',
       'FilePanel',
@@ -69,6 +72,7 @@ describe('node operation registry', () => {
       'InstallPanel',
       'SystemMaintenancePanel',
       'SystemManagementPanel',
+      'AssetsSecurityPanel',
       'AccessControlPanel',
       'SystemUsersPanel',
     ])
@@ -99,8 +103,9 @@ describe('node operation registry', () => {
     expect(isNodeOperationVisible(terminal, [])).toBe(false)
     expect(isNodeOperationVisible(terminal, ['node.terminal.connect'], nodeSafeFlags)).toBe(true)
     expect(isNodeOperationVisible(accessControl, ['*'])).toBe(true)
-    // 远程安装的全部接口都要求 node.edit，入口权限与之保持一致。
+    // 远程安装 / Agent 升级对 node.edit 与 node.maintenance.manage 任一权限开放。
     expect(isNodeOperationVisible(install, ['node.edit'])).toBe(true)
+    expect(isNodeOperationVisible(install, ['node.maintenance.manage'])).toBe(true)
     expect(isNodeOperationVisible(install, ['node.view', 'node.maintenance.execute'])).toBe(false)
   })
 

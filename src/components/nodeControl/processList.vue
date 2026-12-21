@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, watch } from 'vue'
+import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import format from '@/scripts/utils/format'
 import NodeOfflineOverlay from "@/components/nodeControl/nodeOfflineOverlay.vue"
 import dialogs from "@/scripts/utils/dialogs"
 import message from "@/scripts/utils/message"
@@ -40,19 +41,35 @@ const initialLoaded = ref(false)
 /** 最近一次拉取失败的本地化错误文案；成功时清空。 */
 const fetchError = ref<string | null>(null)
 const search = ref<string>("")
+const paused = ref(false)
 let poller: PollingClient | null = null
 let initialFetch: AbortController | null = null
 let latestRequestId = 0
 
-const headers = [
+const headers = computed(() => [
   { key: "pid", title: "PID" },
   { key: "name", title: t('node.control.process.fields.name') },
   { key: "status", title: t('node.control.process.fields.status') },
   { key: "username", title: t('node.control.process.fields.user') },
-  { key: "cpu_percent", title: t('node.control.process.fields.cpu'), stock: false },
-  { key: "memory_usage", title: t('node.control.process.fields.memory'), stock: false },
+  { key: "cpu_percent", title: t('node.control.process.fields.cpu') },
+  { key: "memory_usage", title: t('node.control.process.fields.memory') },
   { title: t('node.control.process.fields.actions'), key: 'actions', sortable: false },
-]
+])
+
+function formatMemoryValue(val: unknown): string {
+  const num = Number(val)
+  if (!Number.isFinite(num) || num < 0) return '--'
+  return format.formatBytes(num)
+}
+
+function togglePause() {
+  paused.value = !paused.value
+  if (paused.value) {
+    stopPolling()
+  } else {
+    activateProcessStream()
+  }
+}
 
 function applyProcessList(data: unknown) {
   const candidate = Array.isArray(data)
@@ -144,7 +161,7 @@ function stopPolling() {
 }
 
 function streamCanStayActive() {
-  return Boolean(props.node_uuid) && props.online && (typeof document === 'undefined' || document.visibilityState !== 'hidden')
+  return !paused.value && Boolean(props.node_uuid) && props.online && (typeof document === 'undefined' || document.visibilityState !== 'hidden')
 }
 
 function activateProcessStream() {
@@ -218,14 +235,38 @@ watch(() => [props.online, props.node_uuid], ([val]) => {
   <v-sheet :min-height="300" width="100%">
     <node-offline-overlay :flag="!online"/>
     <div class="table" v-if="online">
-      <v-text-field
-        v-model="search"
-        :label="$t('node.control.process.search')"
-        prepend-inner-icon="mdi-magnify"
-        variant="outlined"
-        hide-details
-        single-line
-      ></v-text-field>
+      <div class="d-flex align-center flex-wrap ga-2 mb-2">
+        <v-text-field
+          v-model="search"
+          :label="$t('node.control.process.search')"
+          prepend-inner-icon="mdi-magnify"
+          density="compact"
+          variant="outlined"
+          hide-details
+          single-line
+          clearable
+          class="flex-grow-1"
+        />
+        <v-chip size="small" variant="tonal" color="primary">{{ process_list.length }}</v-chip>
+        <v-btn
+          size="small"
+          variant="tonal"
+          :color="paused ? 'warning' : 'default'"
+          :prepend-icon="paused ? 'mdi-play' : 'mdi-pause'"
+          @click="togglePause"
+        >
+          {{ paused ? $t('node.control.process.actions.resume') : $t('node.control.process.actions.pause') }}
+        </v-btn>
+        <v-btn
+          size="small"
+          variant="tonal"
+          color="primary"
+          icon="mdi-refresh"
+          :loading="loading"
+          :title="$t('common.actions.refresh')"
+          @click="fetchProcessList(undefined, { fresh: true })"
+        />
+      </div>
 
       <!-- 拉取失败（如节点侧未开启该功能）时一次性提示，不重复弹层；
            骨架屏只覆盖「尚未拿到首帧」的阶段，避免空列表永久 loading。 -->
@@ -253,9 +294,17 @@ watch(() => [props.online, props.node_uuid], ([val]) => {
         </template>
 
         <template v-slot:item.status="{ value }">
-          <v-chip :color="get_status_color(value)">
+          <v-chip size="x-small" variant="tonal" :color="get_status_color(value)">
             {{ value }}
           </v-chip>
+        </template>
+
+        <template v-slot:item.cpu_percent="{ value }">
+          <span class="text-body-2">{{ typeof value === 'number' ? `${value.toFixed(1)}%` : value }}</span>
+        </template>
+
+        <template v-slot:item.memory_usage="{ value }">
+          <span class="text-body-2">{{ formatMemoryValue(value) }}</span>
         </template>
 
         <template v-slot:item.actions="{ item }">

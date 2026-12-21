@@ -60,6 +60,13 @@ vi.mock('@/components/nodeList/nodeList.vue', () => ({
 vi.mock('@/components/dialogs/node/addNode.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('@/components/dialogs/node/editNode.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('@/components/dialogs/node/ResetTokenResult.vue', () => ({ default: { template: '<div />' } }))
+vi.mock('@/components/dialogs/node/DeleteNodeDialog.vue', () => ({
+  default: {
+    name: 'DeleteNodeDialog',
+    props: ['modelValue', 'targets'],
+    template: '<div data-testid="delete-node-dialog-stub" :data-open="String(modelValue)" :data-targets="JSON.stringify(targets)" />',
+  },
+}))
 vi.mock('@/components/nodeList/SwitchViewsButton.vue', () => ({ default: { template: '<button />' } }))
 vi.mock('@/components/nodeList/NodeOperationalSummary.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('@/components/nodeList/NodeQuickDetailDrawer.vue', () => ({ default: { template: '<div />' } }))
@@ -161,15 +168,12 @@ describe('node_list_layout', () => {
     expect(localStorage.getItem('tenon:node-list-state')).toBeTruthy()
   })
 
-  it('confirms node deletion and asks for 2FA before calling the delete API', async () => {
-    mocks.enable2FA = true
-    mocks.confirmDialog.mockImplementation((_title: string, _text: string, cb: () => void) => cb())
-    mocks.showVerifyTwoFactorDialog.mockResolvedValue('123456')
+  it('opens DeleteNodeDialog with target node when delete action is triggered', async () => {
     mocks.getNodeListApi.mockResolvedValue({
       data: {
         maxPage: 1,
         currentPage: 1,
-        list: [{ uuid: 'node-1' }],
+        list: [{ uuid: 'node-1', name: 'Worker 1', baseData: { online: true } }],
       },
     })
 
@@ -181,17 +185,14 @@ describe('node_list_layout', () => {
     })
 
     await nextTick()
+    await Promise.resolve()
     await wrapper.find('[data-testid="delete-node"]').trigger('click')
-    await Promise.resolve()
-    await Promise.resolve()
+    await nextTick()
 
-    expect(mocks.confirmDialog).toHaveBeenCalledWith(
-      'node.list.messages.deleteConfirmTitle',
-      'node.list.messages.deleteConfirmText',
-      expect.any(Function),
-      'warning',
-    )
-    expect(mocks.showVerifyTwoFactorDialog).toHaveBeenCalled()
-    expect(mocks.delNode).toHaveBeenCalledWith(null, 'node-1', expect.any(Function), '123456')
+    const dialog = wrapper.get('[data-testid="delete-node-dialog-stub"]')
+    expect(dialog.attributes('data-open')).toBe('true')
+    expect(JSON.parse(dialog.attributes('data-targets') || '[]')).toEqual([
+      { uuid: 'node-1', name: 'Worker 1', online: true },
+    ])
   })
 })

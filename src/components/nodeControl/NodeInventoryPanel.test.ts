@@ -1,11 +1,13 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import zhCN from '@/i18n/locales/zh-CN'
+
+const testI18n = createI18n({ legacy: false, globalInjection: true, locale: 'zh-CN', fallbackLocale: 'zh-CN', messages: { 'zh-CN': zhCN } })
 
 const api = vi.hoisted(() => ({ collectNodeInventoryApi: vi.fn(), getNodeInventoryApi: vi.fn(), getNodeInventoryHistorySnapshotApi: vi.fn(), listNodeInventoryHistoryApi: vi.fn(), collectNodeGpuHealthApi: vi.fn(), getNodeGpuHealthApi: vi.fn() }))
 vi.mock('@/shared/api/node_manager', () => api)
 vi.mock('@/scripts/utils/message', () => ({ default: { showSuccess: vi.fn(), showError: vi.fn() } }))
-// 该面板只把新增标签接入 i18n，其余文案仍为中文；这里回显 key 后缀以便断言。
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key.split('.').pop() }) }))
 
 import NodeInventoryPanel from './NodeInventoryPanel.vue'
 
@@ -14,6 +16,8 @@ const stubs = {
   VCardText: { template: '<div><slot /></div>' }, VAlert: { template: '<div><slot /></div>' },
   VList: { template: '<div><slot /></div>' }, VListItem: { template: '<div><slot /><slot name="append" /></div>' },
   VChip: { template: '<span><slot /></span>' },
+  VSelect: { props: ['modelValue', 'items'], template: '<select :value="modelValue"><slot /></select>' },
+  VBtnToggle: { props: ['modelValue'], template: '<div><slot /></div>' },
   VBtn: { props: ['disabled'], template: '<button :disabled="disabled" @click="$emit(\'click\')"><slot /></button>' },
 }
 
@@ -48,7 +52,7 @@ describe('NodeInventoryPanel', () => {
   })
 
   it('loads and presents the current snapshot and its normalized change', async () => {
-    const wrapper = mount(NodeInventoryPanel, { props: { nodeUuid: 'node-1', online: true }, global: { stubs, directives } })
+    const wrapper = mount(NodeInventoryPanel, { props: { nodeUuid: 'node-1', online: true }, global: { plugins: [testI18n], stubs, directives } })
     await flushPromises()
     expect(api.getNodeInventoryApi).toHaveBeenCalledWith('node-1')
     expect(api.listNodeInventoryHistoryApi).toHaveBeenCalledWith('node-1')
@@ -61,7 +65,7 @@ describe('NodeInventoryPanel', () => {
   })
 
   it('does not expose inventory collection while offline', () => {
-    const wrapper = mount(NodeInventoryPanel, { props: { nodeUuid: 'node-1', online: false }, global: { stubs, directives } })
+    const wrapper = mount(NodeInventoryPanel, { props: { nodeUuid: 'node-1', online: false }, global: { plugins: [testI18n], stubs, directives } })
     expect(wrapper.find('[data-testid="inventory-collect"]').attributes('disabled')).toBeDefined()
   })
 
@@ -77,7 +81,7 @@ describe('NodeInventoryPanel', () => {
       },
       changes: [],
     } } })
-    const wrapper = mount(NodeInventoryPanel, { props: { nodeUuid: 'node-dcu', online: true }, global: { stubs, directives } })
+    const wrapper = mount(NodeInventoryPanel, { props: { nodeUuid: 'node-dcu', online: true }, global: { plugins: [testI18n], stubs, directives } })
     await flushPromises()
     expect(wrapper.text()).toContain('加速器')
     expect(wrapper.text()).toContain('Hygon DCU BW')
@@ -99,7 +103,7 @@ describe('NodeInventoryPanel', () => {
       },
       changes: [],
     } } })
-    const wrapper = mount(NodeInventoryPanel, { props: { nodeUuid: 'node-npu', online: true }, global: { stubs, directives } })
+    const wrapper = mount(NodeInventoryPanel, { props: { nodeUuid: 'node-npu', online: true }, global: { plugins: [testI18n], stubs, directives } })
     await flushPromises()
     expect(wrapper.text()).toContain('Rockchip RK3566 NPU')
     expect(wrapper.text()).toContain('Rockchip × 1')
@@ -109,16 +113,16 @@ describe('NodeInventoryPanel', () => {
   })
 
   it('omits accelerator backend and SDK rows when nodes report no vendor metadata', async () => {
-    const wrapper = mount(NodeInventoryPanel, { props: { nodeUuid: 'node-1', online: true }, global: { stubs, directives } })
+    const wrapper = mount(NodeInventoryPanel, { props: { nodeUuid: 'node-1', online: true }, global: { plugins: [testI18n], stubs, directives } })
     await flushPromises()
-    // 无厂商元数据时这两行整体省略；t() 在测试里回显 key 尾段。
+    // 无厂商元数据时这两行整体省略。
     const labels = wrapper.findAll('.node-inventory-panel__grid > span').map(node => node.text())
-    expect(labels).not.toContain('backend')
-    expect(labels).not.toContain('sdk')
+    expect(labels).not.toContain(zhCN.node.accelerator.fields.backend)
+    expect(labels).not.toContain(zhCN.node.accelerator.fields.sdk)
   })
 
   it('keeps legacy NVIDIA entries readable without vendor metadata', async () => {
-    const wrapper = mount(NodeInventoryPanel, { props: { nodeUuid: 'node-1', online: true }, global: { stubs, directives } })
+    const wrapper = mount(NodeInventoryPanel, { props: { nodeUuid: 'node-1', online: true }, global: { plugins: [testI18n], stubs, directives } })
     await flushPromises()
     expect(wrapper.text()).toContain('GPU-A')
     expect(wrapper.text()).not.toContain('加速器厂商')
@@ -134,7 +138,7 @@ describe('NodeInventoryPanel', () => {
       },
       changes: [],
     } } })
-    const wrapper = mount(NodeInventoryPanel, { props: { nodeUuid: 'node-mem', online: true }, global: { stubs, directives } })
+    const wrapper = mount(NodeInventoryPanel, { props: { nodeUuid: 'node-mem', online: true }, global: { plugins: [testI18n], stubs, directives } })
     await flushPromises()
 
     expect(wrapper.text()).toContain('GPU-LEGACY')
@@ -143,7 +147,7 @@ describe('NodeInventoryPanel', () => {
   })
 
   it('submits collection only through the shared API', async () => {
-    const wrapper = mount(NodeInventoryPanel, { props: { nodeUuid: 'node-1', online: true }, global: { stubs, directives } })
+    const wrapper = mount(NodeInventoryPanel, { props: { nodeUuid: 'node-1', online: true }, global: { plugins: [testI18n], stubs, directives } })
     await flushPromises()
     await wrapper.find('[data-testid="inventory-collect"]').trigger('click')
     await flushPromises()
@@ -151,7 +155,7 @@ describe('NodeInventoryPanel', () => {
   })
 
   it('uses the shared API to inspect a historic snapshot', async () => {
-    const wrapper = mount(NodeInventoryPanel, { props: { nodeUuid: 'node-1', online: true }, global: { stubs, directives } })
+    const wrapper = mount(NodeInventoryPanel, { props: { nodeUuid: 'node-1', online: true }, global: { plugins: [testI18n], stubs, directives } })
     await flushPromises()
     await (wrapper.vm as unknown as { viewHistory: (snapshotId: string) => Promise<void> }).viewHistory('snapshot-old')
     expect(api.getNodeInventoryHistorySnapshotApi).toHaveBeenCalledWith('node-1', 'snapshot-old')

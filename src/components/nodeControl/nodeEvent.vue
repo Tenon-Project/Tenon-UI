@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref, watch, onMounted } from 'vue'
+import { computed, ref, watch, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getNodeEventDetailApi } from "@/shared/api/node_manager"
 import node_manager from "@/shared/api/node_manager"
+import { getApiMessage } from "@/scripts/utils/apiMessage"
 import ToolsSelectBar from "@/components/public/toolsSelectBar/ToolsSelectBar.vue"
 import { displayBrowserDateTime } from "@/shared/time/datetime"
 import { usePanelRefresh } from '@/modules/nodes/node-control/composables/usePanelRefresh'
@@ -14,6 +15,8 @@ const props = defineProps<{
 }>()
 
 const pageItems = ref<any[]>([])
+const loading = ref(false)
+const loadError = ref('')
 const currentPage = ref<number>(1)
 const maxPage = ref<number>(1)
 const info_dialog = ref<{
@@ -25,32 +28,49 @@ const info_dialog = ref<{
   data: { start_time: null, end_time: null, update_time: null, phase: [] }
 })
 const params = ref<any>({})
-const options = ref<any[]>([])
 const displayDateTime = (value: string | number | null | undefined) => displayBrowserDateTime(value, value ? String(value) : '--')
 
-options.value = [
+const options = computed(() => [
   {
     prop: 'level', label: t('node.control.event.filters.level'),
     optional: [
       { label: t('node.control.event.levels.info'), value: 'Info' },
       { label: t('node.control.event.levels.warning'), value: 'Warning' },
       { label: t('node.control.event.levels.error'), value: 'Error' },
+      { label: t('node.control.event.levels.critical'), value: 'Critical' },
     ],
-    type: 'checkbox'
+    type: 'checkbox' as const
   },
-  { prop: 'dateRange', label: t('node.control.event.filters.time'), type: 'date-range' },
+  { prop: 'dateRange', label: t('node.control.event.filters.time'), type: 'date-range' as const },
   {
     prop: 'status', label: t('node.control.event.filters.status'),
     optional: [
       { label: t('node.control.event.filters.running'), value: true },
       { label: t('node.control.event.filters.closed'), value: false },
     ],
-    type: 'radio'
+    type: 'radio' as const
   }
-]
+])
+
+function levelChipMeta(level: string): { color: string; icon: string; label: string } {
+  switch (level) {
+    case 'Info':
+      return { color: 'info', icon: 'mdi-information-outline', label: t('node.control.event.levels.info') }
+    case 'Warning':
+      return { color: 'warning', icon: 'mdi-alert-outline', label: t('node.control.event.levels.warning') }
+    case 'Error':
+      return { color: 'error', icon: 'mdi-alert-circle-outline', label: t('node.control.event.levels.error') }
+    case 'Critical':
+      return { color: 'error', icon: 'mdi-alert-octagon-outline', label: t('node.control.event.levels.critical') }
+    default:
+      return { color: 'default', icon: 'mdi-information-outline', label: level || t('common.fields.unknown') }
+  }
+}
 
 function getEventList(pageIndex = 1, pageSize = 20) {
   if (!props.node_uuid) return
+  loading.value = true
+  loadError.value = ''
   node_manager.getNodeEventListApi({ node_uuid: props.node_uuid, page: pageIndex, pageSize, ...params.value })
     .then((response: any) => {
       const data = response?.data || {}
@@ -58,6 +78,14 @@ function getEventList(pageIndex = 1, pageSize = 20) {
       maxPage.value = Number(data.maxPage ?? 1)
       pageItems.value = Array.isArray(data.list) ? data.list : []
     })
+    .catch((err: unknown) => {
+      const errData = (err as { response?: { data?: Record<string, unknown> } })?.response?.data
+      loadError.value = getApiMessage(
+        errData || { message: err instanceof Error ? err.message : '' },
+        'node.control.event.loadFailed',
+      )
+    })
+    .finally(() => { loading.value = false })
 }
 
 onMounted(() => { if (props.node_uuid) getEventList() })
@@ -93,6 +121,15 @@ watch(currentPage, (newVal) => { getEventList(newVal) })
     @search:input="getEventList()"
     :options="options"
   />
+  <v-progress-linear v-if="loading" indeterminate color="primary" class="mb-2" rounded />
+  <v-alert v-if="loadError" type="error" variant="tonal" density="compact" class="mb-2" data-test="node-event-error">
+    <div class="d-flex align-center justify-space-between ga-2">
+      <span>{{ loadError }}</span>
+      <v-btn size="x-small" variant="text" @click="getEventList(currentPage)">
+        {{ $t('common.actions.retry') }}
+      </v-btn>
+    </div>
+  </v-alert>
   <v-table>
     <thead>
     <tr>
@@ -109,6 +146,9 @@ watch(currentPage, (newVal) => { getEventList(newVal) })
         {{ $t('node.control.event.fields.level') }}
       </th>
       <th class="text-left">
+        {{ $t('node.control.event.filters.status') }}
+      </th>
+      <th class="text-left">
         {{ $t('node.control.event.fields.updatedAt') }}
       </th>
       <th class="text-left">
@@ -120,18 +160,30 @@ watch(currentPage, (newVal) => { getEventList(newVal) })
     <tr
       v-for="page_row in pageItems"
       :key="page_row.event_id"
-      :class="page_row.closed ? '': 'blinking-text'"
+      :class="page_row.closed ? '' : 'event-row--active'"
     >
       <td>{{ page_row.event_id }}</td>
       <td>{{ page_row.type }}</td>
       <td>{{ page_row.desc ? page_row.desc : $t('common.fields.none') }}</td>
       <td class="event_level">
-        <span v-if="page_row.level === 'Info'" class="text-blue-darken-1"><v-icon
-          icon="mdi-information-outline"/>{{ $t('node.control.event.levels.info') }}</span>
-        <span v-if="page_row.level === 'Warning'" class="text-amber-darken-1"><v-icon
-          icon="mdi-alert-outline"/>{{ $t('node.control.event.levels.warning') }}</span>
-        <span v-if="page_row.level === 'Error'" class="text-red-darken-2"><v-icon icon="mdi-alert-circle-outline"/>{{ $t('node.control.event.levels.error') }}</span>
-        <span v-if="page_row.level === 'Critical'" class="text-red-darken-4"><v-icon icon="mdi-alert-circle-outline"/>{{ $t('node.control.event.levels.critical') }}</span>
+        <v-chip
+          size="small"
+          variant="tonal"
+          :color="levelChipMeta(page_row.level).color"
+          :prepend-icon="levelChipMeta(page_row.level).icon"
+        >
+          {{ levelChipMeta(page_row.level).label }}
+        </v-chip>
+      </td>
+      <td>
+        <v-chip
+          size="small"
+          variant="tonal"
+          :color="page_row.closed ? 'default' : 'warning'"
+          :prepend-icon="page_row.closed ? 'mdi-check-circle-outline' : 'mdi-progress-clock'"
+        >
+          {{ page_row.closed ? $t('node.control.event.filters.closed') : $t('node.control.event.filters.running') }}
+        </v-chip>
       </td>
       <td>{{ displayDateTime(page_row.update_time) }}</td>
       <td>
@@ -145,16 +197,29 @@ watch(currentPage, (newVal) => { getEventList(newVal) })
       </td>
     </tr>
     </tbody>
+    <tbody v-else-if="!loading && !loadError">
+      <tr>
+        <td colspan="7" class="text-center text-medium-emphasis py-6">
+          {{ $t('node.control.states.empty.title') }}
+        </td>
+      </tr>
+    </tbody>
   </v-table>
   <div>
-    <v-dialog @close="info_dialog.event_id = null" v-model="info_dialog.flag" max-width="600px">
+    <v-dialog
+      v-model="info_dialog.flag"
+      max-width="600px"
+      @update:model-value="(open) => { if (!open) info_dialog.event_id = null }"
+    >
       <v-card>
         <v-card-title>{{ $t('node.control.event.detailTitle') }}</v-card-title>
         <v-card-text>
-          {{ $t('node.control.event.fields.eventId') }}: {{ info_dialog.event_id }}<br>
-          {{ $t('node.control.event.fields.startTime') }}: {{ displayDateTime(info_dialog.data.start_time) }}<br>
-          {{ $t('node.control.event.fields.endTime') }}: {{ info_dialog.data.end_time ? displayDateTime(info_dialog.data.end_time) : $t('node.control.event.notEnded') }}<br>
-          {{ $t('node.control.event.fields.lastUpdateTime') }}: {{ displayDateTime(info_dialog.data.update_time) }}<br>
+          <dl class="event-detail-meta">
+            <div><dt>{{ $t('node.control.event.fields.eventId') }}</dt><dd><code>{{ info_dialog.event_id }}</code></dd></div>
+            <div><dt>{{ $t('node.control.event.fields.startTime') }}</dt><dd>{{ displayDateTime(info_dialog.data.start_time) }}</dd></div>
+            <div><dt>{{ $t('node.control.event.fields.endTime') }}</dt><dd>{{ info_dialog.data.end_time ? displayDateTime(info_dialog.data.end_time) : $t('node.control.event.notEnded') }}</dd></div>
+            <div><dt>{{ $t('node.control.event.fields.lastUpdateTime') }}</dt><dd>{{ displayDateTime(info_dialog.data.update_time) }}</dd></div>
+          </dl>
           <div class="phase" v-if="info_dialog.data.phase.length > 0">
             <v-divider/>
             <v-table max-height="300px">
@@ -201,8 +266,8 @@ watch(currentPage, (newVal) => { getEventList(newVal) })
     v-if="maxPage > 1"
     :length="maxPage"
     :total-visible="6"
-    prev-icon="mdi:mdi-menu-left"
-    next-icon="mdi:mdi-menu-right"
+    prev-icon="mdi-chevron-left"
+    next-icon="mdi-chevron-right"
     rounded="circle"
   ></v-pagination>
 </template>
@@ -211,18 +276,27 @@ watch(currentPage, (newVal) => { getEventList(newVal) })
 .event_level span {
   display: flex;
   align-items: center;
+  gap: 4px;
 }
 
-@keyframes blink {
-  0%, 100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.45;
-  }
+.event-row--active td:first-child {
+  box-shadow: inset 3px 0 0 rgb(var(--v-theme-warning));
 }
 
-.blinking-text {
-  animation: blink 3s infinite;
+.event-detail-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+  margin: 0 0 12px;
+}
+
+.event-detail-meta dt {
+  font-size: 11px;
+  color: rgba(var(--v-theme-on-surface), 0.6);
+}
+
+.event-detail-meta dd {
+  margin: 2px 0 0;
+  font-size: 13px;
 }
 </style>

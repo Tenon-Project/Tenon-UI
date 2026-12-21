@@ -113,11 +113,70 @@ export const getNodeEventDetailApi = (eventId: string | number) => {
   return axios.get(apiNodesPath(`/events/${eventId}`))
 }
 
-export const deleteNodeApi = (nodeUuid: string, code = "") => {
+export interface NodeDeleteConflict {
+  kind: string
+  count: number
+  label: string
+}
+
+export interface NodeDeletePreflight {
+  node_uuid: string
+  node_name: string
+  online: boolean
+  delete_state: 'none' | 'uninstalling' | 'uninstall_failed'
+  delete_task_id: string
+  saved_credential: {
+    exists?: boolean
+    host?: string
+    port?: number
+    username?: string
+    auth_method?: number
+    host_key_sha256?: string
+    updated_at?: string | null
+  }
+  conflicts: NodeDeleteConflict[]
+  has_conflicts: boolean
+}
+
+export interface NodeDeleteOptions {
+  code?: string
+  uninstall_agent?: boolean
+  force?: boolean
+  use_saved_credential?: boolean
+  allow_unknown_host?: boolean
+  auto_elevate_root?: boolean
+  ssh?: {
+    host: string
+    port?: number
+    username?: string
+    auth_method: 'password' | 'private_key'
+    password?: string
+    private_key?: string
+    passphrase?: string
+  }
+}
+
+export interface NodeBatchDeletePayload {
+  node_uuids: string[]
+  code: string
+  uninstall_agent?: boolean
+  force?: boolean
+}
+
+export const getNodeDeletePreflightApi = (nodeUuid: string) => {
+  return axios.get(apiNodesPath(`/${encodeURIComponent(nodeUuid)}/delete-preflight`))
+}
+
+export const deleteNodeApi = (nodeUuid: string, codeOrOptions: string | NodeDeleteOptions = "") => {
+  const options: NodeDeleteOptions = typeof codeOrOptions === "string" ? { code: codeOrOptions } : codeOrOptions
   return axios.delete(apiNodesPath(nodeUuid), {
-    data: {code},
-    params: {code},
+    data: options,
+    params: options.code ? { code: options.code } : undefined,
   })
+}
+
+export const batchDeleteNodesApi = (payload: NodeBatchDeletePayload) => {
+  return axios.post(apiNodesPath('/batch-delete'), payload)
 }
 
 export const resetNodeTokenApi = (nodeUuid: string, code = "") => {
@@ -133,7 +192,15 @@ export const submitNodeSystemOperationApi = (
   data: { operation: 'reboot' | 'shutdown'; idempotency_key: string; reason?: string },
 ) => axios.post(apiNodesPath(`/${nodeUuid}/system-operations`), data)
 
-export interface NodeAgentUpgradeOperation { operation_id: string; request_id: string; target_version: string; status: string; error_code: string; error_message: string; result: Record<string, unknown> }
+export interface NodeAgentUpgradeOperation { operation_id: string; request_id: string; target_version: string; status: string; error_code: string; error_message: string; result: Record<string, unknown>; created_at?: string; completed_at?: string | null }
+export interface AgentReleaseSummary { version: string; platforms?: string[]; [key: string]: unknown }
+export interface AgentReleasesResponse { latest_version: string; releases: AgentReleaseSummary[] }
+export interface SmartAgentUpgradePayload { target_version?: string; channel?: 'auto' | 'grpc' | 'ssh'; idempotency_key: string; code?: string }
+export interface BatchAgentUpgradePayload { node_uuids: string[]; target_version?: string; channel?: 'auto' | 'grpc' | 'ssh'; idempotency_key?: string; code?: string }
+export const listAgentReleasesApi = () => axios.get(apiNodesPath('/agent-releases'))
+export const smartUpgradeNodeAgentApi = (nodeUuid: string, data: SmartAgentUpgradePayload) => axios.post(apiNodesPath(`/${encodeURIComponent(nodeUuid)}/agent/upgrade`), data)
+export const triggerNodeAgentUpgradeApi = smartUpgradeNodeAgentApi
+export const batchUpgradeNodeAgentsApi = (data: BatchAgentUpgradePayload) => axios.post(apiNodesPath('/agent/batch-upgrade'), data)
 export const listNodeAgentUpgradeOperationsApi = (nodeUuid: string) => axios.get(apiNodesPath(`/${nodeUuid}/system-maintenance/agent-upgrades`))
 export const createNodeAgentUpgradeOperationApi = (nodeUuid: string, data: { target_version?: string; source_url: string; source_sha256: string; requirements_url: string; requirements_sha256: string; wheelhouse_url?: string; wheelhouse_sha256?: string; idempotency_key: string }) => axios.post(apiNodesPath(`/${nodeUuid}/system-maintenance/agent-upgrades`), data)
 
@@ -232,6 +299,8 @@ export interface NodeNetworkDiagnosticRun {
   completed_at: string | null
 }
 
+export const listNodeNetworkDiagnosticsApi = (nodeUuid: string) =>
+  axios.get(apiNodesPath(`/${nodeUuid}/network-diagnostics`))
 export const createNodeNetworkDiagnosticApi = (nodeUuid: string, data: NodeNetworkDiagnosticRequest) =>
   axios.post(apiNodesPath(`/${nodeUuid}/network-diagnostics`), data)
 export const getNodeNetworkDiagnosticApi = (nodeUuid: string, runId: string) =>
@@ -246,9 +315,12 @@ export interface NodeDiagnosticJob {
   error_code: string
   error_message: string
   expires_at: string
+  created_at?: string
   artifact_id: string
   size_bytes: number
 }
+export const listNodeDiagnosticJobsApi = (nodeUuid: string) =>
+  axios.get(apiNodesPath(`/${nodeUuid}/diagnostics`))
 export const createNodeDiagnosticJobApi = (nodeUuid: string, data: { template: NodeDiagnosticTemplate; idempotency_key: string }) =>
   axios.post(apiNodesPath(`/${nodeUuid}/diagnostics`), data)
 export const getNodeDiagnosticJobApi = (nodeUuid: string, jobId: string) =>
@@ -819,6 +891,15 @@ export default {
   edit_node,
   get_node_info,
   getNodeInfoApi,
+  getNodeDeletePreflightApi,
+  deleteNodeApi,
+  batchDeleteNodesApi,
+  listAgentReleasesApi,
+  smartUpgradeNodeAgentApi,
+  triggerNodeAgentUpgradeApi,
+  batchUpgradeNodeAgentsApi,
+  listNodeNetworkDiagnosticsApi,
+  listNodeDiagnosticJobsApi,
   createNodeWsTicketApi,
   getNodeOverviewApi,
   executeNodeFileActionApi,

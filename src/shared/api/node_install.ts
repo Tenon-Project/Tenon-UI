@@ -22,6 +22,20 @@ export interface NodeInstallStartPayload {
   auto_elevate_root?: boolean
   provision_ssh_key?: boolean
   use_saved_credential?: boolean
+  save_credential?: boolean
+  ssh?: NodeInstallSshPayload
+}
+
+export interface NodeInstallCredentialSavePayload {
+  code: string
+  ssh: NodeInstallSshPayload
+  allow_unknown_host?: boolean
+  verify_before_save?: boolean
+}
+
+export interface NodeInstallCredentialTestPayload {
+  use_saved_credential?: boolean
+  allow_unknown_host?: boolean
   ssh?: NodeInstallSshPayload
 }
 
@@ -95,6 +109,7 @@ export interface NodeBatchInstallNodeItem {
   node_group?: number | null
   ssh: NodeInstallSshPayload
   allow_unknown_host?: boolean
+  save_credential?: boolean
   enable_docker?: boolean
   auto_elevate_root?: boolean
   provision_ssh_key?: boolean
@@ -158,6 +173,20 @@ export const getNodeInstallCredentialApi = (nodeUuid: string) => {
   return axios.get(nodeInstallPath(nodeUuid, "/credential"))
 }
 
+export const saveNodeInstallCredentialApi = (
+  nodeUuid: string,
+  payload: NodeInstallCredentialSavePayload,
+) => {
+  return axios.put(nodeInstallPath(nodeUuid, "/credential"), payload)
+}
+
+export const testNodeInstallCredentialApi = (
+  nodeUuid: string,
+  payload: NodeInstallCredentialTestPayload = { use_saved_credential: true },
+) => {
+  return axios.post(nodeInstallPath(nodeUuid, "/credential/test"), payload)
+}
+
 export const deleteNodeInstallCredentialApi = (nodeUuid: string, code: string) => {
   return axios.delete(nodeInstallPath(nodeUuid, "/credential"), {
     data: { code },
@@ -171,6 +200,8 @@ export default {
   listNodeInstallTasksApi,
   getNodeInstallTaskApi,
   getNodeInstallCredentialApi,
+  saveNodeInstallCredentialApi,
+  testNodeInstallCredentialApi,
   deleteNodeInstallCredentialApi,
   batchNodeInstallApi,
 }

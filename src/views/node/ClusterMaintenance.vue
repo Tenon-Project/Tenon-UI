@@ -19,12 +19,14 @@ import {
 } from '@/shared/api/cluster_maintenance'
 import { ClusterMaintenanceRunStreamClient } from '@/shared/realtime/clusterMaintenanceRunStream'
 import { useClusterWorkspaceContext } from '@/modules/groups/workspace/context'
+import ClusterGlobalPoliciesPanel from '@/components/nodeControl/ClusterGlobalPoliciesPanel.vue'
 
 type NodeOption = { uuid: string; name: string; tags: string[]; platform: string }
 
 const nodes = ref<NodeOption[]>([])
 const route = useRoute()
 const workspace = useClusterWorkspaceContext()
+const activeViewTab = shallowRef<'runs' | 'policies'>(route.query.tab === 'policies' ? 'policies' : 'runs')
 const runs = ref<ClusterMaintenanceRun[]>([])
 const selectedNodeUuids = ref<string[]>([])
 const excludedNodeUuids = ref<string[]>([])
@@ -585,10 +587,21 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <div class="sm-page__actions">
+        <v-btn-toggle v-model="activeViewTab" mandatory density="compact" variant="outlined" divided color="primary" class="mr-2">
+          <v-btn value="runs" size="small">滚动维护</v-btn>
+          <v-btn value="policies" size="small" data-testid="cluster-maintenance-policies-tab">全局策略</v-btn>
+        </v-btn-toggle>
         <v-btn data-testid="cluster-maintenance-refresh" icon="mdi-refresh" variant="text" title="刷新维护任务" :loading="loading" @click="refresh" />
       </div>
     </header>
 
+    <section v-if="activeViewTab === 'policies'" class="sm-panel">
+      <div class="sm-panel__body">
+        <ClusterGlobalPoliciesPanel />
+      </div>
+    </section>
+
+    <template v-else>
     <section v-if="canExecuteRuns" class="sm-panel">
       <div class="sm-panel__body cluster-maintenance__form">
         <div class="cluster-maintenance__step">
@@ -894,6 +907,7 @@ onBeforeUnmount(() => {
         <v-card-actions><v-spacer /><v-btn variant="text" @click="releaseDialogOpen = false">取消</v-btn><v-btn color="warning" variant="flat" :disabled="!releaseReason.trim()" :loading="submitting" @click="release">放行</v-btn></v-card-actions>
       </v-card>
     </v-dialog>
+    </template>
   </section>
 </template>
 

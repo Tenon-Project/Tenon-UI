@@ -37,6 +37,8 @@
         @action:click_status="args => $emit('action:click_status', args)"
         @action:edit="args => $emit('action:edit', args)"
         @action:quick_detail="args => $emit('action:quick_detail', args)"
+        @action:batch_delete="args => $emit('action:batch_delete', args)"
+        @action:batch_upgrade="args => $emit('action:batch_upgrade', args)"
       />
       <AppEmptyState
         v-else
@@ -117,7 +119,7 @@ export default defineComponent({
       default: false
     }
   },
-  emits: ['action:del_node', 'action:reset_token', 'action:edit', 'action:click_tag', 'action:click_status', 'action:quick_detail', 'action:add_node', 'action:clear_filters']
+  emits: ['action:del_node', 'action:reset_token', 'action:edit', 'action:click_tag', 'action:click_status', 'action:quick_detail', 'action:add_node', 'action:clear_filters', 'action:batch_delete', 'action:batch_upgrade']
 })
 </script>
 

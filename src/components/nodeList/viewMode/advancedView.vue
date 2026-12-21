@@ -3,23 +3,45 @@
 import { defineComponent } from 'vue'
 import { hasPermission } from "@/shared/session/user";
 import { acceleratorSummaryLabel } from '@/shared/utils/acceleratorDisplay'
+import AgentUpgradeConfirmDialog from "@/components/nodeControl/AgentUpgradeConfirmDialog.vue";
 
 export default defineComponent({
   name: "advancedView",
+  components: { AgentUpgradeConfirmDialog },
   props: {
     nodeList: {
       type: Array,
       required: true
     }
   },
-  emits: ['action:del_node', 'action:reset_token', 'action:edit', 'action:click_status', 'action:click_tag', 'action:quick_detail'],
+  emits: ['action:del_node', 'action:reset_token', 'action:edit', 'action:click_status', 'action:click_tag', 'action:quick_detail', 'action:batch_delete', 'action:batch_upgrade'],
   data: () => {
     return {
-      select: []
+      select: [],
+      upgradeDialogOpen: false,
+      upgradeTarget: null,
     }
   },
   methods: {
     hasPermission,
+    openUpgradeConfirm(item) {
+      this.upgradeTarget = {
+        uuid: item.uuid,
+        name: item.name,
+        agent_version: item.agent_version,
+        latest_agent_version: item.latest_agent_version,
+        online: Boolean(item.baseData?.online),
+        os_type: item.os_type || item.baseData?.platform || '',
+        platform: item.baseData?.platform || '',
+        safe_flags: item.safe_flags || null,
+      }
+      this.upgradeDialogOpen = true
+    },
+    openUninstallProgress(item) {
+      const query = { panel: 'install' }
+      if (item.delete_task_id) query.task_id = item.delete_task_id
+      this.$router.push({ name: 'nodeControl', hash: `#${item.uuid}`, query })
+    },
     /**
      * 加速器摘要文案：使用率与设备数量。
      *
@@ -60,7 +82,7 @@ export default defineComponent({
   <div class="node-table-wrapper">
     <div v-if="select.length" class="node-table-selection" aria-live="polite">
     <span>{{ $t('node.list.bulk.selected', { count: select.length }) }}</span>
-    <div>
+    <div class="d-flex align-center ga-1">
       <v-btn
         v-if="select.length === 1"
         size="small"
@@ -69,6 +91,28 @@ export default defineComponent({
         @click="$emit('action:quick_detail', select[0])"
       >
         {{ $t('node.list.bulk.inspect') }}
+      </v-btn>
+      <v-btn
+        v-if="hasPermission('node.edit')"
+        data-testid="node-list-batch-upgrade"
+        size="small"
+        color="primary"
+        variant="tonal"
+        prepend-icon="mdi-rocket-launch-outline"
+        @click="$emit('action:batch_upgrade', [...select])"
+      >
+        {{ $t('node.list.bulk.upgradeAgent') }}
+      </v-btn>
+      <v-btn
+        v-if="hasPermission('node.edit')"
+        data-testid="node-list-batch-delete"
+        size="small"
+        color="error"
+        variant="tonal"
+        prepend-icon="mdi-delete-outline"
+        @click="$emit('action:batch_delete', [...select])"
+      >
+        {{ $t('node.list.bulk.deleteNodes') }}
       </v-btn>
       <v-btn size="small" variant="text" @click="select = []">{{ $t('node.list.bulk.clear') }}</v-btn>
     </div>
@@ -126,6 +170,46 @@ export default defineComponent({
       >
         <div class="node-name-cell">
           <span class="cursor-pointer table-name">{{ item.name }}</span>
+          <v-chip
+            v-if="item.agent_version"
+            size="x-small"
+            variant="outlined"
+          >
+            v{{ item.agent_version }}
+          </v-chip>
+          <v-chip
+            v-if="item.upgrade_available"
+            size="x-small"
+            color="warning"
+            variant="tonal"
+            class="cursor-pointer"
+            data-testid="node-upgrade-chip"
+            @click.stop="openUpgradeConfirm(item)"
+          >
+            {{ item.latest_agent_version ? $t('node.list.version.upgradeAvailable', { version: item.latest_agent_version }) : $t('node.list.version.upgradeBadge') }}
+          </v-chip>
+          <v-chip
+            v-if="item.delete_state === 'uninstalling'"
+            size="x-small"
+            color="warning"
+            variant="tonal"
+            class="cursor-pointer"
+            data-testid="node-uninstalling-chip"
+            @click.stop="openUninstallProgress(item)"
+          >
+            {{ $t('node.list.deleteState.uninstalling') }}
+          </v-chip>
+          <v-chip
+            v-else-if="item.delete_state === 'uninstall_failed'"
+            size="x-small"
+            color="error"
+            variant="tonal"
+            class="cursor-pointer"
+            data-testid="node-uninstall-failed-chip"
+            @click.stop="$emit('action:del_node', item.uuid)"
+          >
+            {{ $t('node.list.deleteState.uninstallFailed') }}
+          </v-chip>
           <v-icon
             v-if="item.enable_auth_restrictions"
             color="warning"
@@ -224,6 +308,10 @@ export default defineComponent({
     </tr>
     </tbody>
   </v-table>
+  <AgentUpgradeConfirmDialog
+    v-model="upgradeDialogOpen"
+    :node="upgradeTarget"
+  />
   </div>
 </template>
 

@@ -8,6 +8,7 @@ import { acceleratorSummaryLabel } from '@/shared/utils/acceleratorDisplay'
 import format from '@/scripts/utils/format'
 import { showRequestError } from '@/scripts/utils/apiError'
 import message from '@/scripts/utils/message'
+import AgentUpgradeConfirmDialog from '@/components/nodeControl/AgentUpgradeConfirmDialog.vue'
 
 interface NodeBaseData {
   online?: boolean
@@ -24,21 +25,53 @@ interface NodeBaseData {
   network_sent?: number
   last_telemetry_at?: string
 }
-interface NodeItem { uuid: string; name?: string; description?: string; group?: string | null; tags?: string[]; creator?: string | null; warning_count?: number; baseData?: NodeBaseData }
+interface NodeItem {
+  uuid: string
+  name?: string
+  description?: string
+  group?: string | null
+  tags?: string[]
+  creator?: string | null
+  warning_count?: number
+  agent_version?: string
+  latest_agent_version?: string
+  upgrade_available?: boolean
+  delete_state?: 'none' | 'uninstalling' | 'uninstall_failed'
+  delete_task_id?: string
+  safe_flags?: Record<string, unknown> | null
+  baseData?: NodeBaseData
+}
 
 const open = defineModel<boolean>('open', { default: false })
 const props = defineProps<{ node: NodeItem | null }>()
-const emit = defineEmits<{ edit: [uuid: string] }>()
+const emit = defineEmits<{ edit: [uuid: string]; delete: [uuid: string] }>()
 const { t } = useI18n()
 const router = useRouter()
 const loading = ref(false)
 const detail = ref<Record<string, unknown> | null>(null)
+const upgradeDialogOpen = ref(false)
 
 const base = computed<NodeBaseData>(() => props.node?.baseData ?? {})
 const status = computed(() => base.value.online ? 'online' : base.value.platform === '未知' ? 'uninitialized' : 'offline')
 const statusKey = computed(() => `node.list.baseInfo.${status.value}`)
 const tags = computed(() => Array.isArray(detail.value?.tags) ? detail.value.tags as string[] : props.node?.tags ?? [])
 const nodeGroup = computed(() => String(detail.value?.group ?? props.node?.group ?? t('common.fields.none')))
+const agentVersion = computed(() => String(detail.value?.agent_version ?? props.node?.agent_version ?? ''))
+const latestAgentVersion = computed(() => String(detail.value?.latest_agent_version ?? props.node?.latest_agent_version ?? ''))
+const upgradeAvailable = computed(() => Boolean(detail.value?.upgrade_available ?? props.node?.upgrade_available))
+const deleteState = computed(() => String(detail.value?.delete_state ?? props.node?.delete_state ?? 'none'))
+const upgradeTarget = computed(() => {
+  if (!props.node) return null
+  return {
+    uuid: props.node.uuid,
+    name: props.node.name,
+    agent_version: agentVersion.value,
+    latest_agent_version: latestAgentVersion.value,
+    online: Boolean(base.value.online),
+    platform: base.value.platform || '',
+    safe_flags: (detail.value?.safe_flags as Record<string, unknown> | null | undefined) ?? props.node.safe_flags ?? null,
+  }
+})
 /**
  * 加速器摘要文案：使用率与设备数量。
  *
@@ -60,9 +93,13 @@ async function loadDetail() {
   }
 }
 
-function enterControl() {
+function enterControl(panel?: string) {
   if (!props.node?.uuid) return
-  void router.push({ name: 'nodeControl', hash: `#${props.node.uuid}` })
+  void router.push({
+    name: 'nodeControl',
+    hash: `#${props.node.uuid}`,
+    ...(panel ? { query: { panel } } : {}),
+  })
   open.value = false
 }
 
@@ -85,6 +122,43 @@ watch(() => [open.value, props.node?.uuid] as const, ([isOpen]) => {
       <div class="node-quick-drawer__status">
         <v-chip :color="status === 'online' ? 'success' : status === 'offline' ? 'error' : 'warning'" size="small" variant="tonal">
           {{ $t(statusKey) }}
+        </v-chip>
+        <v-chip v-if="agentVersion" size="small" variant="outlined" prepend-icon="mdi-tag-outline">
+          v{{ agentVersion }}
+        </v-chip>
+        <v-chip
+          v-if="upgradeAvailable"
+          color="warning"
+          size="small"
+          variant="tonal"
+          prepend-icon="mdi-arrow-up-bold-circle-outline"
+          class="cursor-pointer"
+          data-testid="drawer-upgrade-chip"
+          @click="upgradeDialogOpen = true"
+        >
+          {{ latestAgentVersion ? $t('node.list.version.upgradeAvailable', { version: latestAgentVersion }) : $t('node.list.version.upgradeBadge') }}
+        </v-chip>
+        <v-chip
+          v-if="deleteState === 'uninstalling'"
+          color="warning"
+          size="small"
+          variant="tonal"
+          prepend-icon="mdi-progress-clock"
+          class="cursor-pointer"
+          @click="enterControl('install')"
+        >
+          {{ $t('node.list.deleteState.uninstalling') }}
+        </v-chip>
+        <v-chip
+          v-else-if="deleteState === 'uninstall_failed'"
+          color="error"
+          size="small"
+          variant="tonal"
+          prepend-icon="mdi-alert-outline"
+          class="cursor-pointer"
+          @click="emit('delete', node.uuid)"
+        >
+          {{ $t('node.list.deleteState.uninstallFailed') }}
         </v-chip>
         <v-chip v-if="node.warning_count" color="warning" size="small" variant="tonal" prepend-icon="mdi-alert-circle-outline">
           {{ $t('node.list.quickDetail.activeAlarms', { count: node.warning_count }) }}
@@ -120,6 +194,11 @@ watch(() => [open.value, props.node?.uuid] as const, ([isOpen]) => {
         <v-btn color="primary" variant="flat" append-icon="mdi-arrow-right" @click="enterControl">{{ $t('node.list.actions.enterControl') }}</v-btn>
       </footer>
     </div>
+    <AgentUpgradeConfirmDialog
+      v-model="upgradeDialogOpen"
+      :node="upgradeTarget"
+      @upgraded="loadDetail"
+    />
   </v-navigation-drawer>
 </template>
 

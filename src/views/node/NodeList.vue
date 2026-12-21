@@ -41,7 +41,7 @@ function show_token(type: string, token: any) {
 }
 
 onUnmounted(() => {
-  show_msg.value.flag = true
+  show_msg.value.flag = false
   show_msg.value.key = null
 })
 </script>
