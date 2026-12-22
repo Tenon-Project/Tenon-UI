@@ -6113,8 +6113,8 @@ export default deepMergeLocale({
       oauth2: 'OAuth2 Login',
     },
     sidebar: {
-      searchPlaceholder: 'Filter settings or plugins…',
-      noMatches: 'No matching settings section',
+      searchPlaceholder: 'Search settings…',
+      noMatches: 'No matching settings',
     },
     actions: {
       saveSettings: 'Save Settings',

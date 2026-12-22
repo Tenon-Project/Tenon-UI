@@ -124,6 +124,7 @@ const stubs = {
   'v-list': { template: '<div><slot /></div>' },
   'v-list-item': { template: '<div @click="$emit(\'click\')"><slot /></div>' },
   'v-list-item-title': { template: '<div><slot /></div>' },
+  'v-list-item-subtitle': { template: '<div><slot /></div>' },
   'v-chip': { template: '<span><slot /></span>' },
   'v-icon': { template: '<span><slot /></span>' },
   'v-btn': { template: '<button @click="$emit(\'click\', $event)"><slot /></button>' },
@@ -1540,5 +1541,89 @@ describe('setting_layout', () => {
     expect(navTexts.some((text: string) => text.includes('传统图形验证码配置'))).toBe(false)
     // 必填设置字段标题显示红色 *
     expect(wrapper.find('.sm-required-star').exists()).toBe(true)
+  })
+
+  it('searches setting field labels and hints, not only page titles', async () => {
+    mocks.getSettingApi.mockResolvedValue({
+      data: {
+        disk_management: { enable_read: true },
+        security: { login_error_count: 5 },
+      },
+    })
+    mocks.getSettingSchemaApi.mockResolvedValue({
+      data: {
+        sections: {
+          disk_management: {
+            enable_read: {
+              data_type: 'bool',
+              default_value: true,
+              ui: {
+                label: '启用磁盘信息采集',
+                hint: '采集设备清单、健康状态、温度与寿命',
+                component: 'switch',
+              },
+            },
+            hidden_value: {
+              data_type: 'dict',
+              default_value: {},
+              ui: { label: '设备隐藏字段', component: 'hidden' },
+            },
+          },
+          security: {
+            login_error_count: {
+              data_type: 'int',
+              default_value: 5,
+              ui: { label: '登录失败上限', hint: '连续失败达到该次数后锁定账户' },
+            },
+          },
+        },
+        navigation: [
+          {
+            key: 'security_group',
+            title: '账户与登录',
+            order: 10,
+            sections: [{ key: 'security', title: '账户保护' }],
+          },
+          {
+            key: 'node_ops',
+            title: '节点与观测',
+            order: 20,
+            sections: [{ key: 'disk_management', title: '磁盘管理' }],
+          },
+        ],
+      },
+    })
+
+    const wrapper = mountLayout()
+    await settle()
+
+    const vm = wrapper.vm as any
+    vm.sidebarSearch = '设备'
+    await settle()
+
+    const results = wrapper.findAll('.setting-sidebar__result')
+    const resultTexts = results.map((node: any) => node.text())
+    expect(resultTexts.some((text: string) => text.includes('启用磁盘信息采集'))).toBe(true)
+    expect(resultTexts.some((text: string) => text.includes('设备隐藏字段'))).toBe(false)
+    // 命中字段时仍可看到所属分组与小节上下文
+    expect(resultTexts.some((text: string) => text.includes('节点与观测') && text.includes('磁盘管理'))).toBe(true)
+
+    // 点击字段结果：跳到所属分组并高亮对应设置项
+    await results.find((node: any) => node.text().includes('启用磁盘信息采集'))!.trigger('click')
+    await settle()
+
+    expect(wrapper.text()).toContain('节点与观测')
+    expect(wrapper.find('.setting-field--highlighted').exists()).toBe(true)
+
+    // 搜索词同时可匹配多个分组中的字段
+    vm.sidebarSearch = '锁定'
+    await settle()
+    const lockResults = wrapper.findAll('.setting-sidebar__result').map((node: any) => node.text())
+    expect(lockResults.some((text: string) => text.includes('登录失败上限'))).toBe(true)
+
+    // 无匹配时展示空态
+    vm.sidebarSearch = '不存在的设置项'
+    await settle()
+    expect(wrapper.find('.setting-sidebar__empty').exists()).toBe(true)
   })
 })

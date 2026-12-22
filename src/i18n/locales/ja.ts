@@ -6113,8 +6113,8 @@ export default deepMergeLocale({
       oauth2: 'OAuth2 ログイン',
     },
     sidebar: {
-      searchPlaceholder: '設定項目やプラグインを検索…',
-      noMatches: '一致する設定セクションがありません',
+      searchPlaceholder: '設定項目を検索…',
+      noMatches: '一致する設定項目がありません',
     },
     actions: {
       saveSettings: '設定を保存',

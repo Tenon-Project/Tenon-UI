@@ -6117,8 +6117,8 @@ export default deepMergeLocale({
       oauth2: 'OAuth2 登录',
     },
     sidebar: {
-      searchPlaceholder: '搜索设置项或插件…',
-      noMatches: '未找到匹配的设置分区',
+      searchPlaceholder: '搜索设置项…',
+      noMatches: '未找到匹配的设置项',
     },
     actions: {
       saveSettings: '保存设置',

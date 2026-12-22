@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onBeforeMount, watch, onBeforeUnmount, shallowRef, defineAsyncComponent } from 'vue'
+import { ref, computed, nextTick, onBeforeMount, watch, onBeforeUnmount, shallowRef, defineAsyncComponent } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { hasPermission } from "@/shared/session/user"
@@ -423,37 +423,228 @@ const hostNavItems = computed<HostSidebarItem[]>(() => {
   return items.sort((a, b) => a.order - b.order)
 })
 
-const normalizedSidebarSearch = computed(() => sidebarSearch.value.trim().toLowerCase())
+const normalizedSidebarSearch = computed(() => String(sidebarSearch.value ?? '').trim().toLowerCase())
 
-const filteredHostNavItems = computed<HostSidebarItem[]>(() => {
-  const q = normalizedSidebarSearch.value
-  if (!q) return hostNavItems.value
-  return hostNavItems.value.filter(item => item.label.toLowerCase().includes(q) || item.key.toLowerCase().includes(q))
+interface SidebarSearchResult {
+  key: string
+  kind: 'group' | 'section' | 'field' | 'embed' | 'pluginSection' | 'pluginField' | 'pluginEmbed' | 'pluginConfig'
+  label: string
+  context: string
+  hint: string
+  icon: string
+  targetSection: string
+  sectionKey: string
+  fieldKey: string
+}
+
+const sidebarSearchResults = computed<SidebarSearchResult[]>(() => {
+  const query = normalizedSidebarSearch.value
+  if (!query) return []
+  const tokens = query.split(/\s+/).filter(Boolean)
+  const results: SidebarSearchResult[] = []
+  const seen = new Set<string>()
+  const push = (result: SidebarSearchResult) => {
+    if (seen.has(result.key)) return
+    seen.add(result.key)
+    results.push(result)
+  }
+
+  for (const group of hostNavGroups.value) {
+    const groupLabel = navTitle(group)
+    const groupMatches = matchesSidebarSearch([groupLabel, group.key, group.title, group.titleKey], tokens)
+    if (groupMatches) {
+      push({
+        key: `group:${group.key}`,
+        kind: 'group',
+        label: groupLabel,
+        context: '',
+        hint: '',
+        icon: sidebarIconForKey(group.key),
+        targetSection: group.key,
+        sectionKey: '',
+        fieldKey: '',
+      })
+    }
+    for (const section of group.sections) {
+      const sectionSchema = schema.value?.[section.key]
+      if (!sectionSchema) continue
+      const sectionLabel = navTitle(section)
+      if (!groupMatches && matchesSidebarSearch([sectionLabel, section.key, section.title, section.titleKey], tokens)) {
+        push({
+          key: `section:${group.key}:${section.key}`,
+          kind: 'section',
+          label: sectionLabel,
+          context: groupLabel,
+          hint: '',
+          icon: sidebarIconForKey(section.key),
+          targetSection: group.key,
+          sectionKey: section.key,
+          fieldKey: '',
+        })
+      }
+      for (const [fieldName, fieldSchema] of Object.entries(sectionSchema)) {
+        if (String(fieldSchema?.ui?.component || '').trim() === 'hidden') continue
+        if (!isFieldVisible(fieldSchema)) continue
+        const compositeKey = `${section.key}.${fieldName}`
+        const label = getFieldLabel(compositeKey, fieldSchema)
+        const hint = getFieldHint(fieldSchema)
+        if (!matchesSidebarSearch([label, hint, fieldName], tokens)) continue
+        push({
+          key: `field:${compositeKey}`,
+          kind: 'field',
+          label,
+          context: `${groupLabel} · ${sectionLabel}`,
+          hint,
+          icon: sidebarIconForKey(section.key),
+          targetSection: group.key,
+          sectionKey: section.key,
+          fieldKey: compositeKey,
+        })
+      }
+    }
+  }
+
+  for (const embed of hostEmbedSections.value) {
+    const label = embedTitle(embed)
+    if (!matchesSidebarSearch([label, embed.key, embed.titleKey], tokens)) continue
+    push({
+      key: `embed:${embed.key}`,
+      kind: 'embed',
+      label,
+      context: '',
+      hint: '',
+      icon: sidebarIconForKey(embed.key),
+      targetSection: embed.key,
+      sectionKey: '',
+      fieldKey: '',
+    })
+  }
+
+  const pluginGroupLabel = t('settings.pluginConfigs.groupTitle')
+  for (const section of pluginSettingSections.value) {
+    const sectionLabel = navTitle(section)
+    const sectionSchema = schema.value?.[section.key]
+    if (matchesSidebarSearch([sectionLabel, section.key, section.title, section.titleKey], tokens)) {
+      push({
+        key: `pluginSection:${section.key}`,
+        kind: 'pluginSection',
+        label: sectionLabel,
+        context: pluginGroupLabel,
+        hint: '',
+        icon: 'mdi-puzzle-outline',
+        targetSection: section.key,
+        sectionKey: section.key,
+        fieldKey: '',
+      })
+    }
+    if (!sectionSchema) continue
+    for (const [fieldName, fieldSchema] of Object.entries(sectionSchema)) {
+      if (String(fieldSchema?.ui?.component || '').trim() === 'hidden') continue
+      if (!isFieldVisible(fieldSchema)) continue
+      const compositeKey = `${section.key}.${fieldName}`
+      const label = getFieldLabel(compositeKey, fieldSchema)
+      const hint = getFieldHint(fieldSchema)
+      if (!matchesSidebarSearch([label, hint, fieldName], tokens)) continue
+      push({
+        key: `pluginField:${compositeKey}`,
+        kind: 'pluginField',
+        label,
+        context: `${pluginGroupLabel} · ${sectionLabel}`,
+        hint,
+        icon: 'mdi-puzzle-outline',
+        targetSection: section.key,
+        sectionKey: section.key,
+        fieldKey: compositeKey,
+      })
+    }
+  }
+
+  for (const embed of pluginEmbedSections.value) {
+    const label = embedTitle(embed)
+    if (!matchesSidebarSearch([label, embed.key, embed.titleKey], tokens)) continue
+    push({
+      key: `pluginEmbed:${embed.key}`,
+      kind: 'pluginEmbed',
+      label,
+      context: pluginGroupLabel,
+      hint: '',
+      icon: 'mdi-puzzle-outline',
+      targetSection: embed.key,
+      sectionKey: '',
+      fieldKey: '',
+    })
+  }
+
+  for (const entry of visiblePluginConfigEntries.value) {
+    const label = navTitle(entry)
+    if (!matchesSidebarSearch([label, entry.pluginId, entry.key, entry.titleKey], tokens)) continue
+    push({
+      key: `pluginConfig:${entry.key}`,
+      kind: 'pluginConfig',
+      label,
+      context: pluginGroupLabel,
+      hint: '',
+      icon: 'mdi-puzzle-outline',
+      targetSection: entry.key,
+      sectionKey: '',
+      fieldKey: '',
+    })
+  }
+
+  return results
 })
 
-const filteredPluginSettingSections = computed<SettingNavSection[]>(() => {
-  const q = normalizedSidebarSearch.value
-  if (!q) return pluginSettingSections.value
-  return pluginSettingSections.value.filter(s => navTitle(s).toLowerCase().includes(q) || s.key.toLowerCase().includes(q))
-})
+/** 侧栏搜索匹配：所有词元都需命中候选文本（不区分大小写）。 */
+function matchesSidebarSearch(candidates: string[], tokens: string[]): boolean {
+  const haystack = candidates.filter(Boolean).join(' ').toLowerCase()
+  return tokens.length > 0 && tokens.every(token => haystack.includes(token))
+}
 
-const filteredPluginEmbedSections = computed<SettingsEmbedSection[]>(() => {
-  const q = normalizedSidebarSearch.value
-  if (!q) return pluginEmbedSections.value
-  return pluginEmbedSections.value.filter(e => embedTitle(e).toLowerCase().includes(q) || e.key.toLowerCase().includes(q))
-})
+const highlightedFieldKey = ref<string>('')
+const highlightedSectionKey = ref<string>('')
+let settingHighlightTimer: ReturnType<typeof setTimeout> | null = null
 
-const filteredVisiblePluginConfigEntries = computed<SettingsPluginConfigEntry[]>(() => {
-  const q = normalizedSidebarSearch.value
-  if (!q) return visiblePluginConfigEntries.value
-  return visiblePluginConfigEntries.value.filter(p => navTitle(p).toLowerCase().includes(q) || p.pluginId.toLowerCase().includes(q))
-})
+/** 清理侧栏搜索定位产生的设置项/小节高亮。 */
+function clearSettingHighlight() {
+  highlightedFieldKey.value = ''
+  highlightedSectionKey.value = ''
+  if (settingHighlightTimer) {
+    clearTimeout(settingHighlightTimer)
+    settingHighlightTimer = null
+  }
+}
 
-const hasFilteredPluginNavItems = computed<boolean>(() =>
-  filteredPluginSettingSections.value.length > 0
-  || filteredPluginEmbedSections.value.length > 0
-  || filteredVisiblePluginConfigEntries.value.length > 0,
-)
+/** 切换到目标分区后滚动到字段或小节并短暂高亮，便于从搜索结果直接定位。 */
+async function focusSettingTarget(fieldKey: string, sectionKey: string) {
+  clearSettingHighlight()
+  highlightedFieldKey.value = fieldKey
+  highlightedSectionKey.value = sectionKey
+  settingHighlightTimer = setTimeout(clearSettingHighlight, 2600)
+  await nextTick()
+  const root = settingContentRef.value
+  if (!root || typeof root.querySelectorAll !== 'function') return
+  let target: HTMLElement | null = null
+  if (fieldKey) {
+    const fields = Array.from(root.querySelectorAll<HTMLElement>('[data-setting-field]'))
+    target = fields.find(node => node.dataset.settingField === fieldKey) || null
+  }
+  if (!target && sectionKey) {
+    const sections = Array.from(root.querySelectorAll<HTMLElement>('[data-setting-section]'))
+    target = sections.find(node => node.dataset.settingSection === sectionKey) || null
+  }
+  if (target && typeof target.scrollIntoView === 'function') {
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
+}
+
+/** 选中搜索结果：切到目标分区（有未保存修改时走原有确认），定位高亮目标设置项。 */
+async function selectSearchResult(result: SidebarSearchResult) {
+  await requestSectionChange(result.targetSection)
+  if (activeSection.value !== result.targetSection) return
+  if (result.fieldKey || result.sectionKey) {
+    await focusSettingTarget(result.fieldKey, result.sectionKey)
+  }
+}
 
 function sidebarIconForKey(key: string): string {
   const lower = key.toLowerCase()
@@ -1517,6 +1708,7 @@ async function requestSectionChange(target: string | null) {
     restoreSavedSettings()
   }
   activeSection.value = target
+  clearSettingHighlight()
 }
 
 watch(activeSection, () => {
@@ -1555,7 +1747,10 @@ const removeBeforeUnloadListener = () => {
 }
 let cleanupBeforeUnload: (() => void) | null = null
 onBeforeMount(() => { cleanupBeforeUnload = removeBeforeUnloadListener() })
-onBeforeUnmount(() => { cleanupBeforeUnload?.() })
+onBeforeUnmount(() => {
+  cleanupBeforeUnload?.()
+  clearSettingHighlight()
+})
 </script>
 
 <template>
@@ -1580,71 +1775,95 @@ onBeforeUnmount(() => { cleanupBeforeUnload?.() })
         />
       </div>
       <v-list nav bg-color="transparent" class="setting-sidebar__list" density="compact">
-        <v-list-item
-          v-for="item in filteredHostNavItems"
-          :key="item.key"
-          :active="activeSection === item.key"
-          :value="item.key"
-          :prepend-icon="sidebarIconForKey(item.key)"
-          @click="requestSectionChange(item.key)"
-          color="primary"
-          rounded="lg"
-          class="setting-sidebar__item"
-        >
-          <v-list-item-title class="text-body-2 font-weight-medium">{{ item.label }}</v-list-item-title>
-        </v-list-item>
-        <template v-if="hasFilteredPluginNavItems">
-          <v-divider class="my-2 opacity-30 setting-sidebar__group-divider" />
-          <v-list-subheader class="text-caption text-medium-emphasis setting-sidebar__group-label">
-            {{ t('settings.pluginConfigs.groupTitle') }}
-          </v-list-subheader>
+        <template v-if="normalizedSidebarSearch">
           <v-list-item
-            v-for="section in filteredPluginSettingSections"
-            :key="section.key"
-            :active="activeSection === section.key"
-            :value="section.key"
-            prepend-icon="mdi-puzzle-outline"
-            @click="requestSectionChange(section.key)"
+            v-for="result in sidebarSearchResults"
+            :key="result.key"
+            :active="activeSection === result.targetSection"
+            :value="result.key"
+            :prepend-icon="result.icon"
+            @click="selectSearchResult(result)"
             color="primary"
             rounded="lg"
-            class="setting-sidebar__item"
+            class="setting-sidebar__item setting-sidebar__result"
+            :data-test="`settings-search-result-${result.kind}`"
           >
-            <v-list-item-title class="text-body-2 font-weight-medium">{{ navTitle(section) }}</v-list-item-title>
+            <v-list-item-title class="text-body-2 font-weight-medium">{{ result.label }}</v-list-item-title>
+            <v-list-item-subtitle v-if="result.context" class="text-caption text-medium-emphasis">
+              {{ result.context }}
+            </v-list-item-subtitle>
+            <v-list-item-subtitle v-if="result.hint" class="text-caption text-medium-emphasis text-truncate">
+              {{ result.hint }}
+            </v-list-item-subtitle>
           </v-list-item>
-          <!-- 显式归属 plugin_configs 的内嵌分区 -->
-          <v-list-item
-            v-for="embed in filteredPluginEmbedSections"
-            :key="embed.key"
-            :active="activeSection === embed.key"
-            :value="embed.key"
-            prepend-icon="mdi-puzzle-outline"
-            @click="requestSectionChange(embed.key)"
-            color="primary"
-            rounded="lg"
-            class="setting-sidebar__item setting-sidebar__plugin-item"
+          <div
+            v-if="!sidebarSearchResults.length"
+            class="setting-sidebar__empty"
           >
-            <v-list-item-title class="text-body-2 font-weight-medium">{{ embedTitle(embed) }}</v-list-item-title>
-          </v-list-item>
-          <v-list-item
-            v-for="pluginConfig in filteredVisiblePluginConfigEntries"
-            :key="pluginConfig.key"
-            :value="pluginConfig.key"
-            :active="activeSection === pluginConfig.key"
-            prepend-icon="mdi-puzzle-outline"
-            @click="requestSectionChange(pluginConfig.key)"
-            color="primary"
-            rounded="lg"
-            class="setting-sidebar__item"
-          >
-            <v-list-item-title class="text-body-2 font-weight-medium">{{ navTitle(pluginConfig) }}</v-list-item-title>
-          </v-list-item>
+            {{ t('settings.sidebar.noMatches') }}
+          </div>
         </template>
-        <div
-          v-if="normalizedSidebarSearch && !filteredHostNavItems.length && !hasFilteredPluginNavItems"
-          class="setting-sidebar__empty"
-        >
-          {{ t('settings.sidebar.noMatches') }}
-        </div>
+        <template v-else>
+          <v-list-item
+            v-for="item in hostNavItems"
+            :key="item.key"
+            :active="activeSection === item.key"
+            :value="item.key"
+            :prepend-icon="sidebarIconForKey(item.key)"
+            @click="requestSectionChange(item.key)"
+            color="primary"
+            rounded="lg"
+            class="setting-sidebar__item"
+          >
+            <v-list-item-title class="text-body-2 font-weight-medium">{{ item.label }}</v-list-item-title>
+          </v-list-item>
+          <template v-if="hasPluginNavItems">
+            <v-divider class="my-2 opacity-30 setting-sidebar__group-divider" />
+            <v-list-subheader class="text-caption text-medium-emphasis setting-sidebar__group-label">
+              {{ t('settings.pluginConfigs.groupTitle') }}
+            </v-list-subheader>
+            <v-list-item
+              v-for="section in pluginSettingSections"
+              :key="section.key"
+              :active="activeSection === section.key"
+              :value="section.key"
+              prepend-icon="mdi-puzzle-outline"
+              @click="requestSectionChange(section.key)"
+              color="primary"
+              rounded="lg"
+              class="setting-sidebar__item"
+            >
+              <v-list-item-title class="text-body-2 font-weight-medium">{{ navTitle(section) }}</v-list-item-title>
+            </v-list-item>
+            <!-- 显式归属 plugin_configs 的内嵌分区 -->
+            <v-list-item
+              v-for="embed in pluginEmbedSections"
+              :key="embed.key"
+              :active="activeSection === embed.key"
+              :value="embed.key"
+              prepend-icon="mdi-puzzle-outline"
+              @click="requestSectionChange(embed.key)"
+              color="primary"
+              rounded="lg"
+              class="setting-sidebar__item setting-sidebar__plugin-item"
+            >
+              <v-list-item-title class="text-body-2 font-weight-medium">{{ embedTitle(embed) }}</v-list-item-title>
+            </v-list-item>
+            <v-list-item
+              v-for="pluginConfig in visiblePluginConfigEntries"
+              :key="pluginConfig.key"
+              :value="pluginConfig.key"
+              :active="activeSection === pluginConfig.key"
+              prepend-icon="mdi-puzzle-outline"
+              @click="requestSectionChange(pluginConfig.key)"
+              color="primary"
+              rounded="lg"
+              class="setting-sidebar__item"
+            >
+              <v-list-item-title class="text-body-2 font-weight-medium">{{ navTitle(pluginConfig) }}</v-list-item-title>
+            </v-list-item>
+          </template>
+        </template>
       </v-list>
     </v-sheet>
 
@@ -1714,7 +1933,14 @@ onBeforeUnmount(() => { cleanupBeforeUnload?.() })
           <template v-else>
           <!-- 按后端导航契约的分块渲染：多段聚合面板内每段一个带分隔的小节 -->
           <template v-for="renderSection in activeRenderSections" :key="renderSection.key">
-            <div class="setting-block" :class="{ 'setting-block--grouped': activeRenderSections.length > 1 }">
+            <div
+              class="setting-block"
+              :class="{
+                'setting-block--grouped': activeRenderSections.length > 1,
+                'setting-block--highlighted': highlightedSectionKey === renderSection.key && !highlightedFieldKey,
+              }"
+              :data-setting-section="renderSection.key"
+            >
               <div v-if="activeRenderSections.length > 1" class="setting-block__title">
                 {{ navTitle(renderSection) }}
               </div>
@@ -1723,6 +1949,8 @@ onBeforeUnmount(() => { cleanupBeforeUnload?.() })
                 :key="String(fieldKey)"
                 v-show="isFieldVisible(fieldSchema)"
                 class="setting-field mb-8"
+                :class="{ 'setting-field--highlighted': highlightedFieldKey === String(fieldKey) }"
+                :data-setting-field="String(fieldKey)"
               >
               <div v-if="getComponentType(fieldSchema) === 'v-switch'" class="setting-field__switch px-1">
                 <div class="setting-field__meta">
@@ -2237,6 +2465,18 @@ onBeforeUnmount(() => { cleanupBeforeUnload?.() })
   color: rgba(var(--v-theme-on-surface), 0.56);
   font-size: 13px;
   text-align: center;
+}
+
+.setting-sidebar__result {
+  min-height: 42px;
+}
+
+.setting-field--highlighted,
+.setting-block--highlighted {
+  border-radius: var(--sm-radius, 8px);
+  outline: 2px solid rgba(var(--v-theme-primary), 0.65);
+  outline-offset: 6px;
+  background-color: rgba(var(--v-theme-primary), 0.06);
 }
 
 .setting-sidebar__skeleton {

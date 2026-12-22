@@ -6112,8 +6112,8 @@ export default deepMergeLocale({
       oauth2: 'OAuth2 登入',
     },
     sidebar: {
-      searchPlaceholder: '搜尋設定項目或外掛…',
-      noMatches: '找不到符合的設定分區',
+      searchPlaceholder: '搜尋設定項目…',
+      noMatches: '找不到符合的設定項目',
     },
     actions: {
       saveSettings: '儲存設定',
