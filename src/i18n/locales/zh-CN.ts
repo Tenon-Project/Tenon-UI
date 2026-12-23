@@ -7085,6 +7085,7 @@ export default deepMergeLocale({
   },
   messages: {
     title: '消息中心',
+    notice: { actualUsage: '实际消耗', refund: '退还', preview: '站内信预览', exampleData: '示例变量，不会发送', previewError: '暂时无法生成预览', operation: '操作', details: '详细信息', trainingTask: '训练任务', taskId: '任务 UUID', source: '消息来源', footer: 'Tenon 消息中心 · 站内通知', untitled: '未命名通知' },
     resolution: { resolvedBy: '已由用户 #{id} 处理' },
     subtitle: '当前有 {unread} 条未读消息',
     searchPlaceholder: '搜索标题或正文…',

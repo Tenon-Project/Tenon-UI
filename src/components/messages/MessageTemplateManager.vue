@@ -161,6 +161,7 @@
               variant="outlined"
               hide-details
             />
+            <MessageSiteTemplatePreview :template="draft" :category-label="resolveCategoryMeta(draft.category).label" />
           </div>
 
           <div v-else-if="activeChannelTab === 'email'">
@@ -316,11 +317,12 @@ import {
 } from '@/shared/api/message'
 import { useMessageCenter } from '@/shared/composables/useMessageCenter'
 import EmailTemplateVisualEditor from './EmailTemplateVisualEditor.vue'
+import MessageSiteTemplatePreview from './MessageSiteTemplatePreview.vue'
 
 const GLOBAL_EMAIL_KEY = '__email_default__'
 
 const { t } = useI18n()
-const { meta, refreshMeta } = useMessageCenter()
+const { meta, refreshMeta, resolveCategoryMeta } = useMessageCenter()
 
 const templates = ref<MessageTemplateItem[]>([])
 const loading = ref(false)

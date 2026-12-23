@@ -7081,6 +7081,7 @@ export default deepMergeLocale({
   },
   messages: {
     title: 'Messages',
+    notice: { actualUsage: 'Actual usage', refund: 'Returned hours', preview: 'In-app preview', exampleData: 'Sample values · nothing is sent', previewError: 'Unable to generate the preview', operation: 'Operation', details: 'Details', trainingTask: 'Training job', taskId: 'Job UUID', source: 'Source', footer: 'Tenon Message Center · In-app notification', untitled: 'Untitled notification' },
     resolution: { resolvedBy: 'Handled by user #{id}' },
     subtitle: '{unread} unread messages',
     searchPlaceholder: 'Search title or content…',

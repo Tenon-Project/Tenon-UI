@@ -7081,6 +7081,7 @@ export default deepMergeLocale({
   },
   messages: {
     title: 'メッセージ',
+    notice: { actualUsage: '実際の消費量', refund: '返還', preview: 'サイト内通知のプレビュー', exampleData: 'サンプル変数・送信されません', previewError: 'プレビューを生成できません', operation: '操作', details: '詳細情報', trainingTask: '学習ジョブ', taskId: 'ジョブ UUID', source: '通知元', footer: 'Tenon メッセージセンター · サイト内通知', untitled: '無題の通知' },
     resolution: { resolvedBy: 'ユーザー #{id} が処理済み' },
     subtitle: '未読メッセージ {unread} 件',
     searchPlaceholder: 'タイトルまたは本文を検索…',

@@ -7080,6 +7080,7 @@ export default deepMergeLocale({
   },
   messages: {
     title: '訊息中心',
+    notice: { actualUsage: '實際消耗', refund: '退還', preview: '站內信預覽', exampleData: '範例變數，不會傳送', previewError: '暫時無法產生預覽', operation: '操作', details: '詳細資訊', trainingTask: '訓練任務', taskId: '任務 UUID', source: '訊息來源', footer: 'Tenon 訊息中心 · 站內通知', untitled: '未命名通知' },
     resolution: { resolvedBy: '已由使用者 #{id} 處理' },
     subtitle: '目前有 {unread} 則未讀訊息',
     searchPlaceholder: '搜尋標題或內文…',

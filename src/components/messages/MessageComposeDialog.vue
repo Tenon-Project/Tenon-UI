@@ -130,6 +130,10 @@
             hide-details
           />
         </div>
+        <details class="compose-preview" open>
+          <summary>{{ t('messages.notice.preview') }}</summary>
+          <MessageNotice :message="form" :category-label="composeCategoryLabel" preview />
+        </details>
       </v-card-text>
 
       <v-divider />
@@ -166,6 +170,7 @@ import {
   type MessageRecipientOptions,
 } from '@/shared/api/message'
 import { useMessageCenter } from '@/shared/composables/useMessageCenter'
+import MessageNotice from './MessageNotice.vue'
 
 const props = defineProps<{
   modelValue: boolean
@@ -213,6 +218,8 @@ const categoryItems = computed(() => {
   const source = composeCats.length ? composeCats : meta.value.categories
   return source.map((c) => resolveCategoryMeta(c.id))
 })
+
+const composeCategoryLabel = computed(() => resolveCategoryMeta(form.category)?.label || form.category)
 
 const levelItems = computed(() => [
   { id: 'info', label: t('messages.levels.info') },
@@ -305,6 +312,8 @@ const submit = async () => {
 </script>
 
 <style scoped>
+.compose-preview { margin-top:24px; padding:14px; background:rgba(var(--v-theme-on-surface), .035); border-radius:10px; }
+.compose-preview summary { margin-bottom:12px; cursor:pointer; font-size:14px; font-weight:600; }
 .compose-header {
   display: flex;
   align-items: center;
