@@ -11,7 +11,7 @@ const emit = defineEmits<{
   enroll: [host: RuntimeHost]
   revoke: [host: RuntimeHost]
 }>()
-const { t } = useI18n()
+const { t, te } = useI18n()
 const headers = computed(() => [
   { title: t('workspaceRuntime.fields.name'), key: 'display_name', minWidth: 150 },
   { title: t('workspaceRuntime.fields.kind'), key: 'host_kind', minWidth: 130 },
@@ -22,20 +22,22 @@ const headers = computed(() => [
 ])
 const rows = computed(() => props.hosts)
 const gib = (value: number) => `${(value / 1024 ** 3).toFixed(1)} GiB`
-const hostKindLabel: Record<string, string> = { panel_local: '面板本机', dedicated: '专用主机', node: '受管节点' }
-const statusLabel: Record<string, string> = { pending_enrollment: '等待接入', ready: '就绪', offline: '离线', revoked: '已撤销' }
-const cpuCores = (value: number) => `${(value / 1000).toFixed(value % 1000 ? 1 : 0)} 核`
+const optionLabel = (group: string, value: string) => {
+  const key = `workspaceRuntime.options.${group}.${value}`
+  return te(key) ? t(key) : value
+}
+const cpuCores = (value: number) => t('workspaceRuntime.fields.cpuUnit', { value: (value / 1000).toFixed(value % 1000 ? 1 : 0) })
 </script>
 
 <template>
   <v-data-table :headers="headers" :items="rows" :loading="loading" item-value="id" density="comfortable" class="runtime-table">
     <template #item.host_kind="{ item }">
       <div class="runtime-table__kind">
-        <v-chip size="small" variant="tonal">{{ hostKindLabel[item.host_kind] || item.host_kind }}</v-chip>
+        <v-chip size="small" variant="tonal">{{ optionLabel('hostKind', item.host_kind) }}</v-chip>
         <span v-if="item.architecture" class="runtime-table__arch text-medium-emphasis">{{ item.architecture }}</span>
       </div>
     </template>
-    <template #item.status="{ item }"><v-chip size="small" :color="item.status === 'ready' ? 'success' : item.status === 'revoked' ? 'error' : 'warning'" variant="tonal">{{ statusLabel[item.status] || item.status }}</v-chip></template>
+    <template #item.status="{ item }"><v-chip size="small" :color="item.status === 'ready' ? 'success' : item.status === 'revoked' ? 'error' : 'warning'" variant="tonal">{{ optionLabel('status', item.status) }}</v-chip></template>
     <template #item.capacity="{ item }"><span class="runtime-table__capacity">{{ cpuCores(item.allocated_cpu_millicores) }}/{{ cpuCores(item.cpu_capacity_millicores) }} · {{ gib(item.allocated_memory_bytes) }}/{{ gib(item.memory_capacity_bytes) }}</span></template>
     <template #item.last_seen_at="{ item }">{{ displayBrowserDateTime(item.last_seen_at, '-') }}</template>
     <template #item.actions="{ item }">

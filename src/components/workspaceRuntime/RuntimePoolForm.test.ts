@@ -7,8 +7,16 @@ vi.mock('vue-i18n', async (importOriginal) => ({
 }))
 
 import RuntimePoolForm from './RuntimePoolForm.vue'
+import type { RuntimePool } from '@/shared/api/workspace_runtime'
 
 const DIGEST = 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+const HISTORICAL = 'sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+
+const selectStub = {
+  props: ['items', 'label', 'modelValue'],
+  emits: ['update:modelValue'],
+  template: '<div class="v-select-stub" :data-label="label"><button v-for="item in items" :key="item.value ?? item.id" type="button" :data-value="item.value ?? item.id" @click="$emit(\'update:modelValue\', Array.isArray(modelValue) ? [...modelValue, item.value ?? item.id] : item.value ?? item.id)">{{ item.title ?? item.name }}</button></div>',
+}
 
 const stubs = {
   'v-dialog': { props: ['modelValue'], template: '<section v-if="modelValue"><slot /></section>' },
@@ -20,19 +28,17 @@ const stubs = {
   'v-text-field': { props: ['modelValue'], emits: ['update:modelValue'], template: '<input :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />' },
   'v-switch': { props: ['modelValue'], template: '<input type="checkbox" :checked="modelValue" />' },
   'v-alert': { template: '<div role="alert"><slot /></div>' },
-  'v-select': {
-    props: ['items', 'label', 'modelValue'],
-    emits: ['update:modelValue'],
-    template: '<div class="v-select-stub" :data-label="label"><button v-for="item in items" :key="item.value ?? item.id" type="button" :data-value="item.value ?? item.id" @click="$emit(\'update:modelValue\', Array.isArray(modelValue) ? [...modelValue, item.value ?? item.id] : item.value ?? item.id)">{{ item.title ?? item.name }}</button></div>',
-  },
+  'v-select': selectStub,
+  'v-autocomplete': selectStub,
+  'v-icon': true,
   'v-btn': { emits: ['click'], template: '<button type="button" @click="$emit(\'click\')"><slot /></button>' },
 }
 
-function mountForm() {
+function mountForm(pool: RuntimePool | null = null) {
   return mount(RuntimePoolForm, {
     props: {
       modelValue: true,
-      pool: null,
+      pool,
       hosts: [],
       pools: [],
       targets: { nodes: [{ id: 'node-1', name: '节点一' }], node_groups: [{ id: 7, name: '集群一' }] },
@@ -51,10 +57,10 @@ describe('RuntimePoolForm', () => {
     const wrapper = mountForm()
     const target = wrapper.get('[data-label="workspaceRuntime.fields.target"]')
 
-    expect(target.text()).toContain('面板本机')
-    expect(target.text()).toContain('专用主机')
-    expect(target.text()).toContain('节点组')
-    expect(target.text()).toContain('指定节点')
+    expect(target.text()).toContain('workspaceRuntime.options.target.panel_local')
+    expect(target.text()).toContain('workspaceRuntime.options.target.dedicated_hosts')
+    expect(target.text()).toContain('workspaceRuntime.options.target.node_group')
+    expect(target.text()).toContain('workspaceRuntime.options.target.fixed_node')
   })
 
   it('submits the chosen node-group target without leaking other target references', async () => {
@@ -86,5 +92,28 @@ describe('RuntimePoolForm', () => {
 
     expect(wrapper.emitted('submit')).toBeUndefined()
     expect(wrapper.get('[role="alert"]').text()).toContain('workspaceRuntime.messages.invalidForm')
+  })
+
+  it('keeps historical digests inspectable, shortened visually, and unchanged when saving an edited pool', async () => {
+    const pool: RuntimePool = {
+      id: 'pool-id', name: 'Existing pool', enabled: false, priority: 23, target_kind: 'panel_local',
+      node_group_id: null, fixed_node_id: null, dedicated_host_ids: [], architectures: ['x86_64'],
+      label_selector: { profile: 'safe' }, security_mode: 'trusted_single_tenant', storage_mode: 'node_local',
+      allowed_image_digests: [DIGEST, HISTORICAL], pre_pull_images: false,
+      cpu_capacity_millicores: 2500, memory_capacity_bytes: 4 * 1024 ** 3, disk_capacity_bytes: 20 * 1024 ** 3,
+      max_running: 3, max_starting: 1, network_policy: { policy: 'existing' }, allow_fallback: false, fallback_pool_id: null,
+      security_profile_version: 1, health: 'healthy', draining: false, drain_reason: '',
+    }
+    const wrapper = mountForm(pool)
+    const rows = wrapper.findAll('.runtime-pool-image-row')
+    expect(rows).toHaveLength(2)
+    expect(rows[1].text()).toContain('workspaceRuntime.messages.historicalImage')
+    const digest = rows[1].get('.runtime-pool-image-digest')
+    expect(digest.attributes('title')).toBe(HISTORICAL)
+    expect(digest.text()).toContain('…')
+    expect(digest.text()).not.toBe(HISTORICAL)
+    await wrapper.findAll('button').find(button => button.text() === 'common.actions.save')!.trigger('click')
+    const { id: _id, security_profile_version: _version, health: _health, draining: _draining, drain_reason: _reason, ...expected } = pool
+    expect(wrapper.emitted('submit')?.[0]?.[0]).toMatchObject(expected)
   })
 })

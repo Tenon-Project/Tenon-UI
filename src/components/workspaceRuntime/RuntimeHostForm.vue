@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive, shallowRef, watch } from 'vue'
+import { computed, reactive, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { RuntimeHost, RuntimeHostWrite } from '@/shared/api/workspace_runtime'
 
@@ -13,10 +13,11 @@ const form = reactive({
   architecture: 'x86_64', storage_modes: ['node_local'] as RuntimeHostWrite['storage_modes'],
   cpu_cores: 8, memory_gib: 16, disk_gib: 200, max_running: 8, max_starting: 2,
 })
-const labels = shallowRef<Array<{ key: string; value: string }>>([])
-const hostKinds = [{ title: '面板本机', value: 'panel_local' }, { title: '专用主机', value: 'dedicated' }, { title: '受管节点', value: 'node' }]
-const storageModes = [{ title: '本机持久卷', value: 'node_local' }, { title: '共享存储', value: 'shared' }]
-const architectures = [{ title: 'x86_64（Intel/AMD 64 位）', value: 'x86_64' }, { title: 'arm64（ARM 64 位）', value: 'arm64' }, { title: 'loongarch64（龙芯 64 位）', value: 'loongarch64' }]
+const labels = ref<Array<{ key: string; value: string }>>([])
+const options = (group: string, values: readonly string[]) => computed(() => values.map(value => ({ title: t(`workspaceRuntime.options.${group}.${value}`), value })))
+const hostKinds = options('hostKind', ['panel_local', 'dedicated', 'node'])
+const storageModes = options('storage', ['node_local', 'shared'])
+const architectures = options('architecture', ['x86_64', 'arm64', 'loongarch64'])
 
 watch(() => [props.modelValue, props.host] as const, () => {
   if (!props.modelValue) return
@@ -66,12 +67,12 @@ function submit() {
           <v-select v-if="form.host_kind === 'node'" v-model="form.node_id" required hide-details="auto" :label="t('workspaceRuntime.fields.node')" :items="targets.nodes" item-title="name" item-value="id" />
           <v-select v-model="form.architecture" hide-details="auto" :label="t('workspaceRuntime.fields.architecture')" :items="architectures" />
           <v-select v-model="form.storage_modes" hide-details="auto" :label="t('workspaceRuntime.fields.storage')" :items="storageModes" multiple chips />
-          <v-text-field v-model.number="form.cpu_cores" hide-details="auto" label="CPU（核）" type="number" min="1" step="0.1" />
+          <v-text-field v-model.number="form.cpu_cores" hide-details="auto" :label="t('workspaceRuntime.fields.cpuCores')" type="number" min="1" step="0.1" />
           <v-text-field v-model.number="form.memory_gib" hide-details="auto" :label="t('workspaceRuntime.fields.memoryGiB')" type="number" min="1" />
           <v-text-field v-model.number="form.disk_gib" hide-details="auto" :label="t('workspaceRuntime.fields.diskGiB')" type="number" min="1" />
           <v-text-field v-model.number="form.max_running" hide-details="auto" :label="t('workspaceRuntime.fields.maxRunning')" type="number" min="1" />
           <v-text-field v-model.number="form.max_starting" hide-details="auto" :label="t('workspaceRuntime.fields.maxStarting')" type="number" min="1" />
-          <div class="runtime-form-grid__wide"><div class="text-body-2 mb-2">主机标签</div><div v-for="(item, index) in labels" :key="index" class="d-flex ga-2 mb-2"><v-text-field v-model="item.key" label="名称" density="compact" /><v-text-field v-model="item.value" label="值" density="compact" /><v-btn icon="mdi-close" variant="text" @click="labels.splice(index, 1)" /></div><v-btn size="small" variant="text" prepend-icon="mdi-plus" @click="labels.push({ key: '', value: '' })">添加标签</v-btn></div>
+          <div class="runtime-form-grid__wide"><div class="text-body-2 mb-2">{{ t('workspaceRuntime.fields.labels') }}</div><div v-for="(item, index) in labels" :key="index" class="d-flex ga-2 mb-2"><v-text-field v-model="item.key" :label="t('workspaceRuntime.fields.labelName')" density="compact" /><v-text-field v-model="item.value" :label="t('workspaceRuntime.fields.labelValue')" density="compact" /><v-btn icon="mdi-close" variant="text" :aria-label="t('workspaceRuntime.actions.removeLabel', { index: index + 1 })" @click="labels.splice(index, 1)" /></div><v-btn size="small" variant="text" prepend-icon="mdi-plus" @click="labels.push({ key: '', value: '' })">{{ t('workspaceRuntime.actions.addLabel') }}</v-btn></div>
         </div>
       </v-card-text>
       <v-card-actions><v-spacer /><v-btn variant="text" @click="emit('update:modelValue', false)">{{ t('common.actions.cancel') }}</v-btn><v-btn color="primary" :loading="submitting" @click="submit">{{ t('common.actions.save') }}</v-btn></v-card-actions>
