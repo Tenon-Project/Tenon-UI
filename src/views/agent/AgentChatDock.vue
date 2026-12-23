@@ -124,7 +124,6 @@ function closeDock() {
   border: 1px solid rgba(var(--v-theme-on-surface), .14);
   color: rgba(var(--v-theme-on-surface), .78);
   box-shadow: 0 2px 6px #10182812;
-  transition: color 150ms ease, border-color 150ms ease;
 }
 
 .agent-chat-dock__launcher--floating :deep(svg) {

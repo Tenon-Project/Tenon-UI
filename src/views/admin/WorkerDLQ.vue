@@ -446,7 +446,7 @@ onMounted(loadPage)
   min-width: 0;
 }
 .worker-summary-tile {
-  display: flex; align-items: center; gap: 12px; min-height: 76px; padding: 12px 16px;
+  display: flex; align-items: center; gap: 12px; min-height: 72px; padding: 12px 16px;
 }
 .worker-metric-icon, .worker-runtime-icon {
   display: grid; place-items: center; flex: 0 0 auto;
