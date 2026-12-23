@@ -43,6 +43,10 @@ vi.mock('@/components/plugin/PluginGlobalWidgets.vue', () => ({
   default: { template: '<div data-test="plugin-global-widgets" />' },
 }))
 
+vi.mock('@/shared/session/user', () => ({ hasPermission: () => true }))
+vi.mock('@/views/agent/composables/useAgentPreferences', () => ({
+  useAgentPreferences: () => ({ dockVisible: { value: true }, load: vi.fn() }),
+}))
 vi.mock('@/views/agent/AgentChatDock.vue', () => ({
   default: { template: '<div data-test="agent-chat-dock" />' },
 }))
@@ -58,6 +62,32 @@ describe('App loading surface', () => {
     mocks.router.beforeEach.mockClear()
     mocks.router.afterEach.mockClear()
     mocks.router.onError.mockClear()
+  })
+
+  it('登录完成前不挂载助手，进入业务页面后允许打开小窗', async () => {
+    const route = reactive(mocks.route)
+    const wrapper = mount(App, { global: { stubs: {
+      'v-app': { template: '<div><slot /></div>' },
+      'v-main': { template: '<main><slot /></main>' },
+      'router-view': true, SystemLoadingPage: true,
+    } } })
+    const dock = () => wrapper.find('[data-test="agent-chat-dock"]').exists()
+    expect(dock()).toBe(false)
+    mocks.resolveReady()
+    await flushPromises()
+    expect(dock()).toBe(false)
+    route.matched = [{}]
+    for (const name of ['login', 'forgotPassword', 'init_user', 'two_factor_required']) {
+      route.name = name
+      route.meta = { hide_app_bar: true }
+      await nextTick()
+      expect(dock()).toBe(false)
+    }
+    route.name = 'dashboard'
+    route.meta = {}
+    await nextTick()
+    expect(dock()).toBe(true)
+    wrapper.unmount()
   })
 
   it('shows the system loading page until the router is ready', async () => {

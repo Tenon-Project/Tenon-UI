@@ -140,6 +140,11 @@ export default deepMergeLocale({
     ja: '日本語',
   },
   theme: {
+    label: '外觀主題',
+    light: '亮色',
+    dark: '暗色',
+    system: '跟隨系統',
+    current: '目前主題：{preference}',
     switchToDark: '切換到深色模式',
     switchToLight: '切換到淺色模式',
   },
@@ -533,7 +538,7 @@ export default deepMergeLocale({
   agent: {
     extensions: {unavailableTools:'部分工具已無法使用，請重新選擇。',removeUnavailable:'移除無法使用的工具'},
     sessions: {"copy-id":"複製會話 ID","rename":"重新命名","pin":"置頂會話","unpin":"取消置頂","pinned":"置頂","archive":"封存會話","unarchive":"取消封存","fork":"分叉會話","share":"分享","delete":"刪除會話","conversations":"會話","archived":"已封存","listScope":"會話範圍","loadMore":"載入更多會話","archivedNotice":"此會話已封存","idCopied":"會話 ID 已複製","actionDone":"操作已完成","actionFailed":"會話操作失敗","copyFailed":"無法存取剪貼簿，請檢查瀏覽器權限","shareCreated":"分享連結已建立","shareLinkCopied":"分享連結已複製","expires":"有效期間","expiryDays":"{days} 天","shareNotice":"僅登入使用者可查看。分享保留目前訊息與唯讀工具結果，後續修改不會改變此快照。","copyLink":"複製連結","revoke":"撤銷","revoked":"已撤銷","expired":"已過期","deleteDescription":"確定刪除「{title}」？該會話將從清單移除。","renameTitle":"重新命名會話","newTitle":"會話名稱","shareTitle":"分享會話","createShare":"建立分享連結","emptyShared":"此分享尚無訊息。","sharedTitle":"會話分享","sharedExpiry":"有效至 {date}","invalidShare":"分享不存在、已過期或已撤銷。","loadMessages":"載入更多訊息","manageAudit":"管理 Agent 會話","manageAuditContent":"會話操作：{action}","historyRecord":"歷史記錄（唯讀）","unavailable":"會話或分享不存在，或無權存取。","conflict":"會話已更新或請求衝突，請重新整理後再試。","running":"會話仍在執行，請結束後再操作。","shareLimit":"分享連結數量已達上限，請先撤銷舊連結。","shareRateLimit":"分享次數已達上限，請稍後再試。","tooLarge":"會話內容過多，請選擇較早位置分叉後操作。","invalidBoundary":"所選訊息位置超出會話範圍。"},
-    settings: {"title":"Agent 設定","returnToChat":"返回對話","subagents":"子智能體","instructions":"指令文件","scope":"作用域","userScope":"使用者設定","systemScope":"系統設定","profileCount":"子智能体 {count}","configuredCount":"已設定 {count} 項","newProfile":"新增子智能體","editProfile":"編輯子智能體","viewProfile":"查看子智能体","profileFields":"子智能体配置","searchProfiles":"搜尋子智能體…","refresh":"刷新","noProfiles":"暂无子智能体配置。","noMatchingProfiles":"未找到匹配的子智能体。","name":"名称","color":"颜色标记","model":"模型","inheritModel":"继承默认","manageModels":"管理模型","thinking":"思考级别","description":"描述","descriptionPlaceholder":"展示给模型的简短说明","availableTools":"可用工具","allTools":"全部可用工具","customTools":"自定义工具","toolCount":"{count} 项工具","toolBoundary":"受帳號與父會話權限限制","searchTools":"搜索工具…","writeTool":"写入操作","systemPrompt":"系统提示词","promptPlaceholder":"描述这个子智能体的角色、边界和规则…","injectInstructions":"注入 AGENTS.md","save":"儲存","saving":"正在儲存…","saved":"已儲存","unsaved":"尚未儲存","cancel":"取消","loadFailed":"无法加载配置，请重试。","saveFailed":"保存失败，请重试。","delete":"删除","deleteTitle":"删除子智能体","deleteProfile":"删除 {name}","deleteDescription":"确定删除“{name}”？已有会话记录会保留。","profileEnabled":"启用 {name}","userInstructionsHelp":"用户级 AGENTS.md 仅对你的会话和继承指令的子智能体生效。","systemInstructionsHelp":"系统级 AGENTS.md 对所有用户生效，仅管理员可以修改。","discardTitle":"放弃未保存的更改？","discardDescription":"离开后，当前尚未保存的配置将被丢弃。","keepEditing":"繼續編輯","discard":"放棄變更","colors":{"yellow":"黄色","rose":"玫红","orange":"橙色","green":"绿色","cyan":"青色","blue":"蓝色","purple":"紫色","pink":"粉色"},"auditAction":"修改 Agent 設定","auditContent":"修改 {scope} 作用域的 {kind} 設定","unavailableTool":"当前不可用的工具，取消选择后可保存。","errorPermission":"没有修改此配置的权限。","errorNotFound":"配置不存在或无权访问。","errorConflict":"配置已更新或名称冲突，请重新读取后操作。","errorInvalid":"配置内容无效，请检查输入。","errorModel":"所选模型不可用，请重新选择。","errorThinking":"所选模型不支持该思考级别。","errorThinkingInherited":"继承模型时请同时继承思考级别。","errorTools":"工具包含重复项或超出当前权限。","errorModelTools":"所选模型不支持工具，请使用空的自定义工具列表。","errorBuiltinDelete":"内置子智能体不能删除，可以停用。","errorScope":"配置作用域不能修改。","errorInstructionsLength":"AGENTS.md 內容過長。","persona":{"title":"個人化","help":"僅影響表達方式與介面入口。","baseStyle":"基礎風格和語氣","warmth":"親切程度","enthusiasm":"熱情程度","emojiUsage":"表情符號","visualAnswers":"可視化回答","headersLists":"標題和列表","customInstructions":"自訂指令","customInstructionsPlaceholder":"描述希望 Agent 長期遵循的風格、背景或慣例…","customInstructionsHint":"對所有會話生效（安全規則優先）。","charCount":"{count} / {max} 字","showDock":"顯示 Agent 懸浮按鈕","showDockDescription":"隱藏後仍可從頁面與選單進入。","labels":{"default":"預設","enhanced":"增強","reduced":"減弱","concise":"簡潔","professional":"專業可靠","friendly":"親和友善","blunt":"直言不諱","whimsical":"天馬行空","efficient":"高效務實","sarcastic":"吐槽達人"},"descriptions":{"base_style_default":"預設風格和語調","base_style_professional":"精雕細琢，嚴謹細緻","base_style_friendly":"溫和健談","base_style_blunt":"直率樂觀","base_style_whimsical":"趣味幻想","base_style_efficient":"簡練直白","base_style_sarcastic":"風趣毒舌，但保持尊重與事實準確","warmth_enhanced":"更友善、更親近","warmth_reduced":"更專業，事實性更強","enthusiasm_enhanced":"更加活力充沛","enthusiasm_reduced":"更加冷靜中立","emoji_usage_enhanced":"使用更多表情符號","emoji_usage_reduced":"盡量少用表情符號","visual_answers_enhanced":"採用清晰格式與列表結構","visual_answers_reduced":"更多段落文字，而非列表結構","headers_lists_concise":"回答更簡短，少用標題和列表"}}},
+    settings: {"title":"Agent 設定","returnToChat":"返回對話","subagents":"子智能體","instructions":"指令文件","scope":"作用域","userScope":"使用者設定","systemScope":"系統設定","profileCount":"子智能体 {count}","configuredCount":"已設定 {count} 項","newProfile":"新增子智能體","editProfile":"編輯子智能體","viewProfile":"查看子智能体","profileFields":"子智能体配置","searchProfiles":"搜尋子智能體…","refresh":"刷新","noProfiles":"暂无子智能体配置。","noMatchingProfiles":"未找到匹配的子智能体。","name":"名称","color":"颜色标记","model":"模型","inheritModel":"继承默认","manageModels":"管理模型","thinking":"思考级别","description":"描述","descriptionPlaceholder":"展示给模型的简短说明","availableTools":"可用工具","allTools":"全部可用工具","customTools":"自定义工具","toolCount":"{count} 项工具","toolBoundary":"受帳號與父會話權限限制","searchTools":"搜索工具…","writeTool":"写入操作","systemPrompt":"系统提示词","promptPlaceholder":"描述这个子智能体的角色、边界和规则…","injectInstructions":"注入 AGENTS.md","save":"儲存","saving":"正在儲存…","saved":"已儲存","unsaved":"尚未儲存","cancel":"取消","loadFailed":"无法加载配置，请重试。","saveFailed":"保存失败，请重试。","delete":"删除","deleteTitle":"删除子智能体","deleteProfile":"删除 {name}","deleteDescription":"确定删除“{name}”？已有会话记录会保留。","profileEnabled":"启用 {name}","userInstructionsHelp":"用户级 AGENTS.md 仅对你的会话和继承指令的子智能体生效。","systemInstructionsHelp":"系统级 AGENTS.md 对所有用户生效，仅管理员可以修改。","discardTitle":"放弃未保存的更改？","discardDescription":"离开后，当前尚未保存的配置将被丢弃。","keepEditing":"繼續編輯","discard":"放棄變更","colors":{"yellow":"黄色","rose":"玫红","orange":"橙色","green":"绿色","cyan":"青色","blue":"蓝色","purple":"紫色","pink":"粉色"},"auditAction":"修改 Agent 設定","auditContent":"修改 {scope} 作用域的 {kind} 設定","unavailableTool":"当前不可用的工具，取消选择后可保存。","errorPermission":"没有修改此配置的权限。","errorNotFound":"配置不存在或无权访问。","errorConflict":"配置已更新或名称冲突，请重新读取后操作。","errorInvalid":"配置内容无效，请检查输入。","errorModel":"所选模型不可用，请重新选择。","errorThinking":"所选模型不支持该思考级别。","errorThinkingInherited":"继承模型时请同时继承思考级别。","errorTools":"工具包含重复项或超出当前权限。","errorModelTools":"所选模型不支持工具，请使用空的自定义工具列表。","errorBuiltinDelete":"内置子智能体不能删除，可以停用。","errorScope":"配置作用域不能修改。","errorInstructionsLength":"AGENTS.md 內容過長。","persona":{"title":"個人化","help":"僅影響表達方式與介面入口。","baseStyle":"基礎風格和語氣","warmth":"親切程度","enthusiasm":"熱情程度","emojiUsage":"表情符號","visualAnswers":"可視化回答","headersLists":"標題和列表","customInstructions":"自訂指令","customInstructionsPlaceholder":"描述希望 Agent 長期遵循的風格、背景或慣例…","customInstructionsHint":"對所有會話生效（安全規則優先）。","charCount":"{count} / {max} 字","showDock":"顯示 AI 助手快捷入口","showDockDescription":"控制右下角和帳號選單中的入口。","labels":{"default":"預設","enhanced":"增強","reduced":"減弱","concise":"簡潔","professional":"專業可靠","friendly":"親和友善","blunt":"直言不諱","whimsical":"天馬行空","efficient":"高效務實","sarcastic":"吐槽達人"},"descriptions":{"base_style_default":"預設風格和語調","base_style_professional":"精雕細琢，嚴謹細緻","base_style_friendly":"溫和健談","base_style_blunt":"直率樂觀","base_style_whimsical":"趣味幻想","base_style_efficient":"簡練直白","base_style_sarcastic":"風趣毒舌，但保持尊重與事實準確","warmth_enhanced":"更友善、更親近","warmth_reduced":"更專業，事實性更強","enthusiasm_enhanced":"更加活力充沛","enthusiasm_reduced":"更加冷靜中立","emoji_usage_enhanced":"使用更多表情符號","emoji_usage_reduced":"盡量少用表情符號","visual_answers_enhanced":"採用清晰格式與列表結構","visual_answers_reduced":"更多段落文字，而非列表結構","headers_lists_concise":"回答更簡短，少用標題和列表"}}},
     toolNames: {"present_ui":"交互界面","node_list":"节点列表","node_status":"节点状态","node_usage":"资源用量","node_metrics":"性能指标","group_list":"集群列表","command_execute":"集群命令","command_status":"命令状态","command_history":"命令历史","dev_file_list":"列出节点文件","dev_file_read":"读取节点文件","dev_file_write":"写入节点文件","dev_command_run":"单节点命令","dev_result":"节点操作结果","docker_inspect":"查看容器资源","file_inspect":"查看节点文件","power_status":"电源操作状态","update_plan":"更新计划","read_plan":"查看计划","context_status":"上下文状态","compact_context":"压缩上下文","task_start":"启动后台任务","task_output":"读取任务输出","task_stop":"停止后台任务","task_list":"后台任务列表","memory_save":"保存记忆","memory_recall":"检索记忆","memory_forget":"移除记忆","search_help":"检索系统文档","session_list":"会话列表","session_inbox":"会话收件箱","workspace_create":"新建工作区文件","workspace_edit":"编辑工作区文件","workspace_replace":"替换工作区内容","workspace_read":"读取工作区文件","workspace_list":"工作区文件列表","workspace_mkdir":"新建工作区目录","workspace_glob":"查找工作区路径","workspace_search":"搜索工作区内容","workspace_move":"移动工作区文件","workspace_pack":"打包工作区文件","workspace_share":"分享工作区文件","goal_create":"建立目標","goal_status":"查看目標","goal_advance":"更新目標"},
     nodeListCard: {
       "title": "節點列表",
@@ -2676,6 +2681,7 @@ export default deepMergeLocale({
     },
   },
   header: {
+    tools: { pending: '待處理安全審批（{count} 項）', plugins: '外掛工具' },
     logout: {
       action: '登出',
       success: '帳號已登出',
@@ -7743,6 +7749,14 @@ export default deepMergeLocale({
   },
   workers: {
     dlq: {
+      description: '檢視失敗任務與錯誤原因，按需重試或確認移除。',
+      records: '任務記錄',
+      recordsDescription: '目前失敗任務記錄',
+      empty: '暫無失敗任務',
+      details: '檢視任務詳情',
+      runtimeDetails: '佇列執行詳情',
+      runtimeDescription: '佇列積壓、處理器、執行模式與失敗保護',
+      runtimeUnavailable: '暫未取得佇列執行資訊',
       title: '失敗任務佇列',
       subtitle: '目前保留 {count} 筆失敗任務',
       retry: '標記重試',
@@ -8168,6 +8182,13 @@ export default deepMergeLocale({
       scaleSummaryWithOffline: '共 {total} 個目標 · {offline} 離線',
       clickConfirmHint: '請核對以上操作與影響範圍後，點擊下方確認按鈕（或按 Enter）提交。',
       stepUpPrompt: '請選擇驗證方式並輸入驗證碼以繼續',
+      stepUpPassword: "驗證登入密碼",
+      stepUpPasswordPrompt: "此帳號未綁定二次驗證方式。請重新輸入登入密碼以確認本次操作。",
+      stepUpEnrollmentRequired: "此操作要求已綁定的二次驗證方式；請先在個人資訊中完成綁定，再重新發起核准。",
+      stepUpUnavailable: "目前沒有可用的驗證方式。請先檢查帳號的二次驗證設定。",
+      stepUpLoadFailed: "無法載入可用驗證方式，請重試。",
+      stepUpEnroll: "前往個人資訊",
+      stepUpRetry: "重新載入驗證方式",
     },
     pluginCard: {
       badge: '由外掛 {plugin} 提供的內容',

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 
 vi.mock('vuetify', () => ({
+  useDisplay: () => ({ smAndDown: { value: false } }),
   useLocale: () => ({ current: { value: 'zhHans' } }),
 }))
 

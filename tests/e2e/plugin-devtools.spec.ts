@@ -464,7 +464,7 @@ test.describe('插件开发者工具浏览器验收', () => {
 
     await page.goto('/plugins/devtools')
 
-    await expect(page).toHaveURL(/\/error\/403/)
+    await expect(page).toHaveURL('/plugins/devtools')
     await expect(page.getByText('403')).toBeVisible()
   })
 

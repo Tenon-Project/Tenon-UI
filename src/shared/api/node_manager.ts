@@ -55,12 +55,17 @@ function get_base_node_list(search = "", pageIndex = 1, pageSize = 20) {
   })
 }
 
-function getNodeListApi(params: Record<string, unknown>) {
-  return axios.get(apiNodesPath('/'), {params})
+function getNodeListApi(params: Record<string, unknown>, signal?: AbortSignal) {
+  return axios.get(apiNodesPath('/'), {params, signal})
 }
 
 function getNodeEventListApi(data: Record<string, unknown> & { node_uuid: string }) {
-  return axios.get(apiNodesPath(`/${data.node_uuid}/events`), {params: data})
+  const { node_uuid, level, dateRange, ...params } = data
+  return axios.get(apiNodesPath(`/${node_uuid}/events`), {params: {
+    ...params,
+    level: Array.isArray(level) ? JSON.stringify(level) : level,
+    dateRange: dateRange && typeof dateRange === 'object' ? JSON.stringify(dateRange) : dateRange,
+  }})
 }
 
 function save_import_node_list(node_list: NodeImportData[], code = "") {

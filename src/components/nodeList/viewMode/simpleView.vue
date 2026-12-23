@@ -213,7 +213,7 @@ export default defineComponent({
         <v-btn
           color="primary"
           variant="tonal"
-          size="small"
+          size="default"
           block
           append-icon="mdi:mdi-arrow-right"
           @click='this.$router.push({name:"nodeControl", hash: `#${item.uuid}`})'
@@ -232,8 +232,8 @@ export default defineComponent({
 <style scoped>
 .machine-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 410px), 1fr));
+  gap: 20px;
 }
 
 .machine-item {
@@ -261,7 +261,7 @@ export default defineComponent({
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
-  padding: 13px 14px 11px;
+  padding: 18px 20px 16px;
   border-bottom: 1px solid rgba(var(--v-border-color), 0.1);
   background: rgb(var(--v-theme-surface));
 }
@@ -279,7 +279,7 @@ export default defineComponent({
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 6px;
 }
 
 .machine-name-row {
@@ -297,7 +297,7 @@ export default defineComponent({
   color: rgb(var(--v-theme-on-surface));
   cursor: pointer;
   font: inherit;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 700;
   line-height: 1.3;
   overflow: hidden;
@@ -392,7 +392,7 @@ export default defineComponent({
   flex: 1;
   flex-direction: column;
   gap: 10px;
-  padding: 13px 14px 12px !important;
+  padding: 18px 20px 16px !important;
 }
 
 .description {
@@ -417,7 +417,7 @@ export default defineComponent({
 }
 
 .machine-footer {
-  padding: 0 14px 13px;
+  padding: 0 20px 18px;
 }
 
 .machine-footer .v-btn {

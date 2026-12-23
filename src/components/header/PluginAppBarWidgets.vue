@@ -10,6 +10,8 @@ interface PluginAppBarComponent extends ComponentMeta {
   component?: any
 }
 
+defineProps<{ menuItem?: boolean }>()
+
 const widgets = ref<PluginAppBarComponent[]>([])
 const pluginHttpClient = createPluginHttpClient()
 let updateHandler: (() => void) | null = null
@@ -51,10 +53,19 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <template v-if="menuItem && widgets.length">
+    <v-divider />
+    <v-list-subheader>{{ $t('header.tools.plugins') }}</v-list-subheader>
+    <div class="d-flex align-center flex-wrap ga-2 px-2 py-1">
+      <component v-for="widget in widgets" :key="`${widget.plugin_id}:${widget.component_name}`" :is="widget.component" v-bind="widget.props || {}" />
+    </div>
+  </template>
+  <template v-else-if="!menuItem">
   <component
     v-for="widget in widgets"
     :key="`${widget.plugin_id}:${widget.component_name}`"
     :is="widget.component"
     v-bind="widget.props || {}"
   />
+  </template>
 </template>

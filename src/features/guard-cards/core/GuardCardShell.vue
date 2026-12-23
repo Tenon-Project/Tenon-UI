@@ -259,6 +259,7 @@ const props = withDefaults(defineProps<{
   cooldownRemaining?: number
   density?: GuardCardDensity
   submitting?: boolean
+  confirmBlocked?: boolean
   error?: string
   showActions?: boolean
   borderless?: boolean
@@ -274,6 +275,7 @@ const props = withDefaults(defineProps<{
   cooldownRemaining: 0,
   density: 'full',
   submitting: false,
+  confirmBlocked: false,
   error: '',
   showActions: true,
   borderless: false,
@@ -358,7 +360,7 @@ const confirmButtonText = computed(() => {
   return t('common.actions.confirm')
 })
 
-const confirmDisabled = computed(() => props.cooldownRemaining > 0 || props.submitting)
+const confirmDisabled = computed(() => props.cooldownRemaining > 0 || props.submitting || props.confirmBlocked)
 
 /** 低风险（risk <= 1）且无确认词、无二次验证时自动合并为单步。 */
 const isSingleStep = computed(() =>
@@ -448,7 +450,7 @@ const activeStepIndex = ref(0)
 const currentStep = computed(() => wizardSteps.value[activeStepIndex.value] || wizardSteps.value[0])
 const isConfirmStep = computed(() => Boolean(currentStep.value?.isConfirm))
 const isFinalStep = computed(() => activeStepIndex.value === wizardSteps.value.length - 1)
-const isConfirmReady = computed(() => props.density !== 'full' || isSingleStep.value || isFinalStep.value)
+const isConfirmReady = computed(() => !confirmDisabled.value && (props.density !== 'full' || isSingleStep.value || isFinalStep.value))
 
 defineExpose({
   isConfirmReady,

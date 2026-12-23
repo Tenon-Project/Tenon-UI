@@ -10,6 +10,7 @@
         :target-route-name="targetRouteName"
         :target-route-path="targetRoutePath"
       />
+      <ErrorView v-else-if="route.meta.routeError" />
       <template v-else>
         <AuthLayout v-if="isAuthSurfaceRoute" />
         <router-view v-else-if="isFlushRoute" v-slot="{ Component, route: activeRoute }">
@@ -29,12 +30,11 @@
         </div>
       </template>
     </v-main>
-    <PluginGlobalWidgets v-if="!isInitializationRoute" />
-    <!-- Agent 运行时是宿主能力：全局入口由宿主声明，无顶栏路由时回退右下角悬浮入口。 -->
+    <PluginGlobalWidgets v-if="!isInitializationRoute && !route.meta.routeError" />
     <AgentChatDock
-      v-if="canUseAgent && agentDockVisible && !isInitializationRoute"
+      v-if="agentAvailable && agentDockVisible"
       v-model:opened="agentDockOpened"
-      :show-launcher="!showAppBar"
+      :show-launcher="route.name !== 'agent' && !isSystemLoading"
     />
   </v-app>
 </template>
@@ -44,6 +44,7 @@ import {computed, onBeforeUnmount, ref, watch} from "vue";
 import {useRoute, useRouter} from "vue-router";
 import LayoutsHeader from "@/layouts/default/Header.vue";
 import AuthLayout from "@/layouts/AuthLayout.vue";
+import ErrorView from "@/views/Error.vue";
 import PluginGlobalWidgets from "@/components/plugin/PluginGlobalWidgets.vue";
 import SystemLoadingPage from "@/components/common/SystemLoadingPage.vue";
 import AgentChatDock from "@/views/agent/AgentChatDock.vue";
@@ -84,8 +85,17 @@ const canUseAgent = computed(() => hasPermission('agent.use'))
 // 悬浮按钮显隐来自每用户个性化偏好：确认偏好前不渲染（避免闪烁），
 // 加载失败回退显示——入口不是安全边界，不应因网络问题永久消失。
 const {dockVisible: agentDockVisible, load: loadAgentPreferences} = useAgentPreferences()
+const AUTH_SURFACE_NAMES = new Set(['login', 'forgotPassword'])
+const isAuthSurfaceRoute = computed(() => (
+  Boolean(route?.meta?.auth_surface) || AUTH_SURFACE_NAMES.has(String(route?.name || ''))
+))
+const agentAvailable = computed(() => (
+  appReady.value && route.matched.length > 0 && !isAuthSurfaceRoute.value
+  && !route.meta.pass_login && !route.meta.routeError && !isInitializationRoute.value
+  && route.name !== 'two_factor_required' && canUseAgent.value
+))
 const showAgentAppBarLauncher = computed(() => (
-  canUseAgent.value
+  agentAvailable.value
   && agentDockVisible.value
   && showAppBar.value
   && !agentDockOpened.value
@@ -94,14 +104,10 @@ const showAgentAppBarLauncher = computed(() => (
 function openAgentDock() {
   agentDockOpened.value = true
 }
-watch(canUseAgent, (allowed) => {
+watch(agentAvailable, (allowed) => {
+  if (!allowed) agentDockOpened.value = false
   if (allowed && !agentDockVisible.value) void loadAgentPreferences().catch(() => {})
 }, {immediate: true})
-
-const AUTH_SURFACE_NAMES = new Set(['login', 'forgotPassword'])
-const isAuthSurfaceRoute = computed(() => (
-  Boolean(route?.meta?.auth_surface) || AUTH_SURFACE_NAMES.has(String(route?.name || ''))
-))
 
 function isAuthSurfaceTransition(
   to: { name?: unknown; meta?: Record<string, unknown> },

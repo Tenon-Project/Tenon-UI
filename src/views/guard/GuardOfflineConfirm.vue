@@ -30,6 +30,7 @@
           :confirm-strength="info.strength"
           :confirm-phrase="info.confirmation_phrase ?? null"
           :step-up-required="effectiveStepUp"
+          :confirm-blocked="challengeUnavailable || (effectiveStepUp && !stepUpReady)"
           :cooldown-remaining="cooldownRemaining"
           :submitting="submitting"
           :error="error"
@@ -42,6 +43,11 @@
               v-model:phrase="phrase"
               v-model:step-up-code="stepUpCode"
               v-model:step-up-method="stepUpMethod"
+              v-model:step-up-password="stepUpPassword"
+              :step-up-methods="info.step_up_methods"
+              :step-up-enrollment-required="info.step_up_enrollment_required || stepUpEnrollmentError"
+              :step-up-password-token="info.step_up_password_token"
+              @update:step-up-ready="stepUpReady = $event"
               :mode="mode"
               :confirm-strength="info.strength"
               :confirm-phrase="info.confirmation_phrase ?? null"
@@ -53,6 +59,9 @@
           </template>
         </GuardCardShell>
         <div v-if="error" class="d-flex justify-end mt-2" data-test="offline-error-center-link">
+          <v-btn v-if="stepUpTokenInvalid" variant="text" size="small" color="primary" data-test="offline-reload-step-up" @click="loadInfo">
+            {{ t('guard.confirmDialog.stepUpRetry') }}
+          </v-btn>
           <v-btn variant="text" size="small" color="primary" to="/guard?tab=confirmations">
             {{ t('guard.backToCenter') }}
           </v-btn>
@@ -72,6 +81,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { guardActConfirm, guardActInfo } from '@/shared/api/guard'
 import GuardCardShell from '@/features/guard-cards/core/GuardCardShell.vue'
+import { prepareGuardStepUp } from '@/features/guard-cards/core/stepUp'
 import ConfirmZone from '@/features/guard-cards/core/ConfirmZone.vue'
 
 const { t } = useI18n()
@@ -86,7 +96,12 @@ const done = ref(false)
 const info = ref<Awaited<ReturnType<typeof guardActInfo>> | null>(null)
 const phrase = ref('')
 const stepUpCode = ref('')
-const stepUpMethod = ref('totp')
+const stepUpMethod = ref('')
+const stepUpPassword = ref('')
+const stepUpReady = ref(false)
+const stepUpTokenInvalid = ref(false)
+const challengeUnavailable = ref(false)
+const stepUpEnrollmentError = ref(false)
 const cooldownRemaining = ref(0)
 const shellRef = ref<InstanceType<typeof GuardCardShell> | null>(null)
 let cooldownTimer: number | undefined
@@ -118,7 +133,17 @@ function startCooldown(seconds: number) {
   }, 1000)
 }
 
-onMounted(async () => {
+async function loadInfo() {
+  loading.value = true
+  info.value = null
+  error.value = ''
+  phrase.value = ''
+  stepUpPassword.value = ''
+  stepUpCode.value = ''
+  stepUpReady.value = false
+  stepUpTokenInvalid.value = false
+  stepUpEnrollmentError.value = false
+  challengeUnavailable.value = false
   try {
     info.value = await guardActInfo(ticket.value)
   } catch (err) {
@@ -126,21 +151,24 @@ onMounted(async () => {
   } finally {
     loading.value = false
   }
-})
+}
+
+onMounted(loadInfo)
 
 onBeforeUnmount(() => {
   clearCooldownTimer()
+  stepUpPassword.value = ''
+  stepUpCode.value = ''
 })
 
 async function submit() {
-  if (submitting.value || !info.value || done.value || cooldownRemaining.value > 0) return
+  if (submitting.value || !info.value || done.value || cooldownRemaining.value > 0 || !shellRef.value?.isConfirmReady || (effectiveStepUp.value && !stepUpReady.value)) return
   submitting.value = true
   error.value = ''
   try {
     await guardActConfirm(ticket.value, {
       phrase: phrase.value || undefined,
-      step_up_code: stepUpCode.value || undefined,
-      step_up_method: stepUpCode.value ? stepUpMethod.value : undefined,
+      ...await prepareGuardStepUp(info.value, effectiveStepUp.value, stepUpMethod.value, stepUpCode.value, stepUpPassword.value),
     })
     if (info.value.cooldown_seconds && info.value.cooldown_seconds > 0) {
       startCooldown(info.value.cooldown_seconds)
@@ -149,7 +177,16 @@ async function submit() {
     }
   } catch (err) {
     error.value = errorMessage(err)
+    const response = (err as { response?: { status?: number; data?: { code?: string } } })?.response
+    const code = response?.data?.code
+    stepUpEnrollmentError.value = code === 'GUARD_STEP_UP_ENROLLMENT_REQUIRED'
+    stepUpTokenInvalid.value = code === 'GUARD_STEP_UP_TOKEN_INVALID'
+    challengeUnavailable.value = stepUpTokenInvalid.value
+      || response?.status === 410
+      || /确认挑战已过期|确认链接已失效|确认链接已过期或已使用/.test(error.value)
   } finally {
+    stepUpPassword.value = ''
+    stepUpCode.value = ''
     submitting.value = false
   }
 }
@@ -164,6 +201,8 @@ function handleEnterKey(event: KeyboardEvent) {
 }
 
 function cancel() {
+  stepUpPassword.value = ''
+  stepUpCode.value = ''
   clearCooldownTimer()
   router.back()
 }

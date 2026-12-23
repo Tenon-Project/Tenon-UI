@@ -105,6 +105,23 @@ describe('node_list_layout', () => {
     mocks.enable2FA = false
   })
 
+  it('刷新当前页，卸载时取消未完成的刷新', async () => {
+    vi.useFakeTimers()
+    try {
+      mocks.getNodeListApi.mockResolvedValueOnce({data:{currentPage:1,maxPage:1,list:[]}})
+        .mockReturnValueOnce(new Promise(() => {}))
+      const wrapper = mount(NodeListLayout, {global:{mocks:{$t:(key:string)=>key},stubs}})
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(mocks.getNodeListApi).toHaveBeenCalledTimes(2)
+      const [query, signal] = mocks.getNodeListApi.mock.calls[1]
+      expect(query).toEqual(mocks.getNodeListApi.mock.calls[0][0])
+      wrapper.unmount()
+      expect(signal.aborted).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('restores saved filters and page when returning to the node list', async () => {
     localStorage.setItem('tenon:node-list-state', JSON.stringify({
       params: { search: 'tag:prod', status: ['online'] },

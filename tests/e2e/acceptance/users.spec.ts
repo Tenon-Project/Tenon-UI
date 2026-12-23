@@ -143,7 +143,7 @@ test.describe('@users 用户管理', () => {
     const userTable = page.locator('table tbody tr')
     const deadline = Date.now() + 20_000
     while (Date.now() < deadline) {
-      if (/\/error\/403$/.test(page.url())) {
+      if (await page.locator('.error-code').filter({ hasText: '403' }).isVisible()) {
         break
       }
       if (await userTable.first().isVisible().catch(() => false)) {
@@ -151,8 +151,8 @@ test.describe('@users 用户管理', () => {
       }
       await page.waitForTimeout(300)
     }
-    // 路由守卫按权限重定向到 /error/403
-    await expect(page).toHaveURL(/\/error\/403$/, { timeout: 5_000 })
+    await expect(page).toHaveURL('/admin/users')
+    await expect(page.locator('.error-code')).toHaveText('403')
     await expect(page.getByText(/无权访问此页面|Forbidden/i)).toBeVisible()
   })
 })

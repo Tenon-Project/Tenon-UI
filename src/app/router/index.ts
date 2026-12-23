@@ -130,8 +130,18 @@ const routes: RouteRecordRaw[] = [
       pass_bind_two_factor: true
     }
   },
-  {path: '/:pathMatch(.*)*', redirect: '/error/404'}
+  {
+    path: '/:pathMatch(.*)*',
+    component: ErrorView,
+    meta: { titleKey: 'routes.error', pass_login: true, routeError: 404 },
+  }
 ]
+
+function showRouteError(to: RouteLocationNormalized, code: number) {
+  to.meta.routeError = code
+  to.meta.titleKey = 'routes.error'
+  updateDocumentTitle(to)
+}
 
 export function createAppRouter() {
 const router = createRouter({
@@ -182,7 +192,8 @@ router.beforeEach(async (to, from, next) => {
   } catch {
     webConfigStore.serverConfig.installed = null
     if (to.name === 'install') {
-      return next('/error/500')
+      showRouteError(to, 500)
+      return next()
     }
     return next()
   }
@@ -202,7 +213,8 @@ router.beforeEach(async (to, from, next) => {
     if (await userStore.login_status()) return next()
   } catch {
     if (tokenStorage.getAccess()) {
-      return from.matched.length ? next(false) : next('/error/500')
+      showRouteError(to, 500)
+      return next()
     }
   }
   return await next(buildLoginRedirect(to))
@@ -213,17 +225,15 @@ router.beforeEach(async (to, from, next) => {
   if (allowsAnonymousAccess(to)) {
     return await next()
   }
+  if (to.meta.routeError) return next()
   await webConfigStore.updateServerConfig(false).catch(() => null)
   await next()
 })
 
 router.beforeEach((to, from, next) => {
   const permission = to.meta.permission as any
-  if (permission && !hasPermission(permission, to)) {
-    next("/error/403")
-  } else {
-    next()
-  }
+  if (!to.meta.routeError && permission && !hasPermission(permission, to)) showRouteError(to, 403)
+  next()
 });
 
 const authorizationRevision = createAuthorizationRevision(() => JSON.stringify([userStore.init, userStore.id, [...userStore.permissions].sort(), authenticationRevision.value]))
@@ -237,9 +247,12 @@ const resolvePluginNavigation = createPluginPageNavigationResolver({
 })
 
 router.beforeEach(async (to, from, next) => {
-  if (to.name !== 'pluginPage' && !to.meta.pluginPage) return next()
+  if (to.meta.routeError || (to.name !== 'pluginPage' && !to.meta.pluginPage)) return next()
   const pluginIdParam = String(to.params.pluginId || '')
-  if (!pluginIdParam) return next('/error/404')
+  if (!pluginIdParam) {
+    showRouteError(to, 404)
+    return next()
+  }
   try {
     const targetRoute = to.path
     const isDefaultPluginPage = to.name === 'pluginPage'
@@ -248,20 +261,25 @@ router.beforeEach(async (to, from, next) => {
       path: targetRoute,
       isDefaultPluginPage,
     }, { pluginId: String(from.params.pluginId || ''), path: from.path })
-    if (!found) return next('/error/404')
+    if (!found) {
+      showRouteError(to, 404)
+      return next()
+    }
     to.meta.pluginPageComponent = found
     // 插件声明了 menu_title_key 时交给 updateDocumentTitle 走 i18n；否则保持原回退链。
     to.meta.titleKey = typeof found.menu_title_key === 'string' ? found.menu_title_key.trim() : ''
     to.meta.title = found.menu_title || found.title || found.component_name
     updateDocumentTitle(to)
     return next()
-  } catch {
-    return next('/error/404')
+  } catch (error) {
+    const status = (error as { response?: { status?: number } } | null)?.response?.status
+    showRouteError(to, status && [403, 404, 502, 504].includes(status) ? status : 500)
+    return next()
   }
 })
 
 router.beforeEach((to, from, next) => {
-  if (allowsAnonymousAccess(to)) {
+  if (to.meta.routeError || allowsAnonymousAccess(to)) {
     return next()
   }
   if (userStore.isNewUser && to.name !== 'init_user') {
@@ -271,7 +289,7 @@ router.beforeEach((to, from, next) => {
 })
 
 router.beforeEach(async (to, from, next) => {
-  if (allowsAnonymousAccess(to)) {
+  if (to.meta.routeError || allowsAnonymousAccess(to)) {
     return await next()
   }
   const forceBind = Boolean(webConfigStore.serverConfig?.forceTwoFactorBind)

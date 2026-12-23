@@ -131,13 +131,13 @@ export default defineComponent({
 .node-base-info {
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  gap: 18px;
 }
 
 .node-metrics {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 20px;
 }
 
 .metric {
@@ -175,7 +175,7 @@ export default defineComponent({
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
-  padding: 8px 10px;
+  padding: 12px 14px;
   border-radius: 8px;
   background: rgba(var(--v-theme-on-surface), 0.03);
 }
@@ -183,7 +183,7 @@ export default defineComponent({
 .node-fact {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 5px;
   min-width: 0;
 }
 
@@ -193,7 +193,7 @@ export default defineComponent({
 
 .node-fact__label {
   color: var(--sm-muted);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.3;
   white-space: nowrap;
   overflow: hidden;
@@ -215,7 +215,7 @@ export default defineComponent({
   align-items: center;
   gap: 6px;
   min-width: 0;
-  min-height: 28px;
+  min-height: 34px;
   padding: 0 8px;
   border: 0;
   border-radius: 6px;

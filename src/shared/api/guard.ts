@@ -4,6 +4,9 @@
  * 对接 `/api/guard/*`。仅做请求与类型，不导入 UI 组件。
  */
 import axios from '@/shared/api/http'
+import type { AxiosRequestConfig } from 'axios'
+
+const guardConfirmationRequest: AxiosRequestConfig & { suppressErrorToast: boolean } = { suppressErrorToast: true }
 import { apiGuardPath } from '@/shared/api/paths'
 
 export type GuardOutcome = 'pass' | 'confirm' | 'approval' | 'deny'
@@ -136,7 +139,22 @@ export interface GuardPluginCardUiPayload {
   sha256: string
 }
 
-export interface GuardPreflightResult {
+/** Methods are selected by the server for this exact challenge, not by enrollment availability. */
+export interface GuardStepUpInfo {
+  step_up_methods?: string[]
+  step_up_enrollment_required?: boolean
+  step_up_password_token?: string | null
+}
+
+export interface GuardConfirmPayload {
+  phrase?: string
+  step_up_code?: string
+  step_up_method?: string
+  step_up_encrypted_password?: string
+  trust_seconds?: number
+}
+
+export interface GuardPreflightResult extends GuardStepUpInfo {
   outcome: GuardOutcome
   kind_id?: string
   risk: GuardRisk
@@ -316,17 +334,18 @@ export async function guardPreflight(payload: {
   return unwrap<GuardPreflightResult>(res)
 }
 
+/** 重新读取本人待确认挑战实际允许的验证方式。 */
+export async function guardConfirmStepUpInfo(challengeId: string): Promise<GuardStepUpInfo> {
+  const res = await axios.get(apiGuardPath(`/confirm/${challengeId}`), guardConfirmationRequest)
+  return unwrap<GuardStepUpInfo>(res)
+}
+
 /** 确认挑战。 */
 export async function guardConfirm(
   challengeId: string,
-  payload: {
-    phrase?: string
-    step_up_code?: string
-    step_up_method?: string
-    trust_seconds?: number
-  },
+  payload: GuardConfirmPayload,
 ): Promise<GuardReceipt> {
-  const res = await axios.post(apiGuardPath(`/confirm/${challengeId}`), payload)
+  const res = await axios.post(apiGuardPath(`/confirm/${challengeId}`), payload, guardConfirmationRequest)
   return unwrap<GuardReceipt>(res)
 }
 
@@ -514,7 +533,7 @@ export async function guardSavePolicy(payload: {
 }
 
 /** 离线确认票据信息。 */
-export async function guardActInfo(ticket: string): Promise<{
+export async function guardActInfo(ticket: string): Promise<GuardStepUpInfo & {
   id: string
   kind_id: string
   summary: string
@@ -527,7 +546,7 @@ export async function guardActInfo(ticket: string): Promise<{
   plugin_card_ui?: GuardPluginCardUiMeta | null
   payload_hash: string
 }> {
-  const res = await axios.get(apiGuardPath(`/act/${ticket}`))
+  const res = await axios.get(apiGuardPath(`/act/${ticket}`), guardConfirmationRequest)
   return unwrap(res)
 }
 
@@ -546,8 +565,8 @@ export async function guardPluginCardUi(
 /** 离线确认提交。 */
 export async function guardActConfirm(
   ticket: string,
-  payload: { phrase?: string; step_up_code?: string; step_up_method?: string; trust_seconds?: number },
+  payload: GuardConfirmPayload,
 ): Promise<GuardReceipt> {
-  const res = await axios.post(apiGuardPath(`/act/${ticket}`), payload)
+  const res = await axios.post(apiGuardPath(`/act/${ticket}`), payload, guardConfirmationRequest)
   return unwrap<GuardReceipt>(res)
 }

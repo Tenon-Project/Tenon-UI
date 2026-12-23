@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onBeforeMount } from 'vue'
+import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppMotion from '@/components/common/AppMotion.vue'
@@ -7,8 +7,10 @@ import AppMotion from '@/components/common/AppMotion.vue'
 const route = useRoute()
 const { t } = useI18n()
 
-const errorMessage = ref<string>('')
-const errorCode = ref<number | null>(null)
+const errorCode = computed(() => Number(route.meta.routeError ?? route.params.errorCode) || null)
+function retry() {
+  window.location.reload()
+}
 
 const errorIcon = computed(() => {
   switch (errorCode.value) {
@@ -32,30 +34,14 @@ const errorColor = computed(() => {
   }
 })
 
-onBeforeMount(() => {
-  errorCode.value = Number(route.params.errorCode)
-  if (isNaN(errorCode.value)) {
-    errorCode.value = null
-  }
-
+const errorMessage = computed(() => {
   switch (errorCode.value) {
-    case 403:
-      errorMessage.value = t('error.forbidden', '无权访问此页面')
-      break
-    case 404:
-      errorMessage.value = t('error.notFound', '抱歉，页面未找到')
-      break
-    case 500:
-      errorMessage.value = t('error.internalServerError', '服务器内部错误')
-      break
-    case 502:
-      errorMessage.value = t('error.badGateway', '网关错误')
-      break
-    case 504:
-      errorMessage.value = t('error.gatewayTimeout', '网关超时')
-      break
-    default:
-      errorMessage.value = t('error.occurred', '抱歉，发生了一些错误')
+    case 403: return t('error.forbidden')
+    case 404: return t('error.notFound')
+    case 500: return t('error.internalServerError')
+    case 502: return t('error.badGateway')
+    case 504: return t('error.gatewayTimeout')
+    default: return t('error.occurred')
   }
 })
 </script>
@@ -75,18 +61,12 @@ onBeforeMount(() => {
         <h2 class="error-message text-medium-emphasis">{{ errorMessage }}</h2>
       </div>
       
-      <v-btn
-        color="primary"
-        variant="elevated"
-        size="large"
-        rounded="lg"
-        to="/"
-        prepend-icon="mdi-home"
-        class="mt-4"
-        elevation="2"
-      >
-        返回首页
-      </v-btn>
+      <div class="d-flex flex-wrap justify-center ga-3 mt-4">
+        <v-btn v-if="route.meta.routeError" color="primary" rounded="lg" prepend-icon="mdi-refresh" @click="retry">
+          {{ t('common.actions.retry') }}
+        </v-btn>
+        <v-btn variant="tonal" rounded="lg" to="/" prepend-icon="mdi-home">返回首页</v-btn>
+      </div>
       
       </div>
     </AppMotion>

@@ -1,25 +1,16 @@
 <template>
   <div class="agent-chat-dock">
-    <v-tooltip
-      v-if="showLauncher && !opened && route?.name !== 'agent'"
-      location="left"
-      :text="t('agent.chat.open') || 'AI助手'"
+    <button
+      v-if="showLauncher && !opened"
+      type="button"
+      class="agent-chat-dock__launcher agent-chat-dock__launcher--floating"
+      :aria-label="t('agent.chat.open')"
+      :title="t('agent.chat.open')"
+      aria-haspopup="dialog"
+      @click="emit('update:opened', true)"
     >
-      <template #activator="{ props: tooltipProps }">
-        <v-btn
-          v-bind="tooltipProps"
-          class="agent-chat-dock__launcher agent-chat-dock__launcher--floating"
-          color="primary"
-          icon
-          size="large"
-          :aria-label="t('agent.chat.open') || 'AI助手'"
-          @click="openDock"
-        >
-          <v-icon icon="mdi-robot-outline" />
-        </v-btn>
-      </template>
-    </v-tooltip>
-
+      <AgentLauncherIcon />
+    </button>
     <Teleport to="body">
       <Transition name="agent-dock">
         <section
@@ -45,7 +36,7 @@
             :aria-label="t('agent.workspace.dockTitle') || 'AI助手'"
             @click="toggleMinimized"
           >
-            <v-icon icon="mdi-robot-outline" />
+            <AgentLauncherIcon />
             <span>{{ t('agent.workspace.dockTitle') || 'AI助手' }}</span>
           </button>
           <AgentWorkspace
@@ -70,26 +61,24 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useTheme } from 'vuetify'
 import { agentApiPath } from '@/shared/api/paths'
-import {useRoute} from 'vue-router'
 import { AGENT_WINDOW_STORAGE_KEY } from './services/layoutPersistence.ts'
 import { useWindowDragResize } from './composables/useWindowDragResize.ts'
 import AgentWorkspace from './workspace/AgentWorkspace.vue'
+import AgentLauncherIcon from '@/components/agent/AgentLauncherIcon.vue'
 
 const FRAME_STORAGE_KEY = AGENT_WINDOW_STORAGE_KEY
 
 const props = withDefaults(defineProps<{
   /** 接口前缀；默认对齐后端模块清单声明的 `api/agent/`。 */
   apiBase?: string
-  opened?: boolean
-  showLauncher?: boolean
+  opened: boolean
+  showLauncher: boolean
 }>(), {
   apiBase: agentApiPath(),
-  opened: undefined,
-  showLauncher: true,
 })
 
 const emit = defineEmits<{
@@ -97,16 +86,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const route=useRoute()
 const theme = useTheme()
-const localOpened = ref(false)
-const opened = computed({
-  get: () => (props.opened !== undefined ? props.opened : localOpened.value),
-  set: (value: boolean) => {
-    localOpened.value = value
-    emit('update:opened', value)
-  },
-})
 const dockThemeClass = computed(() => theme.global.current.value.dark ? 'v-theme--dark' : 'v-theme--light')
 const {
   frame,
@@ -119,28 +99,52 @@ const {
   toggleMinimized,
 } = useWindowDragResize()
 
-watch(opened, (isOpen) => {
+watch(() => props.opened, (isOpen) => {
   if (isOpen) frame.value.minimized = false
 })
 
-function openDock() {
-  frame.value.minimized = false
-  opened.value = true
-}
-
 function closeDock() {
   frame.value.minimized = false
-  opened.value = false
+  emit('update:opened', false)
 }
 </script>
 
 <style scoped>
 .agent-chat-dock__launcher--floating {
   position: fixed;
-  right: 20px;
+  right: calc(20px + env(safe-area-inset-right, 0px));
   bottom: calc(20px + env(safe-area-inset-bottom, 0px));
-  z-index: 2400;
-  box-shadow: 0 6px 18px rgba(24, 24, 27, 0.16);
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgb(var(--v-theme-surface));
+  border: 1px solid rgba(var(--v-theme-on-surface), .14);
+  color: rgba(var(--v-theme-on-surface), .78);
+  box-shadow: 0 2px 6px #10182812;
+  transition: color 150ms ease, border-color 150ms ease;
+}
+
+.agent-chat-dock__launcher--floating :deep(svg) {
+  width: 22px;
+  height: 22px;
+  --agent-spark: rgb(var(--v-theme-primary));
+}
+
+.agent-chat-dock__launcher--floating:is(:hover, :focus-visible) {
+  color: rgb(var(--v-theme-primary));
+  border-color: currentColor;
+}
+
+.agent-chat-dock__launcher--floating:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+@media (pointer: coarse) {
+  .agent-chat-dock__launcher--floating { width: 44px; height: 44px; }
 }
 
 .agent-chat-dock__frame {
@@ -253,13 +257,6 @@ function closeDock() {
 }
 
 @media (max-width: 767px) {
-  .agent-chat-dock__launcher--floating {
-    right: 14px;
-    bottom: calc(24px + env(safe-area-inset-bottom, 0px));
-    top: auto;
-    transform: none;
-  }
-
   /* 移动端全屏：用 dvh 避免地址栏收起时底部被裁切，并让出安全区。 */
   .agent-chat-dock__frame {
     inset: 0 !important;

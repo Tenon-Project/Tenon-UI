@@ -27,6 +27,33 @@ async function mockUnhandledApiFallback(page: Page) {
 }
 
 test.describe('Route permissions', () => {
+  test('unknown routes keep the full address across reloads', async ({ page }) => {
+    const path = '/missing-page?tab=history#item'
+    await page.goto(path)
+    await expect(page.locator('.error-code')).toHaveText('404')
+    await expect(page).toHaveURL(path)
+    await page.reload()
+    await expect(page.locator('.error-code')).toHaveText('404')
+    await expect(page).toHaveURL(path)
+  })
+
+  test('retry checks installation status again at the original address', async ({ page }) => {
+    await mockUnhandledApiFallback(page)
+    let recovered = false
+    await page.route('**/api/install/status**', route => route.fulfill({
+      status: recovered ? 200 : 500,
+      json: recovered ? { status: 1, installed: true, data: { installed: true } } : { status: 0 },
+    }))
+    const path = '/install?step=1#setup'
+    await page.goto(path)
+    await expect(page.locator('.error-code')).toHaveText('500')
+    await expect(page).toHaveURL(path)
+    recovered = true
+    await page.locator('.error-content button').click()
+    await expect(page).toHaveURL(/\/login/)
+    await expect(page.locator('.error-code')).toHaveCount(0)
+  })
+
   test('unauthenticated user redirects to login', async ({ page }) => {
     await page.goto('/')
     await expect(page).toHaveURL(/login/)
@@ -75,9 +102,23 @@ test.describe('Route permissions', () => {
     }))
     await seedLimitedAuth(page)
 
+    const target = '/admin/settings?tab=security#access'
+    let unavailable = true
+    await page.route('**/api/users/me**', route => unavailable
+      ? route.fulfill({ status: 500, json: { status: 0 } })
+      : route.fallback())
+    await page.goto(target)
+    await expect(page.locator('.error-code')).toHaveText('500')
+    await expect(page).toHaveURL(target)
+    unavailable = false
+    await page.reload()
+    await expect(page.locator('.error-code')).toHaveText('403')
+    await expect(page).toHaveURL(target)
+    await expect(page.locator('.setting-shell')).toHaveCount(0)
+
     for (const path of ['/admin/settings', '/node_manager/playbooks', '/node_manager/drift', '/node_manager/cluster/maintenance', '/node_manager/node#node-e2e-1']) {
       await page.goto(path)
-      await expect(page).toHaveURL(/\/error\/403/)
+      await expect(page).toHaveURL(path)
       await expect(page.getByText('403')).toBeVisible()
     }
   })

@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useLocale } from 'vuetify'
+import { useDisplay, useLocale } from 'vuetify'
 import { useI18n } from 'vue-i18n'
 import { getVuetifyLocale, LOCALES, setLocale } from '@/i18n'
 import type { SupportedLocale } from '@/i18n'
+
+defineProps<{ menuItem?: boolean }>()
+const { smAndDown } = useDisplay()
+const emit = defineEmits<{ selected: [] }>()
 
 const { t, locale } = useI18n()
 const vuetifyLocale = useLocale()
@@ -22,13 +26,24 @@ function isCurrentLocale(value: SupportedLocale) {
 function changeLocale(nextLocale: SupportedLocale) {
   const normalizedLocale = setLocale(nextLocale)
   vuetifyLocale.current.value = getVuetifyLocale(normalizedLocale)
+  emit('selected')
 }
 </script>
 
 <template>
-  <v-menu location="bottom end" :offset="8" content-class="language-toggle-menu">
+  <v-menu :location="menuItem && !smAndDown ? 'start' : 'bottom end'" max-width="calc(100vw - 24px)" :offset="8" content-class="language-toggle-menu">
     <template #activator="{ props }">
-      <v-tooltip location="bottom" :text="t('language.label')">
+      <v-list-item
+        v-if="menuItem"
+        v-bind="props"
+        role="menuitem"
+        prepend-icon="mdi-translate"
+        :title="t('language.label')"
+        :subtitle="items.find(item => item.value === currentValue)?.title"
+        append-icon="mdi-chevron-right"
+        data-test="language-toggle-button"
+      />
+      <v-tooltip v-else location="bottom" :text="t('language.label')">
         <template #activator="{ props: tooltipProps }">
           <v-btn
             v-bind="{ ...props, ...tooltipProps }"
@@ -44,7 +59,8 @@ function changeLocale(nextLocale: SupportedLocale) {
     <v-list
       class="language-toggle-list"
       density="comfortable"
-      min-width="280"
+      width="280"
+      max-width="calc(100vw - 24px)"
       :aria-label="t('language.label')"
       role="listbox"
       data-test="language-toggle-list"

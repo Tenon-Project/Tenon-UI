@@ -369,6 +369,7 @@ test('顶部审批铃铛点击条目跳转 ?request= 并自动打开详情，且
   await page.reload()
   await expect(page.locator('.v-application')).toBeVisible()
 
+  await page.locator('[data-test="user-info-menu-button"]').click()
   await page.locator('[data-test="guard-inbox-bell"]').click()
   const compactRow = page.locator('[data-test="guard-compact-row"]').first()
   await expect(compactRow).toBeVisible()

@@ -1,4 +1,5 @@
-import { defineModule, canAny } from '../../app/modules'
+import { defineModule } from '../../app/modules/defineModule'
+import { canAny } from '../../app/modules/permissions'
 import appbar_default from '../../components/header/AppBar_Btn/default.vue'
 
 /**
@@ -42,9 +43,12 @@ export const agentModule = defineModule({
       meta: {
         titleKey: 'routes.agentSettings',
         permission: canAny('agent.use','agent.manage', 'agent.skill.manage', 'agent.mcp.manage'),
-        // 管理面入口放「系统」分组，与设置中心、审计、插件管理同组：
-        // 供应商凭据与 Skill/MCP 都是全局配置，不属于日常运维主流程。
-        menu: { id: 'admin.agentSettings', icon: 'mdi-robot-confused-outline', order: 94, section: 'system' },
+        settingsEmbed: {
+          section: 'host',
+          order: 85,
+          permission: ['agent.manage', 'agent.skill.manage', 'agent.mcp.manage'],
+          component: () => import('../../views/agent/AIConfig.vue'),
+        },
       },
     },
   ],
@@ -56,15 +60,6 @@ export const agentModule = defineModule({
       route: '/agent',
       permission: 'agent.use',
       order: 5,
-    },
-    {
-      id: 'admin.agentSettings',
-      label: 'routes.agentSettings',
-      icon: 'mdi-robot-confused-outline',
-      route: '/agent/settings',
-      // 数组语义是「任一命中即可」，与路由 meta 的 canAny 保持一致。
-      permission: ['agent.manage', 'agent.skill.manage', 'agent.mcp.manage'],
-      order: 94,
     },
   ],
   permissions: ['agent.use', 'agent.manage'],

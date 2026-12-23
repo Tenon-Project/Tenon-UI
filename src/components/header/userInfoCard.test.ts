@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   routerPush: vi.fn(),
+  logoutCurrentUser: vi.fn(async () => undefined),
   busEmit: vi.fn(),
   busOn: vi.fn(),
   busOff: vi.fn(),
@@ -38,6 +39,8 @@ vi.mock('vue3-eventbus', () => ({
   },
 }))
 
+vi.mock('@/scripts/utils/message', () => ({ default: { showSuccess: vi.fn() } }))
+
 vi.mock('@/scripts/utils/notice', () => ({
   default: { info: vi.fn() },
 }))
@@ -73,18 +76,25 @@ vi.mock('@/shared/session/user', () => ({
     userName: 'admin',
   }),
   refreshCurrentUser: mocks.refreshCurrentUser,
+  logoutCurrentUser: mocks.logoutCurrentUser,
 }))
 
 vi.mock('@/scripts/utils/webSocketUtil', () => ({
   withDownloadTicket: mocks.withDownloadTicket,
 }))
 
+vi.mock('@/components/header/HeaderAccountTools.vue', () => ({
+  default: { template: '<button data-test="tools-stub" @click="$emit(&quot;pending&quot;, 3)" />' },
+}))
+
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
+import { getUnreadCountApi } from '@/shared/api/message'
 import UserInfoCard from '@/components/header/userInfoCard.vue'
 import bus_constant from '@/scripts/constant/bus_constant'
 
 const stubs = {
+
   'v-menu': {
     template: '<div><slot name="activator" :props="{}" /><div data-test="menu-content"><slot /></div></div>',
   },
@@ -105,6 +115,7 @@ const stubs = {
     props: ['density', 'minWidth'],
   },
   'v-list-item': {
+    emits: ['click'],
     template: '<button type="button" role="menuitem" @click="$emit(\'click\')"><slot name="prepend" /><span>{{ title }}</span><slot name="append" /></button>',
     props: ['title'],
   },
@@ -112,9 +123,9 @@ const stubs = {
   'v-icon': { template: '<span :data-icon="icon" />', props: ['icon', 'size'] },
 }
 
-function mountMenu(unread = 12) {
+function mountMenu() {
   return mount(UserInfoCard, {
-    props: { previewState: { unread } },
+    props: { previewState: {} },
     global: {
       stubs,
       mocks: {
@@ -146,19 +157,20 @@ describe('userInfoCard', () => {
     mocks.createMessageNotificationStreamClient.mockReturnValue(mocks.streamClient)
   })
 
-  it('renders user menu entries and unread badge', async () => {
+  it('renders profile and logout without a duplicate messages entry', async () => {
     const wrapper = mountMenu()
     await nextTick()
 
     expect(wrapper.find('[aria-label="admin"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('admin')
     expect(wrapper.text()).toContain('个人信息')
-    expect(wrapper.text()).toContain('消息')
-    expect(wrapper.find('[data-content="12"]').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('消息')
+    expect(wrapper.find('[data-test="user-info-logout-item"]').exists()).toBe(true)
+    expect(wrapper.find('[data-model-value="false"]').exists()).toBe(true)
   })
 
   it('renders a generated avatar when the user has no uploaded avatar', async () => {
-    const wrapper = mountMenu(0)
+    const wrapper = mountMenu()
     await nextTick()
 
     expect(wrapper.find('.avatar').attributes('data-image')).toContain('data:image/svg+xml')
@@ -172,38 +184,25 @@ describe('userInfoCard', () => {
     expect(mocks.routerPush).toHaveBeenCalledWith({ name: 'userInfo' })
   })
 
-  it('routes to messages and emits bus event when message item is clicked', async () => {
+  it('surfaces pending security approvals separately from notifications', async () => {
     const wrapper = mountMenu()
-
-    await wrapper.find('[data-test="user-info-message-item"]').trigger('click')
-
-    expect(mocks.busEmit).toHaveBeenCalledWith(bus_constant.TO_MESSAGE)
-    expect(mocks.routerPush).toHaveBeenCalledWith({ name: 'message' })
+    await wrapper.find('[data-test="tools-stub"]').trigger('click')
+    expect(wrapper.find('[data-content="3"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="user-info-guard-badge"]').attributes('data-model-value')).toBe('true')
   })
 
-  it('does not render unread badge when unread count is empty', async () => {
-    const wrapper = mountMenu(0)
-    await nextTick()
-
-    expect(wrapper.find('[data-content="12"]').exists()).toBe(false)
-  })
-
-  it('does not connect message stream without an access token', async () => {
-    mocks.tokenStorageGetAccess.mockReturnValue(null)
-
+  it('does not subscribe to duplicate message notifications even when authenticated', async () => {
     mountLiveMenu()
     await nextTick()
-
+    expect(getUnreadCountApi).not.toHaveBeenCalled()
     expect(mocks.createMessageNotificationStreamClient).not.toHaveBeenCalled()
   })
 
-  it('connects message stream when an access token exists', async () => {
-    mountLiveMenu()
-    await nextTick()
-
-    expect(mocks.createMessageNotificationStreamClient).toHaveBeenCalledTimes(1)
-    expect(mocks.streamClient.onEvent).toHaveBeenCalled()
-    expect(mocks.streamClient.connect).toHaveBeenCalled()
+  it('logs out through the account menu', async () => {
+    const wrapper = mountMenu()
+    await wrapper.find('[data-test="user-info-logout-item"]').trigger('click')
+    expect(mocks.logoutCurrentUser).toHaveBeenCalledTimes(1)
+    expect(mocks.routerPush).toHaveBeenCalledWith({ name: 'login' })
   })
 
   it('refreshes the displayed avatar after avatar upload events', async () => {

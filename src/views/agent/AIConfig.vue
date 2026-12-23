@@ -67,8 +67,7 @@ function navigate(id:string):void {
 function discard():void {const action=pending;pending=null;dirty.value=false;confirmation.value?.close();action?.()}
 /** 保留编辑时也结束等待中的路由导航。 */
 function keepEditing():void {pending=null;routeDecision?.(false);routeDecision=null;confirmation.value?.close()}
-if(!props.dock) onBeforeRouteLeave((to,from)=>{
-  if(to.fullPath===from.fullPath) return true
+async function canLeaveSection():Promise<boolean> {
   if(busy.value) {notice.value=t('agent.settings.saving');return false}
   if(!dirty.value) return true
   return new Promise<boolean>(resolve=>{
@@ -76,14 +75,15 @@ if(!props.dock) onBeforeRouteLeave((to,from)=>{
     routeDecision=resolve
     void guard(()=>{routeDecision=null;resolve(true)})
   })
-})
+}
+if(!props.dock) onBeforeRouteLeave((to,from)=>to.fullPath===from.fullPath || canLeaveSection())
 /** 刷新与关闭窗口交由浏览器提供原生未保存提示。 */
 function beforeUnload(event:BeforeUnloadEvent):void {if(dirty.value || busy.value) {event.preventDefault();event.returnValue=''}}
 window.addEventListener('beforeunload',beforeUnload)
 watch(tabs,value=>{if(!value.some(item=>item.id===activeTab.value)) activeTab.value=value[0]?.id || ''},{immediate:true})
 watch(busy,value=>{if(!value) notice.value=''})
 onBeforeUnmount(()=>{window.removeEventListener('beforeunload',beforeUnload);keepEditing()})
-defineExpose({requestClose})
+defineExpose({requestClose,canLeaveSection})
 </script>
 <template>
   <div ref="surface" class="aui-root aui-settings" :class="{'aui-dark':theme.current.value.dark,'aui-settings--embedded':embedded,'aui-settings--dock':dock}" data-test="agent-settings">

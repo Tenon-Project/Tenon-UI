@@ -4,10 +4,14 @@ import { useI18n } from 'vue-i18n'
 import message from "@/scripts/utils/message"
 import { logoutCurrentUser } from "@/shared/session/user"
 
+defineProps<{ menuItem?: boolean }>()
+const emit = defineEmits<{ selected: [] }>()
+
 const router = useRouter()
 const { t } = useI18n()
 
 function logout() {
+  emit('selected')
   logoutCurrentUser().then(() => {
     message.showSuccess(null, t("header.logout.success"))
     router.push({ name: "login" })
@@ -16,7 +20,17 @@ function logout() {
 </script>
 
 <template>
-  <v-btn class="logout-btn" @click="logout()">
+  <v-list-item
+    v-if="menuItem"
+    role="menuitem"
+    class="user-info-menu__item"
+    rounded="lg"
+    prepend-icon="mdi-logout"
+    :title="t('header.logout.action')"
+    data-test="user-info-logout-item"
+    @click="logout()"
+  />
+  <v-btn v-else class="logout-btn" @click="logout()">
     <template v-slot:prepend>
       <v-icon icon="mdi:mdi-logout"></v-icon>
     </template>

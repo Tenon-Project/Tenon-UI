@@ -56,11 +56,16 @@ import WorkerDLQ from './WorkerDLQ.vue'
 
 const stubs = {
   'v-container': { template: '<main><slot /></main>' },
-  'v-btn': { template: '<button @click="$emit(\'click\')"><slot /></button>' },
+  'v-btn': { emits: ['click'], template: '<button @click="$emit(\'click\')"><slot /></button>' },
   'v-icon': { template: '<i />' },
   'v-alert': { template: '<div role="alert"><slot /></div>' },
   'v-chip': { template: '<span><slot /></span>' },
   'v-empty-state': { props: ['title'], template: '<div data-testid="empty-state">{{ title }}</div>' },
+  'v-dialog': { props: ['modelValue'], template: '<div v-if="modelValue" role="dialog"><slot /></div>' },
+  'v-card': { template: '<div><slot /></div>' },
+  'v-card-text': { template: '<div><slot /></div>' },
+  'v-card-actions': { template: '<div><slot /></div>' },
+  'v-spacer': true,
   'v-pagination': { props: ['modelValue', 'length'], template: '<nav data-testid="dlq-pagination">{{ length }}</nav>' },
   'v-data-table': {
     props: ['items'],
@@ -74,6 +79,7 @@ const stubs = {
           <slot name="item.failed_at" :item="item">{{ item.failed_at }}</slot>
           |
           {{ item.task_id }}|{{ item.error }}
+          <slot name="item.actions" :item="item" />
         </div>
       </section>
     `,
@@ -162,6 +168,8 @@ describe('WorkerDLQ', () => {
 
     const wrapper = await mountPage()
 
+    expect(wrapper.find('details').attributes('open')).toBeUndefined()
+    expect(wrapper.find('[data-test="worker-list-panel"]').element.compareDocumentPosition(wrapper.find('details').element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(wrapper.text()).toContain('workers.dlq.stats.runtime')
     expect(wrapper.text()).toContain('workers.dlq.modes.embedded')
     expect(wrapper.text()).toContain('默认 · 遥测数据')
@@ -193,6 +201,42 @@ describe('WorkerDLQ', () => {
     const wrapper = await mountPage()
 
     expect(wrapper.text()).not.toContain('task-old')
+  })
+
+
+  it('preserves the complete handler list, not merely a preview', async () => {
+    const fixture = (await mocks.getWorkerStatsApi()).data
+    fixture.handlers = Array.from({ length: 18 }, (_, i) => `worker.handler.${i}`)
+    fixture.handler_count = 18
+    mocks.listWorkerDLQApi.mockResolvedValue({ data: { list: [], maxPage: 0, currentPage: 1 } })
+    const wrapper = await mountPage()
+    expect(wrapper.findAll('.worker-handler-row')).toHaveLength(18)
+    expect(wrapper.text()).toContain('worker.handler.17')
+  })
+
+  it('opens full task details and preserves existing retry and acknowledge endpoints', async () => {
+    mocks.listWorkerDLQApi.mockResolvedValue({ data: { list: [{
+      task_id:'task-actions', task_type:'plugin.node_bundle.sync', queue:'default', status:'failed',
+      attempts:3, failed_at:'2026-07-13T17:25:03.674594', error:'full error text', payload:{longValue:'完整数据'},
+    }], maxPage: 1, currentPage: 1 } })
+    const wrapper = await mountPage()
+    await wrapper.find('[data-test="worker-task-details"]').trigger('click')
+    expect(wrapper.find('[role="dialog"]').text()).toContain('完整数据')
+    expect(wrapper.find('[role="dialog"]').text()).toContain('full error text')
+    await wrapper.find('[data-test="worker-retry"]').trigger('click')
+    await flushPromises()
+    expect(mocks.retryWorkerDLQApi).toHaveBeenCalledWith('task-actions')
+    await wrapper.find('[data-test="worker-ack"]').trigger('click')
+    await flushPromises()
+    expect(mocks.ackWorkerDLQApi).toHaveBeenCalledWith('task-actions')
+  })
+
+  it('still presents failed records when runtime stats cannot load', async () => {
+    mocks.getWorkerStatsApi.mockRejectedValue(new Error('unavailable'))
+    mocks.listWorkerDLQApi.mockResolvedValue({ data: { list: [{ task_id:'important-record', task_type:'test', payload:{}, queue:'default', status:'failed', error:'failed' }], maxPage:1,currentPage:1 } })
+    const wrapper = await mountPage()
+    expect(wrapper.text()).toContain('important-record')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true)
   })
 
   it('does not display a raw transport error from worker administration APIs', async () => {

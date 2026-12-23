@@ -1401,14 +1401,10 @@ describe('setting_layout', () => {
     expect(navTexts.some((text: string) => text.includes('登录与安全'))).toBe(true)
     expect(navTexts.some((text: string) => text.includes('站点名称'))).toBe(false)
     expect(navTexts.some((text: string) => text.includes('账户保护'))).toBe(false)
-    // 插件配置分组：schema 设置段与 config_entry 页面并列
     expect(navTexts.some((text: string) => text.includes('示例 Agent 插件'))).toBe(true)
-    expect(navTexts.some((text: string) => text.includes('Agent 示例配置'))).toBe(true)
+    expect(navTexts.some((text: string) => text.includes('Agent 示例配置'))).toBe(false)
     expect(navTexts.some((text: string) => text.includes('SCM 示例配置'))).toBe(true)
     expect(navTexts.some((text: string) => text.includes('禁用配置'))).toBe(false)
-    // 分组顺序：插件设置段 → config_entry 页面
-    const groupOrder = navTexts.filter((text: string) => ['示例 Agent 插件', 'Agent 示例配置'].includes(text))
-    expect(groupOrder).toEqual(['示例 Agent 插件', 'Agent 示例配置'])
     // 导航统一无图标风格
     expect(navItems.every((node: any) => !node.find('span').exists())).toBe(true)
 
@@ -1430,23 +1426,31 @@ describe('setting_layout', () => {
     await nextTick()
     expect(wrapper.text()).toContain('默认连接器')
 
-    // config_entry 入口选中后：内容区切换为插件分支（标题为插件配置入口名称），
-    // 系统设置字段表单不再渲染
-    const agentConfigItem = navItems.find((node: any) => node.text().includes('Agent 示例配置'))
+    expect(wrapper.find('[pluginid="sample-agent"]').exists() || wrapper.text().includes('sample-agent')).toBe(true)
+    const agentConfigItem = navItems.find((node: any) => node.text().includes('SCM 示例配置'))
     if (!agentConfigItem) throw new Error('未找到插件配置入口')
     await agentConfigItem.trigger('click')
     await nextTick()
     const configHeadings = wrapper.findAll('.settings-section-heading__title')
-    expect(configHeadings.some((node: any) => node.text() === 'Agent 示例配置')).toBe(true)
+    expect(configHeadings.some((node: any) => node.text() === 'SCM 示例配置')).toBe(true)
     expect(wrapper.findAll('.setting-field').length).toBe(0)
   })
 
-  const embedRoute = (options: { permission?: string, titleKey: string }) => ({
+  const embedRoute = (options: { permission?: string | string[], titleKey: string }) => ({
     path: '/admin/settings/embed-x',
     components: { default: () => Promise.resolve({ render: () => null }) },
     meta: {
       settingsEmbed: { order: 96, section: 'plugin_configs', titleKey: options.titleKey, ...({ permission: options.permission } as object) },
     },
+  })
+
+  it.each(['agent.skill.manage', 'agent.use'])('按任一管理权限过滤内嵌分区 %s', async held => {
+    mocks.embedRoutes = [embedRoute({permission: ['agent.manage', 'agent.skill.manage'], titleKey: 'routes.agentSettings'})]
+    mocks.hasPermission.mockImplementation(code => code === held)
+    const wrapper = mountLayout()
+    await settle()
+    expect(wrapper.findAll('.setting-sidebar__item').some(node => node.text().includes('routes.agentSettings'))).toBe(held === 'agent.skill.manage')
+    wrapper.unmount()
   })
 
   it('shows an embed nav item only when the declared permission is held', async () => {

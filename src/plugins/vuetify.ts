@@ -18,19 +18,10 @@ import {en, ja, zhHans, zhHant} from 'vuetify/locale'
 import {getVuetifyLocale} from '@/i18n'
 import { darkSemanticColors, lightSemanticColors } from '@/plugins/themeColors'
 
-const THEME_STORAGE_KEY = 'tenon-theme'
-
-function getInitialTheme() {
-  if (typeof window === 'undefined') return 'light'
-
-  const savedTheme = window.localStorage.getItem(THEME_STORAGE_KEY)
-  if (savedTheme === 'light' || savedTheme === 'dark') return savedTheme
-
-  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
-}
+import { themePreference } from '@/shared/theme/preference'
 
 // https://vuetifyjs.com/en/introduction/why-vuetify/#feature-guides
-export default createVuetify({
+const vuetify = createVuetify({
   blueprint: md3,
   defaults: {
     VTextField: {
@@ -98,7 +89,7 @@ export default createVuetify({
   },
   directives,
   theme: {
-    defaultTheme: getInitialTheme() || 'light',
+    defaultTheme: themePreference.resolved.value,
     themes: {
       light: {
         colors: {
@@ -135,3 +126,9 @@ export default createVuetify({
     },
   },
 })
+
+// Resolve the first paint before mount, then track the system for the app lifetime.
+const disconnectThemePreference = themePreference.connect(value => vuetify.theme.change(value))
+if (import.meta.hot) import.meta.hot.dispose(disconnectThemePreference)
+
+export default vuetify

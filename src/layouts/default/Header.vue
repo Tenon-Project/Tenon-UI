@@ -6,23 +6,20 @@
 
     <v-app-bar-title>{{ $default_title }}</v-app-bar-title>
     <template v-slot:append>
+      <template v-if="!hasAccountMenu">
       <plugin-app-bar-widgets v-if="showSidebar" />
-      <v-tooltip v-if="showAgentLauncher" location="bottom" :text="$t('agent.chat.open') || 'AI助手'">
-        <template #activator="{ props: tooltipProps }">
-          <v-btn
-            v-bind="tooltipProps"
-            class="agent-chat-dock__launcher"
-            icon="mdi-robot-outline"
-            variant="text"
-            :aria-label="$t('agent.chat.open') || 'AI助手'"
-            @click="emit('open-agent')"
-          />
-        </template>
-      </v-tooltip>
       <motion-preference-toggle v-if="showSidebar || $route.meta.pass_login"/>
       <theme-toggle v-if="showSidebar || $route.meta.pass_login"/>
       <language-toggle/>
-      <router-view name="appBarBtn"></router-view>
+      </template>
+      <router-view v-if="hasAccountMenu" name="appBarBtn" v-slot="{ Component }">
+        <component :is="Component"
+          :show-agent="showAgentLauncher"
+          :show-preferences="showSidebar || Boolean($route.meta.pass_login)"
+          :show-plugins="showSidebar"
+          @open-agent="emit('open-agent')"
+        />
+      </router-view>
     </template>
   </v-app-bar>
   <header_sidebar
@@ -59,7 +56,8 @@ const { mdAndDown } = useDisplay()
 
 const isRouteReady = computed<boolean>(() => route.matched.length > 0)
 const showAppBar = computed<boolean>(() => isRouteReady.value && !route.meta.hide_app_bar)
-const showSidebar = computed<boolean>(() => isRouteReady.value && !route.meta.hide_sidebar)
+const showSidebar = computed<boolean>(() => isRouteReady.value && !route.meta.hide_sidebar && !route.meta.routeError)
+const hasAccountMenu = computed(() => !route.meta.routeError && route.matched.some(record => Boolean(record.components?.appBarBtn)))
 const isMobile = computed<boolean>(() => mdAndDown.value)
 
 watch(isMobile, (value: boolean) => {

@@ -140,6 +140,11 @@ export default deepMergeLocale({
     ja: '日本語',
   },
   theme: {
+    label: '外观主题',
+    light: '亮色',
+    dark: '暗色',
+    system: '跟随系统',
+    current: '当前主题：{preference}',
     switchToDark: '切换到暗色模式',
     switchToLight: '切换到浅色模式',
   },
@@ -533,7 +538,7 @@ export default deepMergeLocale({
   agent: {
     extensions: {unavailableTools:'部分工具已不可用，请重新选择。',removeUnavailable:'移除不可用工具'},
     sessions: {"copy-id":"复制会话 ID","rename":"重命名","pin":"置顶会话","unpin":"取消置顶","pinned":"置顶","archive":"归档会话","unarchive":"取消归档","fork":"分叉会话","share":"分享","delete":"删除会话","conversations":"会话","archived":"已归档","listScope":"会话范围","loadMore":"加载更多会话","archivedNotice":"此会话已归档","idCopied":"会话 ID 已复制","actionDone":"操作已完成","actionFailed":"会话操作失败","copyFailed":"无法访问剪贴板，请检查浏览器权限","shareCreated":"分享链接已创建","shareLinkCopied":"分享链接已复制","expires":"有效期","expiryDays":"{days} 天","shareNotice":"仅登录用户可以查看。分享保留当前消息和只读工具结果，后续修改不会改变此快照。","copyLink":"复制链接","revoke":"撤销","revoked":"已撤销","expired":"已过期","deleteDescription":"确定删除“{title}”？该会话将从列表移除。","renameTitle":"重命名会话","newTitle":"会话名称","shareTitle":"分享会话","createShare":"创建分享链接","emptyShared":"这份分享还没有消息。","sharedTitle":"会话分享","sharedExpiry":"有效期至 {date}","invalidShare":"分享不存在、已过期或已撤销。","loadMessages":"加载更多消息","manageAudit":"管理 Agent 会话","manageAuditContent":"会话操作：{action}","historyRecord":"历史记录（只读）","unavailable":"会话或分享不存在，或无权访问。","conflict":"会话已更新或请求冲突，请刷新后重试。","running":"会话仍在运行，请结束后再操作。","shareLimit":"分享链接数量已达上限，请先撤销旧链接。","shareRateLimit":"分享次数已达上限，请稍后再试。","tooLarge":"会话内容过多，请选择较早位置分叉后操作。","invalidBoundary":"所选消息位置超出会话范围。"},
-    settings: {"title":"Agent 设置","returnToChat":"返回会话","subagents":"Subagent","instructions":"指令文档","scope":"作用域","userScope":"用户配置","systemScope":"系统配置","profileCount":"Subagent {count}","configuredCount":"已配置 {count} 项","newProfile":"新建 Subagent","editProfile":"编辑 Subagent","viewProfile":"查看 Subagent","profileFields":"Subagent 配置","searchProfiles":"搜索 Subagent…","refresh":"刷新","noProfiles":"暂无 Subagent 配置。","noMatchingProfiles":"未找到匹配的 Subagent。","name":"名称","color":"颜色标记","model":"模型","inheritModel":"继承默认","manageModels":"管理模型","thinking":"思考级别","description":"描述","descriptionPlaceholder":"展示给模型的简短说明","availableTools":"可用工具","allTools":"全部可用工具","customTools":"自定义工具","toolCount":"{count} 项工具","toolBoundary":"受账号与父会话权限限制","searchTools":"搜索工具…","writeTool":"写入操作","systemPrompt":"System Prompt","promptPlaceholder":"描述这个 Subagent 的角色、边界和规则…","injectInstructions":"注入 AGENTS.md","save":"保存","saving":"正在保存…","saved":"已保存","unsaved":"尚未保存","cancel":"取消","loadFailed":"无法加载配置，请重试。","saveFailed":"保存失败，请重试。","delete":"删除","deleteTitle":"删除 Subagent","deleteProfile":"删除 {name}","deleteDescription":"确定删除“{name}”？已有会话记录会保留。","profileEnabled":"启用 {name}","userInstructionsHelp":"用户级 AGENTS.md 仅对你的会话和继承指令的 Subagent 生效。","systemInstructionsHelp":"系统级 AGENTS.md 对所有用户生效，仅管理员可以修改。","discardTitle":"放弃未保存的更改？","discardDescription":"离开后，当前尚未保存的配置将被丢弃。","keepEditing":"继续编辑","discard":"放弃更改","colors":{"yellow":"黄色","rose":"玫红","orange":"橙色","green":"绿色","cyan":"青色","blue":"蓝色","purple":"紫色","pink":"粉色"},"auditAction":"修改 Agent 配置","auditContent":"修改 {scope} 作用域的 {kind} 配置","unavailableTool":"当前不可用的工具，取消选择后可保存。","errorPermission":"没有修改此配置的权限。","errorNotFound":"配置不存在或无权访问。","errorConflict":"配置已更新或名称冲突，请重新读取后操作。","errorInvalid":"配置内容无效，请检查输入。","errorModel":"所选模型不可用，请重新选择。","errorThinking":"所选模型不支持该思考级别。","errorThinkingInherited":"继承模型时请同时继承思考级别。","errorTools":"工具包含重复项或超出当前权限。","errorModelTools":"所选模型不支持工具，请使用空的自定义工具列表。","errorBuiltinDelete":"内置 Subagent 不能删除，可以停用。","errorScope":"配置作用域不能修改。","errorInstructionsLength":"AGENTS.md 内容过长。","persona":{"title":"个性化","help":"仅影响表达方式与界面入口。","baseStyle":"基础风格和语气","warmth":"亲切程度","enthusiasm":"热情程度","emojiUsage":"表情符号","visualAnswers":"可视化回答","headersLists":"标题和列表","customInstructions":"自定义指令","customInstructionsPlaceholder":"描述希望 Agent 长期遵循的风格、背景或惯例…","customInstructionsHint":"对所有会话生效（安全规则优先）。","charCount":"{count} / {max} 字","showDock":"显示 Agent 悬浮按钮","showDockDescription":"关闭后仍可从页面与菜单进入。","labels":{"default":"默认","enhanced":"增强","reduced":"减弱","concise":"简洁","professional":"专业可靠","friendly":"亲和友善","blunt":"直言不讳","whimsical":"天马行空","efficient":"高效务实","sarcastic":"吐槽达人"},"descriptions":{"base_style_default":"预设风格和语调","base_style_professional":"精雕细琢，严谨细致","base_style_friendly":"温和健谈","base_style_blunt":"直率乐观","base_style_whimsical":"趣味幻想","base_style_efficient":"简练直白","base_style_sarcastic":"风趣毒舌，但保持尊重与事实准确","warmth_enhanced":"更友好、更亲近","warmth_reduced":"更专业，事实性更强","enthusiasm_enhanced":"更加活力充沛","enthusiasm_reduced":"更加冷静中立","emoji_usage_enhanced":"使用更多表情符号","emoji_usage_reduced":"尽量少用表情符号","visual_answers_enhanced":"采用清晰格式与列表结构","visual_answers_reduced":"更多段落文本，而非列表结构","headers_lists_concise":"回答更简短，少用标题和列表"}}},
+    settings: {"title":"Agent 设置","returnToChat":"返回会话","subagents":"Subagent","instructions":"指令文档","scope":"作用域","userScope":"用户配置","systemScope":"系统配置","profileCount":"Subagent {count}","configuredCount":"已配置 {count} 项","newProfile":"新建 Subagent","editProfile":"编辑 Subagent","viewProfile":"查看 Subagent","profileFields":"Subagent 配置","searchProfiles":"搜索 Subagent…","refresh":"刷新","noProfiles":"暂无 Subagent 配置。","noMatchingProfiles":"未找到匹配的 Subagent。","name":"名称","color":"颜色标记","model":"模型","inheritModel":"继承默认","manageModels":"管理模型","thinking":"思考级别","description":"描述","descriptionPlaceholder":"展示给模型的简短说明","availableTools":"可用工具","allTools":"全部可用工具","customTools":"自定义工具","toolCount":"{count} 项工具","toolBoundary":"受账号与父会话权限限制","searchTools":"搜索工具…","writeTool":"写入操作","systemPrompt":"System Prompt","promptPlaceholder":"描述这个 Subagent 的角色、边界和规则…","injectInstructions":"注入 AGENTS.md","save":"保存","saving":"正在保存…","saved":"已保存","unsaved":"尚未保存","cancel":"取消","loadFailed":"无法加载配置，请重试。","saveFailed":"保存失败，请重试。","delete":"删除","deleteTitle":"删除 Subagent","deleteProfile":"删除 {name}","deleteDescription":"确定删除“{name}”？已有会话记录会保留。","profileEnabled":"启用 {name}","userInstructionsHelp":"用户级 AGENTS.md 仅对你的会话和继承指令的 Subagent 生效。","systemInstructionsHelp":"系统级 AGENTS.md 对所有用户生效，仅管理员可以修改。","discardTitle":"放弃未保存的更改？","discardDescription":"离开后，当前尚未保存的配置将被丢弃。","keepEditing":"继续编辑","discard":"放弃更改","colors":{"yellow":"黄色","rose":"玫红","orange":"橙色","green":"绿色","cyan":"青色","blue":"蓝色","purple":"紫色","pink":"粉色"},"auditAction":"修改 Agent 配置","auditContent":"修改 {scope} 作用域的 {kind} 配置","unavailableTool":"当前不可用的工具，取消选择后可保存。","errorPermission":"没有修改此配置的权限。","errorNotFound":"配置不存在或无权访问。","errorConflict":"配置已更新或名称冲突，请重新读取后操作。","errorInvalid":"配置内容无效，请检查输入。","errorModel":"所选模型不可用，请重新选择。","errorThinking":"所选模型不支持该思考级别。","errorThinkingInherited":"继承模型时请同时继承思考级别。","errorTools":"工具包含重复项或超出当前权限。","errorModelTools":"所选模型不支持工具，请使用空的自定义工具列表。","errorBuiltinDelete":"内置 Subagent 不能删除，可以停用。","errorScope":"配置作用域不能修改。","errorInstructionsLength":"AGENTS.md 内容过长。","persona":{"title":"个性化","help":"仅影响表达方式与界面入口。","baseStyle":"基础风格和语气","warmth":"亲切程度","enthusiasm":"热情程度","emojiUsage":"表情符号","visualAnswers":"可视化回答","headersLists":"标题和列表","customInstructions":"自定义指令","customInstructionsPlaceholder":"描述希望 Agent 长期遵循的风格、背景或惯例…","customInstructionsHint":"对所有会话生效（安全规则优先）。","charCount":"{count} / {max} 字","showDock":"显示 AI 助手快捷入口","showDockDescription":"控制右下角和账号菜单中的入口。","labels":{"default":"默认","enhanced":"增强","reduced":"减弱","concise":"简洁","professional":"专业可靠","friendly":"亲和友善","blunt":"直言不讳","whimsical":"天马行空","efficient":"高效务实","sarcastic":"吐槽达人"},"descriptions":{"base_style_default":"预设风格和语调","base_style_professional":"精雕细琢，严谨细致","base_style_friendly":"温和健谈","base_style_blunt":"直率乐观","base_style_whimsical":"趣味幻想","base_style_efficient":"简练直白","base_style_sarcastic":"风趣毒舌，但保持尊重与事实准确","warmth_enhanced":"更友好、更亲近","warmth_reduced":"更专业，事实性更强","enthusiasm_enhanced":"更加活力充沛","enthusiasm_reduced":"更加冷静中立","emoji_usage_enhanced":"使用更多表情符号","emoji_usage_reduced":"尽量少用表情符号","visual_answers_enhanced":"采用清晰格式与列表结构","visual_answers_reduced":"更多段落文本，而非列表结构","headers_lists_concise":"回答更简短，少用标题和列表"}}},
     toolNames: {"present_ui":"交互界面","node_list":"节点列表","node_status":"节点状态","node_usage":"资源用量","node_metrics":"性能指标","group_list":"集群列表","command_execute":"集群命令","command_status":"命令状态","command_history":"命令历史","dev_file_list":"列出节点文件","dev_file_read":"读取节点文件","dev_file_write":"写入节点文件","dev_command_run":"单节点命令","dev_result":"节点操作结果","docker_inspect":"查看容器资源","file_inspect":"查看节点文件","power_status":"电源操作状态","update_plan":"更新计划","read_plan":"查看计划","context_status":"上下文状态","compact_context":"压缩上下文","task_start":"启动后台任务","task_output":"读取任务输出","task_stop":"停止后台任务","task_list":"后台任务列表","memory_save":"保存记忆","memory_recall":"检索记忆","memory_forget":"移除记忆","search_help":"检索系统文档","session_list":"会话列表","session_inbox":"会话收件箱","workspace_create":"新建工作区文件","workspace_edit":"编辑工作区文件","workspace_replace":"替换工作区内容","workspace_read":"读取工作区文件","workspace_list":"工作区文件列表","workspace_mkdir":"新建工作区目录","workspace_glob":"查找工作区路径","workspace_search":"搜索工作区内容","workspace_move":"移动工作区文件","workspace_pack":"打包工作区文件","workspace_share":"分享工作区文件","goal_create":"创建目标","goal_status":"查看目标","goal_advance":"更新目标"},
     nodeListCard: {
       "title": "节点列表",
@@ -2677,6 +2682,7 @@ export default deepMergeLocale({
     },
   },
   header: {
+    tools: { pending: '待处理安全审批（{count} 项）', plugins: '插件工具' },
     logout: {
       action: '登出',
       success: '账号已登出',
@@ -7784,6 +7790,14 @@ export default deepMergeLocale({
   },
   workers: {
     dlq: {
+      description: '查看失败任务与错误原因，按需重试或确认移除。',
+      records: '任务记录',
+      recordsDescription: '当前失败任务记录',
+      empty: '暂无失败任务',
+      details: '查看任务详情',
+      runtimeDetails: '队列运行详情',
+      runtimeDescription: '队列积压、处理器、运行模式及失败保护',
+      runtimeUnavailable: '暂未获取队列运行信息',
       title: '失败任务队列',
       subtitle: '当前保留 {count} 条失败任务',
       retry: '标记重试',
@@ -8216,6 +8230,13 @@ export default deepMergeLocale({
       scaleSummaryWithOffline: '共 {total} 个目标 · {offline} 离线',
       clickConfirmHint: '请核对以上操作与影响范围后，点击下方确认按钮（或按 Enter）提交。',
       stepUpPrompt: '请选择验证方式并输入验证码以继续',
+      stepUpPassword: "验证登录密码",
+      stepUpPasswordPrompt: "此账号未绑定二次验证方式。请重新输入登录密码以确认本次操作。",
+      stepUpEnrollmentRequired: "此操作要求已绑定的二次验证方式；请先在个人信息中完成绑定，再重新发起审批。",
+      stepUpUnavailable: "当前没有可用的验证方式。请先检查账号的二次验证设置。",
+      stepUpLoadFailed: "无法获取可用验证方式，请重试。",
+      stepUpEnroll: "前往个人信息",
+      stepUpRetry: "重新加载验证方式",
     },
     pluginCard: {
       badge: '由插件 {plugin} 提供的内容',

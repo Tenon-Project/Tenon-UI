@@ -1,17 +1,12 @@
 <script setup lang="ts">
-import GuardInboxBell from "@/components/header/GuardInboxBell.vue"
 import MessageBellPopover from "@/components/header/MessageBellPopover.vue"
 import UserInfoCard from "@/components/header/userInfoCard.vue"
-import LogoutBtn from "@/components/header/logout.vue"
+
+withDefaults(defineProps<{ showAgent?: boolean; showPreferences?: boolean; showPlugins?: boolean }>(), { showPreferences: true })
+const emit = defineEmits<{ 'open-agent': [] }>()
 </script>
 
 <template>
-  <GuardInboxBell />
   <MessageBellPopover />
-  <userInfoCard />
-  <logout-btn />
+  <UserInfoCard :show-agent="showAgent" :show-preferences="showPreferences" :show-plugins="showPlugins" @open-agent="emit('open-agent')" />
 </template>
-
-<style scoped>
-
-</style>

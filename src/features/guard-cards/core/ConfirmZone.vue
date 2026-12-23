@@ -33,11 +33,31 @@
     </div>
 
     <div v-if="showStepUp" class="gc-confirm-zone__step-up" data-test="confirm-step-up-box">
-      <div class="gc-confirm-zone__step-up-hint" data-test="step-up-prompt">
-        <v-icon icon="mdi-shield-key-outline" size="16" />
-        <span>{{ t('guard.confirmDialog.stepUpPrompt') }}</span>
-      </div>
-      <template v-if="currentMethod">
+      <v-alert v-if="stepUpEnrollmentRequired" type="warning" variant="tonal" data-test="step-up-enrollment-required">
+        {{ t('guard.confirmDialog.stepUpEnrollmentRequired') }}
+        <div class="mt-2">
+          <v-btn to="/userInfo" variant="text" size="small" color="primary">
+            {{ t('guard.confirmDialog.stepUpEnroll') }}
+          </v-btn>
+        </div>
+      </v-alert>
+      <v-skeleton-loader v-else-if="loadingTwoFactor && !methods.length" type="text" data-test="step-up-loading" />
+      <v-alert v-else-if="!methods.length" type="warning" variant="tonal" data-test="step-up-no-method">
+        {{ t(methodLoadFailed ? 'guard.confirmDialog.stepUpLoadFailed' : 'guard.confirmDialog.stepUpUnavailable') }}
+        <div class="mt-2">
+          <v-btn variant="text" size="small" color="primary" :disabled="disabled" @click="loadTwoFactorState">
+            {{ t('guard.confirmDialog.stepUpRetry') }}
+          </v-btn>
+          <v-btn to="/userInfo" variant="text" size="small" color="primary">
+            {{ t('guard.confirmDialog.stepUpEnroll') }}
+          </v-btn>
+        </div>
+      </v-alert>
+      <template v-else>
+        <div class="gc-confirm-zone__step-up-hint" data-test="step-up-prompt">
+          <v-icon icon="mdi-shield-key-outline" size="16" />
+          <span>{{ t(activeMethodId === 'password' ? 'guard.confirmDialog.stepUpPasswordPrompt' : 'guard.confirmDialog.stepUpPrompt') }}</span>
+        </div>
         <v-select
           v-if="methods.length > 1"
           :model-value="activeMethodId"
@@ -52,7 +72,23 @@
           data-test="step-up-method-select"
           @update:model-value="selectMethod"
         />
+        <v-text-field
+          v-if="activeMethodId === 'password'"
+          :model-value="stepUpPassword"
+          :label="t('guard.confirmDialog.stepUpPassword')"
+          :disabled="disabled"
+          type="password"
+          autocomplete="current-password"
+          variant="outlined"
+          density="comfortable"
+          hide-details="auto"
+          data-test="step-up-password-input"
+          @update:model-value="emit('update:stepUpPassword', String($event ?? ''))"
+          @keydown.enter.prevent="emit('submit')"
+        />
         <TwoFactorVerifier
+          v-else-if="currentMethod"
+          :key="activeMethodId"
           :model-value="stepUpCode"
           scope="operation"
           :method="currentMethod"
@@ -61,31 +97,6 @@
           @update:model-value="emit('update:stepUpCode', $event)"
           @complete="emit('update:stepUpCode', $event)"
           @submit="emit('submit')"
-        />
-      </template>
-      <template v-else>
-        <v-select
-          :model-value="stepUpMethod"
-          :items="fallbackMethods"
-          :label="t('guard.vote.stepUpMethod')"
-          :disabled="disabled"
-          variant="outlined"
-          density="comfortable"
-          hide-details="auto"
-          data-test="step-up-method-select"
-          @update:model-value="emit('update:stepUpMethod', String($event || 'totp'))"
-        />
-        <v-text-field
-          :model-value="stepUpCode"
-          :label="t('guard.vote.stepUpCode')"
-          :disabled="disabled"
-          variant="outlined"
-          density="comfortable"
-          autocomplete="one-time-code"
-          hide-details="auto"
-          data-test="step-up-code-input"
-          @update:model-value="emit('update:stepUpCode', String($event ?? ''))"
-          @keydown.enter.prevent="emit('submit')"
         />
       </template>
     </div>
@@ -107,7 +118,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { GuardConfirmStrength } from '@/shared/api/guard'
 import TwoFactorVerifier from '@/shared/two-factor/TwoFactorVerifier.vue'
-import { getTwoFactorMethodsFromState, type TwoFactorMethod } from '@/shared/two-factor/model'
+import { normalizeTwoFactorMethod, type TwoFactorMethod } from '@/shared/two-factor/model'
 
 const props = withDefaults(defineProps<{
   confirmStrength?: GuardConfirmStrength | null
@@ -118,6 +129,10 @@ const props = withDefaults(defineProps<{
   phrase?: string
   stepUpCode?: string
   stepUpMethod?: string
+  stepUpPassword?: string
+  stepUpMethods?: string[]
+  stepUpEnrollmentRequired?: boolean
+  stepUpPasswordToken?: string | null
   twoFactorState?: Record<string, any> | null
   disabled?: boolean
 }>(), {
@@ -128,7 +143,10 @@ const props = withDefaults(defineProps<{
   mode: 'all',
   phrase: '',
   stepUpCode: '',
-  stepUpMethod: 'totp',
+  stepUpMethod: '',
+  stepUpPassword: '',
+  stepUpEnrollmentRequired: false,
+  stepUpPasswordToken: null,
   twoFactorState: null,
   disabled: false,
 })
@@ -137,6 +155,8 @@ const emit = defineEmits<{
   'update:phrase': [value: string]
   'update:stepUpCode': [value: string]
   'update:stepUpMethod': [value: string]
+  'update:stepUpPassword': [value: string]
+  'update:stepUpReady': [value: boolean]
   submit: []
 }>()
 
@@ -144,6 +164,7 @@ const { t } = useI18n()
 const copied = ref(false)
 const loadedTwoFactorState = ref<Record<string, any>>({})
 const loadingTwoFactor = ref(false)
+const methodLoadFailed = ref(false)
 let copyTimer: number | undefined
 
 const showPhrase = computed(() =>
@@ -157,39 +178,58 @@ const showStepUp = computed(() =>
 )
 
 const effectiveTwoFactorState = computed(() => props.twoFactorState ?? loadedTwoFactorState.value)
-const methods = computed(() => getTwoFactorMethodsFromState(effectiveTwoFactorState.value))
-
-const activeMethodId = computed(() => {
-  const matched = methods.value.find((m) => m.id === props.stepUpMethod)
-  return matched?.id || methods.value[0]?.id || props.stepUpMethod || 'totp'
+const methods = computed<TwoFactorMethod[]>(() => {
+  if (props.stepUpEnrollmentRequired) return []
+  // /2fa/state.available_methods describes enrollment providers, not usable factors.
+  const boundMethods = effectiveTwoFactorState.value.methods
+  const eligible = (Array.isArray(boundMethods) ? boundMethods : [])
+    .map(normalizeTwoFactorMethod)
+    .filter((m): m is TwoFactorMethod => m !== null && m.id !== 'password')
+    .filter((m) => props.stepUpMethods === undefined || props.stepUpMethods.includes(m.id))
+  if (props.stepUpMethods?.includes('password') && props.stepUpPasswordToken) {
+    eligible.push({ id: 'password', name: t('guard.confirmDialog.stepUpPassword') })
+  }
+  return eligible
 })
 
-const currentMethod = computed<TwoFactorMethod | null>(() => {
-  return methods.value.find((m) => m.id === activeMethodId.value) || methods.value[0] || null
-})
+const activeMethodId = computed(() =>
+  methods.value.find((m) => m.id === props.stepUpMethod)?.id || methods.value[0]?.id || '',
+)
+const currentMethod = computed<TwoFactorMethod | null>(() =>
+  methods.value.find((m) => m.id === activeMethodId.value) || null,
+)
+const ready = computed(() => showStepUp.value
+  && Boolean(currentMethod.value)
+  && activeMethodId.value === props.stepUpMethod
+  && (activeMethodId.value === 'password' ? Boolean(props.stepUpPassword) : Boolean(props.stepUpCode)))
 
-const fallbackMethods = computed(() => [
-  { title: t('guard.vote.method.totp'), value: 'totp' },
-  { title: t('guard.vote.method.email'), value: 'email' },
-])
+watch(ready, (value) => emit('update:stepUpReady', value), { immediate: true })
+watch(activeMethodId, (value) => {
+  if (value !== props.stepUpMethod) selectMethod(value)
+}, { immediate: true })
 
 function selectMethod(methodId: unknown) {
-  emit('update:stepUpMethod', String(methodId || 'totp'))
+  const id = String(methodId || '')
+  if (id !== props.stepUpMethod) {
+    emit('update:stepUpCode', '')
+    emit('update:stepUpPassword', '')
+  }
+  emit('update:stepUpMethod', id)
 }
 
 async function loadTwoFactorState() {
-  if (loadingTwoFactor.value || props.twoFactorState) return
+  if (loadingTwoFactor.value || props.twoFactorState || props.stepUpEnrollmentRequired) return
+  // A password-only challenge requires no enrollment API fetch.
+  if (props.stepUpMethods?.length === 1 && props.stepUpMethods[0] === 'password') return
   loadingTwoFactor.value = true
+  methodLoadFailed.value = false
   try {
     const { default: twoFactorApi } = await import('@/shared/api/two_factor')
     const res: any = await twoFactorApi.state()
     loadedTwoFactorState.value = res?.data || {}
-    const available = getTwoFactorMethodsFromState(loadedTwoFactorState.value)
-    const preferred = String(loadedTwoFactorState.value.preferred_method || loadedTwoFactorState.value.method || '')
-    const match = available.find((m) => m.id === preferred) || available[0]
-    if (match?.id) emit('update:stepUpMethod', match.id)
   } catch {
-    // 无 2FA 状态时降级为标准输入框，避免阻塞确认弹窗。
+    loadedTwoFactorState.value = {}
+    methodLoadFailed.value = true
   } finally {
     loadingTwoFactor.value = false
   }

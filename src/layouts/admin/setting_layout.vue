@@ -313,7 +313,6 @@ const hostNavGroups = computed<SettingNavGroup[]>(() => {
   return navGroups.value.filter(group => group.key !== 'plugin_configs')
 })
 
-// 插件设置段导航（后端合成的 plugin_configs 组），config_entry 入口在其后追加。
 const pluginSettingSections = computed<SettingNavSection[]>(() => {
   void pluginI18nRevision.value
   return navGroups.value.find(group => group.key === 'plugin_configs')?.sections || []
@@ -344,7 +343,7 @@ interface SettingsEmbedSection {
   section: string
   view: ReturnType<typeof defineAsyncComponent>
   /** 可选可见性权限码：声明后仅持有该权限的会话可见本导航项。 */
-  permission?: string
+  permission?: string | string[]
 }
 
 const allEmbedSections = shallowRef<SettingsEmbedSection[]>([])
@@ -376,9 +375,9 @@ function collectEmbedSections(): void {
       order: Number.isFinite(Number(embed.order)) ? Number(embed.order) : 900,
       section: String(embed.section || 'other'),
       view: defineAsyncComponent(resolver as () => Promise<never>),
-      permission: typeof embed.permission === 'string' && embed.permission.trim()
-        ? embed.permission.trim()
-        : undefined,
+      permission: Array.isArray(embed.permission)
+        ? embed.permission.filter((code): code is string => typeof code === 'string' && !!code.trim())
+        : typeof embed.permission === 'string' ? embed.permission.trim() : undefined,
     })
   }
   allEmbedSections.value = collected.sort((a, b) => a.order - b.order)
@@ -387,7 +386,9 @@ function collectEmbedSections(): void {
 /** 当前会话可见的嵌入分区（中性权限过滤，宿主不感知具体模块）。 */
 const embedSections = computed<SettingsEmbedSection[]>(() =>
   allEmbedSections.value.filter((section) =>
-    !section.permission || hasPermission(section.permission)),
+    Array.isArray(section.permission)
+      ? section.permission.some(code => hasPermission(code))
+      : !section.permission || hasPermission(section.permission)),
 )
 
 /** 声明非插件分区的内嵌功能归入上方核心设置导航。 */
@@ -524,7 +525,8 @@ const sidebarSearchResults = computed<SidebarSearchResult[]>(() => {
   for (const section of pluginSettingSections.value) {
     const sectionLabel = navTitle(section)
     const sectionSchema = schema.value?.[section.key]
-    if (matchesSidebarSearch([sectionLabel, section.key, section.title, section.titleKey], tokens)) {
+    const config = pluginConfigBySection.value.get(section.key)
+    if (matchesSidebarSearch([sectionLabel, section.key, section.title, section.titleKey, config ? navTitle(config) : ''], tokens)) {
       push({
         key: `pluginSection:${section.key}`,
         kind: 'pluginSection',
@@ -693,9 +695,15 @@ interface SettingsPluginConfigEntry {
 
 const pluginConfigEntries = ref<SettingsPluginConfigEntry[]>([])
 
-/** 过滤掉已集成到核心领域分组（如登录与安全/消息设置）的适配器冗余 config_entry。 */
+const pluginConfigBySection = computed(() => new Map<string, SettingsPluginConfigEntry>(
+  pluginConfigEntries.value.map(entry => [`plugin.${entry.pluginId}`, entry] as const),
+))
+
+const mergedPluginConfig = computed(() => pluginConfigBySection.value.get(activeSection.value || ''))
+
 const visiblePluginConfigEntries = computed<SettingsPluginConfigEntry[]>(() =>
-  pluginConfigEntries.value.filter(entry => !integratedPluginIds.value.has(entry.pluginId)),
+  pluginConfigEntries.value.filter(entry => !integratedPluginIds.value.has(entry.pluginId)
+    && !pluginSettingSections.value.some(section => section.key === `plugin.${entry.pluginId}`)),
 )
 
 const hasPluginNavItems = computed<boolean>(() =>
@@ -1693,8 +1701,11 @@ function restoreSavedSettings() {
  *
  * @param target 目标分区键；与当前分区相同时直接忽略
  */
+const embedView = ref<{ canLeaveSection?: () => Promise<boolean> } | null>(null)
+
 async function requestSectionChange(target: string | null) {
   if (!target || target === activeSection.value) return
+  if (embedView.value?.canLeaveSection && !await embedView.value.canLeaveSection()) return
   if (isDirty.value) {
     try {
       await dialogs.confirm(
@@ -1874,7 +1885,7 @@ onBeforeUnmount(() => {
           <span class="settings-section-heading__title">{{ embedTitle(activeEmbedSection) }}</span>
         </div>
         <section class="setting-card setting-card--embed">
-          <component :is="activeEmbedSection.view" />
+          <component :is="activeEmbedSection.view" ref="embedView" />
         </section>
       </div>
       <!-- 插件配置：渲染选中插件的 config_entry 组件 -->
@@ -2402,6 +2413,13 @@ onBeforeUnmount(() => {
               </v-btn>
             </div>
           </div>
+        </section>
+        <section v-if="mergedPluginConfig" class="setting-card mt-4">
+          <PluginConfigPanel
+            :key="mergedPluginConfig.pluginId"
+            :plugin-id="mergedPluginConfig.pluginId"
+            :plugin-name="navTitle(mergedPluginConfig)"
+          />
         </section>
       </div>
     </div>

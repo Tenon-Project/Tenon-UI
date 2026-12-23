@@ -165,7 +165,7 @@ watch(currentPage, (newVal) => { getEventList(newVal) })
       <td>{{ page_row.event_id }}</td>
       <td>{{ page_row.type }}</td>
       <td>{{ page_row.desc ? page_row.desc : $t('common.fields.none') }}</td>
-      <td class="event_level">
+      <td class="event-tag">
         <v-chip
           size="small"
           variant="tonal"
@@ -175,7 +175,7 @@ watch(currentPage, (newVal) => { getEventList(newVal) })
           {{ levelChipMeta(page_row.level).label }}
         </v-chip>
       </td>
-      <td>
+      <td class="event-tag">
         <v-chip
           size="small"
           variant="tonal"
@@ -273,10 +273,10 @@ watch(currentPage, (newVal) => { getEventList(newVal) })
 </template>
 
 <style scoped>
-.event_level span {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+.event-tag .v-chip {
+  display: inline-flex;
+  width: fit-content;
+  border-radius: 999px;
 }
 
 .event-row--active td:first-child {

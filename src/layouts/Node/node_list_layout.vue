@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, watch, onMounted, computed, nextTick } from 'vue'
+import { ref, watch, onMounted, onBeforeUnmount, onActivated, onDeactivated, computed, nextTick } from 'vue'
+import { PollingClient } from '@/shared/polling'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import ToolsBar from "@/components/nodeList/toolsBar.vue"
@@ -157,12 +158,14 @@ const hasActiveFilters = computed<boolean>(() => {
 })
 
 
-function getNodeList(searchVal = "", page = 1) {
+function getNodeList(searchVal = "", page = 1, signal?: AbortSignal) {
   params.value.search = searchVal || params.value.search || ''
   const seq = ++requestSeq
-  loading.value = true
-  node_manager.getNodeListApi({ ...params.value, page }).then((res: any) => {
-    if (seq !== requestSeq) return
+  if (!signal) loading.value = true
+  const query = { ...params.value, page }
+  const request = signal ? node_manager.getNodeListApi(query, signal) : node_manager.getNodeListApi(query)
+  return request.then((res: any) => {
+    if (seq !== requestSeq || signal?.aborted) return
     const data = res.data
     if (!data) return
     maxPage.value = data.maxPage
@@ -172,12 +175,24 @@ function getNodeList(searchVal = "", page = 1) {
       ? data.summary
       : { total: nodeListData.value.length, online: 0, offline: 0, uninitialized: 0, warning: 0 }
     lastUpdatedAt.value = new Date().toLocaleTimeString()
-    saveListState()
-    return true
-  }).catch((err: any) => { showRequestError(message, null, err, t('common.feedback.operationFailed')) }).finally(() => {
+    if (!signal) saveListState()
+  }).catch((err: unknown) => {
+    if (seq !== requestSeq || signal?.aborted) return
+    if (signal) throw err
+    showRequestError(message, null, err, t('common.feedback.operationFailed'))
+  }).finally(() => {
     if (seq === requestSeq) loading.value = false
   })
 }
+
+const refresh = new PollingClient(
+  signal => getNodeList(params.value.search, currentPage.value, signal),
+  { interval: 15_000, enabled: () => !document.hidden && !loading.value },
+)
+onMounted(() => refresh.start())
+onActivated(() => refresh.start())
+onDeactivated(() => refresh.stop())
+onBeforeUnmount(() => refresh.stop())
 
 function switch_display_mode(mode: string) {
   displayMode.value = mode

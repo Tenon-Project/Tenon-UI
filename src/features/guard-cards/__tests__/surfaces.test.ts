@@ -10,6 +10,11 @@ import GuardCompactRow from '../surfaces/GuardCompactRow.vue'
 const mocks = vi.hoisted(() => ({
   guardActInfo: vi.fn(),
   guardActConfirm: vi.fn(),
+  guardConfirm: vi.fn(),
+  guardConfirmStepUpInfo: vi.fn(),
+  twoFactorState: vi.fn(),
+  getPublicKey: vi.fn(),
+  encryptPassword: vi.fn(),
   routerBack: vi.fn(),
   routeParams: { ticket: 'ticket-1' },
 }))
@@ -20,8 +25,18 @@ vi.mock('@/shared/api/guard', async (importOriginal) => {
     ...actual,
     guardActInfo: (...args: Parameters<typeof actual.guardActInfo>) => mocks.guardActInfo(...args),
     guardActConfirm: (...args: Parameters<typeof actual.guardActConfirm>) => mocks.guardActConfirm(...args),
+    guardConfirm: (...args: Parameters<typeof actual.guardConfirm>) => mocks.guardConfirm(...args),
+    guardConfirmStepUpInfo: (...args: Parameters<typeof actual.guardConfirmStepUpInfo>) => mocks.guardConfirmStepUpInfo(...args),
   }
 })
+
+vi.mock('@/shared/api/two_factor', () => ({
+  default: { state: mocks.twoFactorState },
+}))
+
+vi.mock('@/scripts/utils/pqcEncrypt', () => ({
+  default: { getPublicKey: mocks.getPublicKey, encryptPassword: mocks.encryptPassword },
+}))
 
 vi.mock('vue-router', async (importOriginal) => {
   const actual = await importOriginal<typeof import('vue-router')>()
@@ -33,6 +48,9 @@ vi.mock('vue-router', async (importOriginal) => {
 })
 
 import GuardOfflineConfirm from '@/views/guard/GuardOfflineConfirm.vue'
+import GuardConfirmDialog from '../surfaces/GuardConfirmDialog.vue'
+import TwoFactorVerifier from '@/shared/two-factor/TwoFactorVerifier.vue'
+import type { GuardPreflightResult } from '@/shared/api/guard'
 
 function makeRequest(overrides: Partial<GuardRequestItem> = {}): GuardRequestItem {
   return {
@@ -239,6 +257,9 @@ describe('GuardOfflineConfirm', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.routeParams.ticket = 'ticket-1'
+    mocks.twoFactorState.mockResolvedValue({ data: { bound: true, methods: [{ id: 'totp', name: 'TOTP', bound: true }] } })
+    mocks.getPublicKey.mockResolvedValue({ key_id: 'test' })
+    mocks.encryptPassword.mockResolvedValue('pqc1.test.envelope')
   })
 
   it('renders GuardCardShell and ConfirmZone with copyable phrase instead of raw JSON', async () => {
@@ -410,7 +431,8 @@ describe('GuardOfflineConfirm', () => {
       expect(wrapper.find('[data-test="confirm-phrase-input"]').exists()).toBe(false)
       expect(wrapper.find('[data-test="confirm-step-up-box"]').exists()).toBe(true)
 
-      await wrapper.find('[data-test="step-up-code-input"] input').setValue('123456')
+      wrapper.findComponent(TwoFactorVerifier).vm.$emit('update:modelValue', '123456')
+      await flushPromises()
       await wrapper.find('[data-test="guard-confirm-btn"]').trigger('click')
       await flushPromises()
 
@@ -432,6 +454,124 @@ describe('GuardOfflineConfirm', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('shows password reauthentication only when server authorizes it and encrypts the bound token with the password', async () => {
+    mocks.guardActInfo.mockResolvedValue({
+      id: 'act-password', kind_id: 'cluster.command.execute', summary: 'Build environment',
+      risk: 3, strength: 'step_up', step_up_required: true,
+      step_up_methods: ['password'], step_up_password_token: 'bound-token',
+      payload_hash: 'hash-password', preview: { blocks: [] },
+    })
+    mocks.guardActConfirm.mockResolvedValue({ token: 'receipt' })
+    const wrapper = mount(GuardOfflineConfirm, {
+      global: { plugins: [createVuetify(), createAgentCoreI18n('zh-CN')] },
+    })
+    await flushPromises()
+    expect(wrapper.find('[data-test="guard-confirm-btn"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.findComponent(TwoFactorVerifier).exists()).toBe(false)
+    expect(mocks.twoFactorState).not.toHaveBeenCalled()
+    await wrapper.find('[data-test="step-up-password-input"] input').setValue('secret-not-in-request')
+    await wrapper.find('[data-test="guard-confirm-btn"]').trigger('click')
+    await flushPromises()
+    expect(mocks.encryptPassword).toHaveBeenCalledWith(
+      JSON.stringify({ token: 'bound-token', password: 'secret-not-in-request' }),
+      { key_id: 'test' },
+    )
+    expect(mocks.guardActConfirm).toHaveBeenCalledWith('ticket-1', {
+      phrase: undefined, step_up_method: 'password', step_up_encrypted_password: 'pqc1.test.envelope', trust_seconds: 0,
+    })
+    expect(wrapper.find('[data-test="offline-done"]').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('secret-not-in-request')
+    wrapper.unmount()
+  })
+
+  it.each([
+    { explicit: true, expected: 'step-up-enrollment-required' },
+    { explicit: false, expected: 'step-up-no-method' },
+  ])('blocks nonexistent factors instead of fabricating OTP inputs: $explicit', async ({ explicit, expected }) => {
+    mocks.twoFactorState.mockResolvedValue({ data: {
+      enabled: true, bound: false, methods: [], available_methods: [{ id: 'totp', name: 'TOTP' }, { id: 'email' }],
+    } })
+    mocks.guardActInfo.mockResolvedValue({
+      id: 'act-blocked', kind_id: 'cluster.command.execute', summary: 'Blocked',
+      risk: 3, strength: 'step_up', step_up_required: true, payload_hash: 'hash',
+      ...(explicit ? { step_up_methods: [], step_up_enrollment_required: true } : {}),
+      preview: { blocks: [] },
+    })
+    const wrapper = mount(GuardOfflineConfirm, {
+      global: { plugins: [createVuetify(), createAgentCoreI18n('zh-CN')] },
+    })
+    await flushPromises()
+    expect(wrapper.find(`[data-test="${expected}"]`).exists()).toBe(true)
+    expect(wrapper.findComponent(TwoFactorVerifier).exists()).toBe(false)
+    expect(wrapper.find('[data-test="step-up-password-input"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="guard-confirm-btn"]').attributes('disabled')).toBeDefined()
+    await wrapper.find('[data-test="guard-confirm-btn"]').trigger('click')
+    await wrapper.find('[data-test="guard-card-shell"]').trigger('keydown.enter')
+    await flushPromises()
+    expect(mocks.guardActConfirm).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('clears password after a real 403 and never treats it as confirmation success', async () => {
+    mocks.guardActInfo.mockResolvedValue({
+      id: 'act-invalid', kind_id: 'cluster.command.execute', summary: 'Build environment',
+      risk: 3, strength: 'step_up', step_up_required: true,
+      step_up_methods: ['password'], step_up_password_token: 'bound-token',
+      payload_hash: 'hash-password', preview: { blocks: [] },
+    })
+    mocks.guardActConfirm.mockRejectedValue({ response: { status: 403, data: { detail: '二次验证失败' } } })
+    const wrapper = mount(GuardOfflineConfirm, { global: { plugins: [createVuetify(), createAgentCoreI18n('zh-CN')] } })
+    await flushPromises()
+    await wrapper.find('[data-test="step-up-password-input"] input').setValue('bad-password')
+    await wrapper.find('[data-test="guard-confirm-btn"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="guard-error"]').text()).toContain('二次验证失败')
+    expect((wrapper.find('[data-test="step-up-password-input"] input').element as HTMLInputElement).value).toBe('')
+    expect(wrapper.find('[data-test="guard-confirm-btn"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-test="offline-done"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('requires fresh challenge metadata after a session-bound token is rejected', async () => {
+    const info = {
+      id: 'act-stale-token', kind_id: 'cluster.command.execute', summary: 'Build environment',
+      risk: 3, strength: 'step_up', step_up_required: true,
+      step_up_methods: ['password'], step_up_password_token: 'expired-token',
+      payload_hash: 'hash-password', preview: { blocks: [] },
+    }
+    mocks.guardActInfo.mockResolvedValueOnce(info).mockResolvedValueOnce({ ...info, step_up_password_token: 'fresh-token' })
+    mocks.guardActConfirm.mockRejectedValueOnce({ response: { status: 403, data: {
+      code: 'GUARD_STEP_UP_TOKEN_INVALID', detail: '验证凭据已失效',
+    } } }).mockResolvedValueOnce({ token: 'receipt' })
+    const wrapper = mount(GuardOfflineConfirm, { global: { plugins: [createVuetify(), createAgentCoreI18n('zh-CN')] } })
+    await flushPromises()
+    await wrapper.find('[data-test="step-up-password-input"] input').setValue('password')
+    await wrapper.find('[data-test="guard-confirm-btn"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="guard-confirm-btn"]').attributes('disabled')).toBeDefined()
+    await wrapper.find('[data-test="offline-reload-step-up"]').trigger('click')
+    await flushPromises()
+    expect(mocks.guardActInfo).toHaveBeenCalledTimes(2)
+    await wrapper.find('[data-test="step-up-password-input"] input').setValue('password-again')
+    await wrapper.find('[data-test="guard-confirm-btn"]').trigger('click')
+    await flushPromises()
+    expect(mocks.encryptPassword).toHaveBeenLastCalledWith(
+      JSON.stringify({ token: 'fresh-token', password: 'password-again' }), { key_id: 'test' },
+    )
+    expect(wrapper.find('[data-test="offline-done"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('shows the confirmation center link instead of obtaining a false success for an expired ticket', async () => {
+    mocks.guardActInfo.mockRejectedValue({ response: { status: 403, data: { detail: '确认链接已过期或已使用' } } })
+    const wrapper = mount(GuardOfflineConfirm, { global: { plugins: [createVuetify(), createAgentCoreI18n('zh-CN')] } })
+    await flushPromises()
+    expect(wrapper.find('[data-test="offline-error"]').text()).toContain('确认链接已过期')
+    expect(wrapper.find('[data-test="guard-confirm-btn"]').exists()).toBe(false)
+    expect(mocks.guardActConfirm).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 
   it('clears cooldown timer on unmount', async () => {
@@ -476,5 +616,46 @@ describe('GuardOfflineConfirm', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('GuardConfirmDialog', () => {
+  it('uses the identical encrypted challenge-bound password flow on the direct dialog', async () => {
+    vi.clearAllMocks()
+    mocks.getPublicKey.mockResolvedValue({ key_id: 'test' })
+    mocks.encryptPassword.mockResolvedValue('pqc1.direct.envelope')
+    const receipt = { token: 'receipt' }
+    mocks.guardConfirm.mockResolvedValue(receipt)
+    mocks.guardConfirmStepUpInfo.mockResolvedValue({ step_up_methods: ['password'], step_up_password_token: 'direct-bound-token' })
+    const preflight = {
+      outcome: 'confirm', kind_id: 'cluster.command.execute', risk: 3,
+      confirm_strength: 'step_up', step_up_required: true,
+      challenge_id: 'direct-challenge', payload_hash: 'hash', cooldown_seconds: 0,
+      preview: { blocks: [] }, receipt: null,
+      risk_explanations: [], grant_hit: null, degraded_from: null,
+    } satisfies GuardPreflightResult
+    const wrapper = mount(GuardConfirmDialog, {
+      props: { modelValue: true, preflight },
+      global: {
+        plugins: [createVuetify(), createAgentCoreI18n('zh-CN')],
+        stubs: { VDialog: { template: '<div><slot /></div>' } },
+      },
+    })
+    await flushPromises()
+    expect(mocks.guardConfirmStepUpInfo).toHaveBeenCalledWith('direct-challenge')
+    expect(wrapper.find('[data-test="guard-confirm-btn"]').attributes('disabled')).toBeDefined()
+    await wrapper.find('[data-test="step-up-password-input"] input').setValue('direct-secret')
+    await wrapper.find('[data-test="guard-confirm-btn"]').trigger('click')
+    await flushPromises()
+    expect(mocks.encryptPassword).toHaveBeenCalledWith(
+      JSON.stringify({ token: 'direct-bound-token', password: 'direct-secret' }),
+      { key_id: 'test' },
+    )
+    expect(mocks.guardConfirm).toHaveBeenCalledWith('direct-challenge', {
+      phrase: undefined, step_up_method: 'password',
+      step_up_encrypted_password: 'pqc1.direct.envelope', trust_seconds: 0,
+    })
+    expect(wrapper.emitted('confirmed')).toEqual([[receipt]])
+    wrapper.unmount()
   })
 })

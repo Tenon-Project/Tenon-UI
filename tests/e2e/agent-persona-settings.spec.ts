@@ -4,13 +4,14 @@ import { expect, type Page, test } from '@playwright/test'
  * Agent 个性化设置的浏览器回归。
  *
  * 覆盖：设置页「个性化」分组的读写往返、保存后刷新恢复、
- * 「显示 Agent 悬浮按钮」开关对全局悬浮入口的真实显隐。
+ * 「在账号菜单中显示 AI 助手」开关对账号菜单入口的真实显隐。
  * 后端经路由模拟（返回内存中的可变状态），页面交互全部真实点击。
  */
 
 const ACCESS_TOKEN = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJwZXJzb25hLWUyZSJ9.signature'
 
-const DOCK_LAUNCHER = '.agent-chat-dock__launcher'
+const DOCK_LAUNCHER = '[data-test="header-agent-action"]'
+const FLOATING = '.agent-chat-dock__launcher--floating'
 
 const DEFAULT_PREFERENCES = {
   base_style: 'default',
@@ -75,6 +76,7 @@ test.describe('Agent 个性化设置', () => {
 
   async function seedSession(page: Page): Promise<void> {
     await page.goto('/login')
+    await expect(page.locator(FLOATING)).toHaveCount(0)
     await page.evaluate(token => {
       localStorage.setItem('tenon-locale', 'zh-CN')
       localStorage.setItem('authStorageMode', 'session')
@@ -85,7 +87,7 @@ test.describe('Agent 个性化设置', () => {
     }, ACCESS_TOKEN)
   }
 
-  test('保存个性化设置并跨刷新恢复，悬浮按钮随开关显隐', async ({ page }) => {
+  test('保存个性化设置并跨刷新恢复，账号菜单入口随开关显隐', async ({ page }) => {
     await mockApis(page)
     await seedSession(page)
 
@@ -93,7 +95,7 @@ test.describe('Agent 个性化设置', () => {
     await expect(page.getByRole('button', { name: '个性化' })).toBeVisible()
     await page.getByRole('button', { name: '个性化' }).click()
 
-    // 默认值回显：基础风格为「默认」，悬浮按钮开关为开。
+    // 默认值回显：基础风格为「默认」，账号菜单入口开关为开。
     const baseStyle = page.locator('[name=base_style]')
     await expect(baseStyle).toHaveValue('default')
     await expect(page.locator('[name=show_dock]')).toBeChecked()
@@ -124,8 +126,9 @@ test.describe('Agent 个性化设置', () => {
     await expect(page.locator('[name=warmth]')).toHaveValue('enhanced')
     await expect(page.locator('[name=show_dock]')).not.toBeChecked()
 
-    // 悬浮按钮按偏好隐藏；重新开启并保存后入口恢复。
     await page.goto('/')
+    await expect(page.locator(FLOATING)).toHaveCount(0)
+    await page.locator('[data-test="user-info-menu-button"]').click()
     await expect(page.locator(DOCK_LAUNCHER)).toHaveCount(0)
     await page.goto('/agent/settings')
     await page.getByRole('button', { name: '个性化' }).click()
@@ -133,10 +136,12 @@ test.describe('Agent 个性化设置', () => {
     await page.getByRole('button', { name: '保存', exact: true }).click()
     await expect(page.locator('[name=show_dock]')).toBeChecked()
     await page.goto('/')
+    await expect(page.locator(FLOATING)).toBeVisible()
+    await page.locator('[data-test="user-info-menu-button"]').click()
     await expect(page.locator(DOCK_LAUNCHER)).toBeVisible()
   })
 
-  test('无 useAgent 权限看不到个性化入口，悬浮按钮也不渲染', async ({ page }) => {
+  test('无 useAgent 权限看不到个性化入口，账号菜单入口也不渲染', async ({ page }) => {
     await mockApis(page)
     await page.route('**/api/users/me**', route => route.fulfill(apiJson({
       data: {
@@ -154,6 +159,7 @@ test.describe('Agent 个性化设置', () => {
     await page.goto('/agent/settings')
     await expect(page.getByRole('button', { name: '个性化' })).toHaveCount(0)
     await page.goto('/')
+    await expect(page.locator(FLOATING)).toHaveCount(0)
     await expect(page.locator(DOCK_LAUNCHER)).toHaveCount(0)
   })
 })

@@ -4,6 +4,16 @@ import {createVuetify} from 'vuetify'
 import {beforeEach,expect,it,vi} from 'vitest'
 import i18n from '@/i18n'
 import AIConfig from '@/views/agent/AIConfig.vue'
+import {agentModule} from '@/modules/agent/manifest'
+
+it('Agent 配置只在系统设置中提供管理入口',()=>{
+  const route=agentModule.routes?.find(item=>item.name==='agent-settings')
+  expect(route?.meta?.menu).toBeUndefined()
+  expect(agentModule.menuItems?.some(item=>item.route==='/agent/settings')).toBe(false)
+  expect(route?.meta?.settingsEmbed).toMatchObject({
+    section:'host',permission:['agent.manage','agent.skill.manage','agent.mcp.manage'],
+  })
+})
 
 vi.mock('@/shared/session/user',()=>({hasPermission:()=>true}))
 beforeEach(()=>{i18n.global.locale.value='zh-CN'})
