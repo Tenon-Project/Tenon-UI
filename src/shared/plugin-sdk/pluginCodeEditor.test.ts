@@ -7,7 +7,7 @@ import { PluginCodeEditor, PluginJsonEditor, PluginYamlEditor, normalizePluginEd
 vi.mock('@/components/editor/CodeEditor.vue', () => ({
   default: {
     name: 'CodeEditor',
-    props: ['modelValue', 'language', 'readOnly', 'label', 'height', 'errorMessages'],
+    props: ['modelValue', 'language', 'readOnly', 'inlineCompletion', 'label', 'height', 'errorMessages'],
     emits: ['update:modelValue'],
     template: '<textarea class="stub-editor" :data-language="language" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
   },
@@ -71,6 +71,12 @@ describe('PluginCodeEditor', () => {
     expect(wrapper.find('.stub-editor').attributes('data-language')).toBe('plaintext')
   })
 
+  it('支持指定文件编辑器禁用 AI 补全，同时保持其它编辑器默认开启', () => {
+    const local = mount(PluginCodeEditor, { props: { modelValue: 'a: 1', language: 'yaml', inlineCompletion: false } })
+    expect(local.findComponent({ name: 'CodeEditor' }).props('inlineCompletion')).toBe(false)
+    const standard = mount(PluginCodeEditor, { props: { modelValue: 'a: 1', language: 'yaml' } })
+    expect(standard.findComponent({ name: 'CodeEditor' }).props('inlineCompletion')).toBe(true)
+  })
   it('默认高度为 180', () => {
     const wrapper = mount(PluginCodeEditor, { props: { modelValue: '' } })
     expect(wrapper.findComponent({ name: 'CodeEditor' }).props('height')).toBe(180)

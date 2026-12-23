@@ -58,6 +58,8 @@ const commonProps = {
   modelValue: { type: String, default: '' },
   /** 是否只读。 */
   readOnly: { type: Boolean, default: false },
+  /** 是否允许 AI 行内补全。 */
+  inlineCompletion: { type: Boolean, default: true },
   /** 标签文案。 */
   label: { type: String, default: '' },
   /** 固定高度。 */
@@ -88,6 +90,7 @@ interface PluginEditorProps {
   modelValue: string
   language?: string
   readOnly: boolean
+  inlineCompletion: boolean
   label: string
   height: number | string
   errorMessages: string[]
@@ -117,6 +120,7 @@ function createEditorComponent(name: string, fixedLanguage?: PluginEditorLanguag
           modelValue: propsValue.modelValue,
           language,
           readOnly: propsValue.readOnly,
+          inlineCompletion: propsValue.inlineCompletion,
           label: propsValue.label,
           height: propsValue.height,
           errorMessages: propsValue.errorMessages,

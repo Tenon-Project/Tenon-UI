@@ -76,6 +76,8 @@ const props = withDefaults(defineProps<{
   language?: EditorLanguage
   /** 是否只读。 */
   readOnly?: boolean
+  /** Disable AI inline completion for editors that contain private file contents. */
+  inlineCompletion?: boolean
   /** 最小高度，数字按 px 处理。 */
   minHeight?: number | string
   /** 最大高度，数字按 px 处理。 */
@@ -111,6 +113,7 @@ const props = withDefaults(defineProps<{
   modelValue: '',
   language: 'plaintext',
   readOnly: false,
+  inlineCompletion: true,
   minHeight: 200,
   maxHeight: 0,
   height: '',
@@ -316,7 +319,7 @@ function resolveModelUri(): string {
  * @returns 无返回值。
  */
 async function setupInlineCompletion(monacoModule: MonacoModule): Promise<void> {
-  if (props.readOnly) return
+  if (props.readOnly || !props.inlineCompletion) return
   const options = await loadInlineCompletionOptions()
   if (disposed || !options.enabled) return
   // 上下文标识用于服务端缓存键，让同一编辑器用途的重复请求可命中缓存。
@@ -397,6 +400,7 @@ async function createEditor(): Promise<void> {
       // 名称，避免与容器 aria-label 重名造成辅助技术重复播报。
       ariaLabel: t('editor.state.ariaLabel'),
       minimap: { enabled: false },
+      inlineSuggest: { enabled: props.inlineCompletion },
       scrollBeyondLastLine: false,
       fontSize: 13,
       tabSize: 2,

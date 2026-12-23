@@ -126,6 +126,14 @@ describe('CodeEditor', () => {
     loadMonacoMock.mockResolvedValue({ monaco: monacoStub.monaco, yaml: null })
   })
 
+  it('文件编辑器禁用 AI 补全时不会读取服务配置或注册 provider', async () => {
+    const wrapper = mount(CodeEditor, { props: { modelValue: 'a: 1', language: 'yaml', inlineCompletion: false } })
+    await flushPromises()
+    expect(loadInlineCompletionOptionsMock).not.toHaveBeenCalled()
+    expect(monacoStub.state.inlineProviders).toHaveLength(0)
+    wrapper.unmount()
+  })
+
   it('挂载后创建带语言的模型', async () => {
     const wrapper = mount(CodeEditor, { props: { modelValue: 'echo hi', language: 'shell' } })
     await flushPromises()

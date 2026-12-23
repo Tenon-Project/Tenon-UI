@@ -10,6 +10,7 @@ import GuardCompactRow from '../surfaces/GuardCompactRow.vue'
 const mocks = vi.hoisted(() => ({
   guardActInfo: vi.fn(),
   guardActConfirm: vi.fn(),
+  guardCancelConfirmation: vi.fn(),
   guardConfirm: vi.fn(),
   guardConfirmStepUpInfo: vi.fn(),
   twoFactorState: vi.fn(),
@@ -25,6 +26,7 @@ vi.mock('@/shared/api/guard', async (importOriginal) => {
     ...actual,
     guardActInfo: (...args: Parameters<typeof actual.guardActInfo>) => mocks.guardActInfo(...args),
     guardActConfirm: (...args: Parameters<typeof actual.guardActConfirm>) => mocks.guardActConfirm(...args),
+    guardCancelConfirmation: (...args: Parameters<typeof actual.guardCancelConfirmation>) => mocks.guardCancelConfirmation(...args),
     guardConfirm: (...args: Parameters<typeof actual.guardConfirm>) => mocks.guardConfirm(...args),
     guardConfirmStepUpInfo: (...args: Parameters<typeof actual.guardConfirmStepUpInfo>) => mocks.guardConfirmStepUpInfo(...args),
   }
@@ -561,6 +563,51 @@ describe('GuardOfflineConfirm', () => {
       JSON.stringify({ token: 'fresh-token', password: 'password-again' }), { key_id: 'test' },
     )
     expect(wrapper.find('[data-test="offline-done"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('embedded mode keeps the exact ticket and password step-up, and emits only after valid confirmation', async () => {
+    mocks.guardActInfo.mockResolvedValue({
+      id: 'embedded-id', kind_id: 'cluster.command.execute', summary: 'Delete resource',
+      risk: 2, strength: 'step_up', step_up_required: true,
+      step_up_methods: ['password'], step_up_password_token: 'embedded-bound-token',
+      payload_hash: 'hash-embedded', preview: { blocks: [] },
+    })
+    mocks.guardActConfirm.mockRejectedValueOnce({ response: { status: 403, data: { detail: '二次验证失败' } } })
+      .mockResolvedValueOnce({ token: 'fixture-receipt' })
+    const wrapper = mount(GuardOfflineConfirm, {
+      props: { embedded: true, ticket: 'embedded-ticket', confirmationId: 'embedded-id' },
+      global: { plugins: [createVuetify(), createAgentCoreI18n('zh-CN')] },
+    })
+    await flushPromises()
+    expect(mocks.guardActInfo).toHaveBeenCalledWith('embedded-ticket')
+    expect(wrapper.find('[data-test="guard-confirm-btn"]').attributes('disabled')).toBeDefined()
+    await wrapper.find('[data-test="step-up-password-input"] input').setValue('incorrect')
+    await wrapper.find('[data-test="guard-confirm-btn"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('confirmed')).toBeUndefined()
+    expect((wrapper.find('[data-test="step-up-password-input"] input').element as HTMLInputElement).value).toBe('')
+    await wrapper.find('[data-test="step-up-password-input"] input').setValue('correct')
+    await wrapper.find('[data-test="guard-confirm-btn"]').trigger('click')
+    await flushPromises()
+    expect(mocks.guardActConfirm).toHaveBeenLastCalledWith('embedded-ticket', {
+      phrase: undefined, step_up_method: 'password', step_up_encrypted_password: 'pqc1.test.envelope', trust_seconds: 0,
+    })
+    expect(wrapper.emitted('confirmed')).toHaveLength(1)
+    expect(mocks.routerBack).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('embedded mode rejects ticket info for a different confirmation without exposing the confirmation action', async () => {
+    mocks.guardActInfo.mockResolvedValue({ id: 'other-id', summary: 'Unexpected', strength: 'click', risk: 1 })
+    const wrapper = mount(GuardOfflineConfirm, {
+      props: { embedded: true, ticket: 'embedded-ticket', confirmationId: 'expected-id' },
+      global: { plugins: [createVuetify(), createAgentCoreI18n('zh-CN')] },
+    })
+    await flushPromises()
+    expect(wrapper.find('[data-test="offline-error"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="guard-confirm-btn"]').exists()).toBe(false)
+    expect(mocks.guardActConfirm).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 

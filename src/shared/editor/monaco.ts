@@ -14,6 +14,7 @@ import EditorWorker from 'monaco-editor/editor/editor.worker.js?worker'
 import JsonWorker from 'monaco-editor/language/json/json.worker.js?worker'
 import YamlWorker from 'monaco-yaml/yaml.worker?worker'
 import { buildMonacoTheme, themeNameFor } from './theme'
+import { withYamlWorker } from './monacoYamlWorker'
 import { EDITOR_SCHEMAS, getEditorSchema } from './schemas'
 import { knownHostsConfiguration, knownHostsLanguage } from './monarch/knownHosts'
 import { regexListConfiguration, regexListLanguage } from './monarch/regexList'
@@ -146,7 +147,7 @@ async function configureYaml(monaco: MonacoModule): Promise<MonacoYamlHandle | n
   try {
     const { configureMonacoYaml } = await import('monaco-yaml')
     const schemas = Object.values(EDITOR_SCHEMAS).filter((entry) => entry.language === 'yaml')
-    const instance = configureMonacoYaml(monaco as never, {
+    const instance = configureMonacoYaml(withYamlWorker(monaco, () => new YamlWorker()) as never, {
       enableSchemaRequest: false,
       validate: true,
       completion: true,

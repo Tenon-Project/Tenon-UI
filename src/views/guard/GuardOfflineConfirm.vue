@@ -1,7 +1,7 @@
 <template>
-  <v-container class="offline-confirm py-8" max-width="680">
-    <v-card variant="flat" class="pa-5">
-      <div class="d-flex align-center ga-3 mb-4">
+  <v-container class="offline-confirm" :class="embedded ? 'pa-0' : 'py-8'" max-width="680">
+    <v-card variant="flat" :class="embedded ? 'pa-3 pa-sm-5' : 'pa-5'">
+      <div v-if="!embedded" class="d-flex align-center ga-3 mb-4">
         <v-icon size="32" color="primary">mdi-shield-check-outline</v-icon>
         <div>
           <div class="text-h6">{{ t('guard.offline.title') }}</div>
@@ -12,14 +12,18 @@
       <v-alert v-if="error && !info" type="error" variant="tonal" class="mb-4" data-test="offline-error">
         <div class="d-flex align-center justify-space-between flex-wrap ga-2">
           <span>{{ error }}</span>
-          <v-btn variant="text" size="small" color="error" to="/guard?tab=confirmations">
+          <v-btn v-if="embedded" variant="text" size="small" color="error" :loading="submitting" @click="cancel">{{ t('common.actions.cancel') }}</v-btn>
+          <v-btn v-else variant="text" size="small" color="error" to="/guard?tab=confirmations">
             {{ t('guard.backToCenter') }}
           </v-btn>
         </div>
       </v-alert>
       <v-skeleton-loader v-if="loading" type="article" data-test="offline-loading" />
+      <div v-if="embedded && (loading || error)" class="d-flex justify-end">
+        <v-btn variant="text" size="small" :disabled="submitting" @click="emit('deferred')">{{ t('common.actions.close') }}</v-btn>
+      </div>
 
-      <div v-else-if="info && !done" @keydown.enter="handleEnterKey">
+      <div v-if="!loading && info && !done" @keydown.enter="handleEnterKey">
         <GuardCardShell
           ref="shellRef"
           :kind-id="info.kind_id"
@@ -30,7 +34,7 @@
           :confirm-strength="info.strength"
           :confirm-phrase="info.confirmation_phrase ?? null"
           :step-up-required="effectiveStepUp"
-          :confirm-blocked="challengeUnavailable || (effectiveStepUp && !stepUpReady)"
+          :confirm-blocked="challengeUnavailable || !phraseReady || (effectiveStepUp && !stepUpReady)"
           :cooldown-remaining="cooldownRemaining"
           :submitting="submitting"
           :error="error"
@@ -62,7 +66,7 @@
           <v-btn v-if="stepUpTokenInvalid" variant="text" size="small" color="primary" data-test="offline-reload-step-up" @click="loadInfo">
             {{ t('guard.confirmDialog.stepUpRetry') }}
           </v-btn>
-          <v-btn variant="text" size="small" color="primary" to="/guard?tab=confirmations">
+          <v-btn v-if="!embedded" variant="text" size="small" color="primary" to="/guard?tab=confirmations">
             {{ t('guard.backToCenter') }}
           </v-btn>
         </div>
@@ -76,18 +80,20 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { guardActConfirm, guardActInfo } from '@/shared/api/guard'
+import { guardActConfirm, guardActInfo, guardCancelConfirmation } from '@/shared/api/guard'
 import GuardCardShell from '@/features/guard-cards/core/GuardCardShell.vue'
 import { prepareGuardStepUp } from '@/features/guard-cards/core/stepUp'
 import ConfirmZone from '@/features/guard-cards/core/ConfirmZone.vue'
 
+const props = defineProps<{ embedded?: boolean; ticket?: string; confirmationId?: string }>()
+const emit = defineEmits<{ confirmed: []; cancelled: []; deferred: [] }>()
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
-const ticket = computed(() => String(route.params.ticket || ''))
+const ticket = computed(() => props.embedded ? String(props.ticket || '') : String(route.params.ticket || ''))
 
 const loading = ref(true)
 const submitting = ref(false)
@@ -109,6 +115,11 @@ let cooldownTimer: number | undefined
 const effectiveStepUp = computed(() =>
   Boolean(info.value?.step_up_required || info.value?.strength === 'step_up'),
 )
+const phraseReady = computed(() => {
+  const expected = info.value?.confirmation_phrase
+  if (info.value?.strength !== 'type_phrase' && !expected) return true
+  return Boolean(expected && phrase.value.trim() === expected)
+})
 
 function clearCooldownTimer() {
   if (cooldownTimer !== undefined) {
@@ -145,7 +156,9 @@ async function loadInfo() {
   stepUpEnrollmentError.value = false
   challengeUnavailable.value = false
   try {
-    info.value = await guardActInfo(ticket.value)
+    const loaded = await guardActInfo(ticket.value)
+    if (props.embedded && loaded.id !== props.confirmationId) throw new Error(t('guard.reissueFailed'))
+    info.value = loaded
   } catch (err) {
     error.value = errorMessage(err)
   } finally {
@@ -154,6 +167,7 @@ async function loadInfo() {
 }
 
 onMounted(loadInfo)
+watch(done, value => { if (value && props.embedded) emit('confirmed') })
 
 onBeforeUnmount(() => {
   clearCooldownTimer()
@@ -162,7 +176,7 @@ onBeforeUnmount(() => {
 })
 
 async function submit() {
-  if (submitting.value || !info.value || done.value || cooldownRemaining.value > 0 || !shellRef.value?.isConfirmReady || (effectiveStepUp.value && !stepUpReady.value)) return
+  if (submitting.value || !info.value || done.value || cooldownRemaining.value > 0 || !phraseReady.value || !shellRef.value?.isConfirmReady || (effectiveStepUp.value && !stepUpReady.value)) return
   submitting.value = true
   error.value = ''
   try {
@@ -200,11 +214,26 @@ function handleEnterKey(event: KeyboardEvent) {
   void submit()
 }
 
-function cancel() {
+async function cancel() {
+  if (submitting.value) return
   stepUpPassword.value = ''
   stepUpCode.value = ''
-  clearCooldownTimer()
-  router.back()
+  if (!props.embedded) {
+    clearCooldownTimer()
+    router.back()
+    return
+  }
+  if (!props.confirmationId) return
+  submitting.value = true
+  try {
+    await guardCancelConfirmation(props.confirmationId)
+    clearCooldownTimer()
+    emit('cancelled')
+  } catch (err) {
+    error.value = errorMessage(err)
+  } finally {
+    submitting.value = false
+  }
 }
 
 function errorMessage(err: unknown) {

@@ -13,6 +13,7 @@ import {
 } from "@/shared/realtime/client";
 import message from "@/scripts/utils/message";
 import dialogs from "@/scripts/utils/dialogs";
+import { openSelfConfirmation, type SelfConfirmationResult } from '@/features/guard-cards/surfaces/selfConfirmation';
 import { createPluginHttpClient, type PluginHttpClient } from './pluginHttpClient'
 import { createPluginSDK, pluginSDKKey, type PluginSDK } from './index'
 import { hasPermission as hasSessionPermission, type PermissionInput } from '@/shared/session/user'
@@ -91,6 +92,8 @@ export interface PluginFrontendHost {
     description: string,
     level?: 'warning' | 'error' | 'info' | 'success' | 'primary',
   ) => Promise<boolean>
+  /** 本人异步确认：仅服务端确认可重签时弹窗，不处理多人审批。 */
+  confirmPendingApproval: (id: string) => Promise<SelfConfirmationResult>
   /** 按宿主当前用户权限判断插件内部功能是否可见。 */
   hasPermission: (permission: PermissionInput) => boolean
 }
@@ -371,6 +374,7 @@ const pluginFrontendHost: PluginFrontendHost = {
       return false
     }
   },
+  confirmPendingApproval: openSelfConfirmation,
   hasPermission(permission: PermissionInput) {
     return hasSessionPermission(permission)
   },

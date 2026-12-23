@@ -30,6 +30,7 @@
         </div>
       </template>
     </v-main>
+    <GuardSelfConfirmationHost />
     <PluginGlobalWidgets v-if="!isInitializationRoute && !route.meta.routeError" />
     <AgentChatDock
       v-if="agentAvailable && agentDockVisible"
@@ -45,6 +46,7 @@ import {useRoute, useRouter} from "vue-router";
 import LayoutsHeader from "@/layouts/default/Header.vue";
 import AuthLayout from "@/layouts/AuthLayout.vue";
 import ErrorView from "@/views/Error.vue";
+import GuardSelfConfirmationHost from "@/features/guard-cards/surfaces/GuardSelfConfirmationHost.vue";
 import PluginGlobalWidgets from "@/components/plugin/PluginGlobalWidgets.vue";
 import SystemLoadingPage from "@/components/common/SystemLoadingPage.vue";
 import AgentChatDock from "@/views/agent/AgentChatDock.vue";

@@ -10,6 +10,9 @@
  * 注意：新增语言时需要在下方 LANGUAGE_REGISTRARS 中补充对应 register 模块，
  * 否则该语言会退化为纯文本。
  */
+// JSON workerManager imports this contribution bootstrap lazily. Load it before
+// StandaloneServices snapshots singleton registrations for the first editor.
+import '@monaco-internal/internal/common/workers.js'
 import '@monaco-internal/editor/contrib/anchorSelect/browser/anchorSelect.js'
 import '@monaco-internal/editor/contrib/bracketMatching/browser/bracketMatching.js'
 import '@monaco-internal/editor/contrib/caretOperations/browser/caretOperations.js'

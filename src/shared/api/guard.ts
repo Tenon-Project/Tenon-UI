@@ -363,8 +363,9 @@ export async function guardCancelConfirmation(id: string): Promise<void> {
 /** 为处于待确认状态的异步确认重新签发一次性离线确认链接（U-13）。 */
 export async function guardReissueConfirmationLink(
   id: string,
+  signal?: AbortSignal,
 ): Promise<{ ticket: string; url: string; expires_in_seconds: number }> {
-  const res = await axios.post(apiGuardPath(`/confirmations/${id}/reissue-link`))
+  const res = await axios.post(apiGuardPath(`/confirmations/${id}/reissue-link`), undefined, { ...guardConfirmationRequest, signal })
   return unwrap<{ ticket: string; url: string; expires_in_seconds: number }>(res)
 }
 

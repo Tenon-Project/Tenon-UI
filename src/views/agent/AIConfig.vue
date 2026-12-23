@@ -8,7 +8,6 @@ import { agentApiPath } from '@/shared/api/paths'
 import SubagentProfileManager from '@/views/agent/components/SubagentProfileManager.vue'
 import PersonaSettingsPanel from '@/views/agent/components/PersonaSettingsPanel.vue'
 import InstructionDocumentEditor from '@/views/agent/components/InstructionDocumentEditor.vue'
-import AuditLogViewer from '@/views/agent/components/AuditLogViewer.vue'
 import SkillManager from '@/views/agent/components/SkillManager.vue'
 import MCPManager from '@/views/agent/components/MCPManager.vue'
 import ProviderManager from '@/views/agent/components/ProviderManager.vue'
@@ -44,7 +43,6 @@ const tabs=computed(()=>[
   canManageAgent.value ? {id:'providers',label:t('agent.config.providers.title'),icon:'mdi-tune'} : null,
   canUseAgent.value || canManageSkills.value ? {id:'skills',label:t('agent.config.skills.title'),icon:'mdi-lightbulb-on-outline'} : null,
   canUseAgent.value || canManageMcp.value ? {id:'mcp',label:t('agent.config.mcp.title'),icon:'mdi-connection'} : null,
-  canManageAgent.value ? {id:'audit',label:t('agent.config.audit.title'),icon:'mdi-shield-check-outline'} : null,
 ].filter((item):item is {id:string;label:string;icon:string}=>Boolean(item)))
 /** 离开前保留已编辑输入；保存进行中不丢弃已发出的写请求。 */
 async function guard(action:()=>void):Promise<void> {
@@ -89,7 +87,7 @@ defineExpose({requestClose,canLeaveSection})
   <div ref="surface" class="aui-root aui-settings" :class="{'aui-dark':theme.current.value.dark,'aui-settings--embedded':embedded,'aui-settings--dock':dock}" data-test="agent-settings">
     <div class="aui-settings-layout">
     <aside class="aui-settings-sidebar">
-      <button type="button" class="aui-settings-return" @click="requestClose"><i class="mdi mdi-arrow-left" aria-hidden="true" />{{ t('agent.settings.returnToChat') }}</button>
+      <button v-if="embedded" type="button" class="aui-settings-return" @click="requestClose"><i class="mdi mdi-arrow-left" aria-hidden="true" />{{ t('agent.settings.returnToChat') }}</button>
       <nav :aria-label="t('agent.settings.title')"><button v-for="tab in tabs" :key="tab.id" type="button" :aria-current="activeTab===tab.id ? 'page' : undefined" @click="navigate(tab.id)"><i class="mdi" :class="tab.icon" aria-hidden="true" /><span>{{ tab.label }}</span></button></nav>
     </aside>
     <main class="aui-settings-content">
@@ -103,7 +101,6 @@ defineExpose({requestClose,canLeaveSection})
           <ModelGrantManager v-if="activeTab==='providers'" ref="grantManagerRef" :api-base="apiBase" :can-manage="canManageAgent" @dirty="dirty=$event" @busy="busy=$event" />
           <SkillManager v-if="activeTab==='skills'" :api-base="apiBase" :can-manage-global="canManageSkills" @dirty="dirty=$event" @busy="busy=$event" />
           <MCPManager v-if="activeTab==='mcp'" :api-base="apiBase" :can-manage-global="canManageMcp" @dirty="dirty=$event" @busy="busy=$event" />
-          <AuditLogViewer v-if="activeTab==='audit'" :api-base="apiBase" />
         </template>
     </main>
     </div>

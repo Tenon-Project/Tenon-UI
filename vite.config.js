@@ -167,6 +167,9 @@ export default defineConfig({
   define: {'process.env': {}},
   optimizeDeps: {
     include: [
+      // monaco-yaml's dev worker imports this CommonJS dependency directly;
+      // prebundle it as ESM rather than executing raw module.exports in a Worker.
+      'path-browserify',
       // 图表按需入口集中预构建，避免首次进入监控/大屏/仪表盘时因 ECharts
       // 子入口被发现而触发整页重载。
       'echarts/core',
