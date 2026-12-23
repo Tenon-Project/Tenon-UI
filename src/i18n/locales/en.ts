@@ -7754,7 +7754,7 @@ export default deepMergeLocale({
         requirements: 'Requirements',
         idempotencyKey: 'Idempotency key',
         glibc: 'Target glibc (optional)',
-        glibcHint: 'For example, 2.35. Run getconf GNU_LIBC_VERSION on the training node to check.',
+        glibcHint: 'For example, 2.35. Run getconf GNU_LIBC_VERSION on the target node to check.',
         status: 'Status',
         createdAt: 'Created at',
       },

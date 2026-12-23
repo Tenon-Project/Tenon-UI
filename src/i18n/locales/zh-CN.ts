@@ -7758,7 +7758,7 @@ export default deepMergeLocale({
         requirements: '依赖清单',
         idempotencyKey: '幂等键',
         glibc: '目标 glibc（选填）',
-        glibcHint: '例如 2.35；在训练节点运行 getconf GNU_LIBC_VERSION 查看。',
+        glibcHint: '例如 2.35；在目标节点运行 getconf GNU_LIBC_VERSION 查看。',
         status: '状态',
         createdAt: '创建时间',
       },

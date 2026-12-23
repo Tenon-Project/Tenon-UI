@@ -7718,7 +7718,7 @@ export default deepMergeLocale({
         requirements: '依存リスト',
         idempotencyKey: '冪等キー',
         glibc: '対象の glibc（任意）',
-        glibcHint: '例: 2.35。学習ノードで getconf GNU_LIBC_VERSION を実行して確認してください。',
+        glibcHint: '例: 2.35。対象ノードで getconf GNU_LIBC_VERSION を実行して確認してください。',
         status: '状態',
         createdAt: '作成日時',
       },

@@ -7717,7 +7717,7 @@ export default deepMergeLocale({
         requirements: '依賴清單',
         idempotencyKey: '冪等鍵',
         glibc: '目標 glibc（選填）',
-        glibcHint: '例如 2.35；在訓練節點執行 getconf GNU_LIBC_VERSION 查詢。',
+        glibcHint: '例如 2.35；在目標節點執行 getconf GNU_LIBC_VERSION 查詢。',
         status: '狀態',
         createdAt: '建立時間',
       },

@@ -4,14 +4,14 @@ const fake = (data: unknown) => ({status:200,contentType:'application/json',body
 const rows = [
   { task_id:'7c9fa829-f970-4920-9ec6-2e64bd87c454', task_type:'plugin.node_bundle.sync', queue:'default', status:'failed', attempts:3, failed_at:'2026-12-23T00:31:03Z', error:'Connection to the node timed out while syncing its plugin bundle. The retry policy has reached its configured maximum attempts.', payload:{node_id:'node-alpha',bundle:'workspace',nested:{reason:'timeout'}} },
   { task_id:'5168f096-59ad-42bb-9821-a0f9d143d43b', task_type:'worker.storage.cleanup', queue:'maintenance', status:'failed', attempts:2, failed_at:'2026-12-22T22:32:00Z', error:'Storage backend is temporarily unavailable.', payload:{owner:42,action:'cleanup'} },
-  { task_id:'7768f096-59ad-42bb-9821-a0f9d143d43b', task_type:'training.job.dispatch', queue:'training', status:'retrying', attempts:1, failed_at:'2026-12-22T20:12:00Z', error:'Worker was disconnected.', payload:{job:'training-24'} },
+  { task_id:'7768f096-59ad-42bb-9821-a0f9d143d43b', task_type:'worker.job.dispatch', queue:'jobs', status:'retrying', attempts:1, failed_at:'2026-12-22T20:12:00Z', error:'Worker was disconnected.', payload:{job:'job-24'} },
 ]
 const stats = {
-  queues:['default','telemetry','maintenance','training','node_commands','workspace.long.internal.queue.identifier.example'].map((name,index)=>({ name,pending:[8,12,0,2,0,1][index] })),
+  queues:['default','telemetry','maintenance','jobs','node_commands','workspace.long.internal.queue.identifier.example'].map((name,index)=>({ name,pending:[8,12,0,2,0,1][index] })),
   handler_count:18,
-  handlers:['plugin.node_bundle.sync','training.job.dispatch','worker.storage.cleanup',...Array.from({length:15},(_,i)=>`workspace.handler.internal.operation.${i}`)],
+  handlers:['plugin.node_bundle.sync','worker.job.dispatch','worker.storage.cleanup',...Array.from({length:15},(_,i)=>`workspace.handler.internal.operation.${i}`)],
   dlq:{count:3,recent:[]},
-  runtime:{mode:'embedded',embedded_queues:['default','telemetry','maintenance','training','workspace.long.internal.queue.identifier.example'],embedded_max_concurrent:8,embedded_poll_interval:1,embedded_poll_timeout:3},
+  runtime:{mode:'embedded',embedded_queues:['default','telemetry','maintenance','jobs','workspace.long.internal.queue.identifier.example'],embedded_max_concurrent:8,embedded_poll_interval:1,embedded_poll_timeout:3},
   retry_policies:{
     default:{max_attempts:3,base_delay_ms:500,max_delay_ms:30000,backoff_factor:2,jitter:true},
     fast:{max_attempts:2,base_delay_ms:100,max_delay_ms:2000,backoff_factor:2,jitter:true},
