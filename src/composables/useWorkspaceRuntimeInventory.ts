@@ -63,7 +63,7 @@ export function useWorkspaceRuntimeInventory() {
     try {
       await action()
       await refresh()
-      message.showSuccess(null, 'workspaceRuntime.messages.saved')
+      message.showSuccess(null, { key: 'workspaceRuntime.messages.saved' })
     } catch (error) {
       errorMessage.value = apiMessage(error)
       message.showError(null, errorMessage.value)
