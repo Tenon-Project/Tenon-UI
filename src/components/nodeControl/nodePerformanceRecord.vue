@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch, onMounted } from 'vue'
+import { computed, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import cpu_performance_record from "@/components/charts/node/performance_record/cpu_performance_record.vue"
 import memory_performance_record from "@/components/charts/node/performance_record/memory_performance_record.vue"
@@ -14,6 +14,7 @@ import message from "@/scripts/utils/message"
 import accelerator_performance_record from "@/components/charts/node/performance_record/accelerator_performance_record.vue"
 import NodePanelState from '@/components/nodeControl/NodePanelState.vue'
 import { getNodePerformanceRecordsApi } from "@/shared/api/node_manager"
+import { PollingClient } from '@/shared/polling'
 import { usePanelRefresh } from '@/modules/nodes/node-control/composables/usePanelRefresh'
 import type {
   ChartDataset, UsageEntry, NetworkInterface, AcceleratorDevice,
@@ -97,15 +98,50 @@ function clearChartData() {
   accelerator.value.datasets = []
 }
 
-async function queryPerformanceRecords(params: { device?: string; start_time?: string; end_time?: string } = {}) {
-  if (!props.node_uuid) return
+let activeQueryController: AbortController | null = null
+let querySeq = 0
+
+function abortActiveQuery() {
+  if (activeQueryController) {
+    activeQueryController.abort()
+    activeQueryController = null
+  }
+}
+
+function isAbortError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false
+  const e = err as { name?: string; code?: string }
+  return e.name === 'CanceledError' || e.name === 'AbortError' || e.code === 'ERR_CANCELED'
+}
+
+async function queryPerformanceRecords(
+  params: { device?: string; start_time?: string; end_time?: string } = {},
+  options: { background?: boolean; signal?: AbortSignal } = {},
+): Promise<boolean> {
+  if (!props.node_uuid) return true
+  abortActiveQuery()
+  const controller = new AbortController()
+  activeQueryController = controller
+  const onExternalAbort = () => controller.abort()
+  if (options.signal) {
+    if (options.signal.aborted) {
+      controller.abort()
+    } else {
+      options.signal.addEventListener('abort', onExternalAbort, { once: true })
+    }
+  }
+  const seq = ++querySeq
+  const background = options.background === true
   loadError.value = ''
-  refreshing.value = true
+  if (!background) {
+    refreshing.value = true
+  }
   if (!pre.value) {
     loading.value = true
   }
   try {
-    const res = await getNodePerformanceRecordsApi(props.node_uuid, params)
+    const res = await getNodePerformanceRecordsApi(props.node_uuid, params, controller.signal)
+    if (seq !== querySeq || controller.signal.aborted) return true
     const payload = res?.data as unknown as PerformanceRecordData | undefined
     if (payload) {
       load_performance_record(payload)
@@ -114,13 +150,26 @@ async function queryPerformanceRecords(params: { device?: string; start_time?: s
       pre.value = true
     }
     markRefreshed()
+    return true
   } catch (err) {
+    if (seq !== querySeq || controller.signal.aborted || isAbortError(err)) return true
     loadError.value = err instanceof Error && err.message
       ? err.message
       : t('node.control.performance.messages.loadFailed')
+    return false
   } finally {
-    refreshing.value = false
-    loading.value = false
+    if (options.signal) {
+      options.signal.removeEventListener('abort', onExternalAbort)
+    }
+    if (activeQueryController === controller) {
+      activeQueryController = null
+    }
+    if (seq === querySeq) {
+      if (!background) {
+        refreshing.value = false
+      }
+      loading.value = false
+    }
   }
 }
 
@@ -133,8 +182,10 @@ function load_performance_record(data: PerformanceRecordData) {
   }
   const startTime = formatBrowserDateTimeInput(data.start_time)
   const endTime = formatBrowserDateTimeInput(data.end_time)
-  if (startTime) customStart.value = startTime
-  if (endTime) customEnd.value = endTime
+  if (activePreset.value !== 'custom') {
+    if (startTime) customStart.value = startTime
+    if (endTime) customEnd.value = endTime
+  }
   if (data.device === "_all" || data.device === "cpu") {
     cpu.value.start_time = startTime; cpu.value.end_time = endTime
     cpu.value.labels = usage_data.map((entry) => entry.timestamp)
@@ -194,18 +245,32 @@ function accelerator_label(item: AcceleratorDevice): string {
 }
 
 function build_accelerator_datasets(usage_data: UsageEntry[]): ChartDataset[] {
-  const device_keys: string[] = []
-  const device_names: Record<string, string> = {}
-  for (const entry of usage_data) {
-    for (const item of entry.accelerator_usage || []) {
+  const deviceNames = new Map<string, string>()
+  const perEntryDevices: Array<Map<string, AcceleratorDevice>> = new Array(usage_data.length)
+  for (let i = 0; i < usage_data.length; i += 1) {
+    const byKey = new Map<string, AcceleratorDevice>()
+    for (const item of usage_data[i].accelerator_usage || []) {
       const key = item.id || accelerator_label(item)
-      if (!device_keys.includes(key)) { device_keys.push(key); device_names[key] = accelerator_label(item) }
+      if (!deviceNames.has(key)) {
+        deviceNames.set(key, accelerator_label(item))
+      }
+      if (!byKey.has(key)) {
+        byKey.set(key, item)
+      }
     }
+    perEntryDevices[i] = byKey
   }
   const result: ChartDataset[] = []
-  for (const key of device_keys) {
-    result.push({ label: t('node.control.performance.labels.deviceUsage', { name: device_names[key] }), data: usage_data.map((entry) => { const item = (entry.accelerator_usage || []).find((d) => (d.id || accelerator_label(d)) === key); return item?.usage ?? null }), area: true, pointRadius: 0, smooth: true })
-    result.push({ label: t('node.control.performance.labels.deviceMemory', { name: device_names[key] }), data: usage_data.map((entry) => { const item = (entry.accelerator_usage || []).find((d) => (d.id || accelerator_label(d)) === key); return acceleratorMemoryPercent(item?.memory) }), area: false, hidden: true, pointRadius: 0, smooth: true })
+  for (const [key, name] of deviceNames) {
+    const usageSeries: (number | null)[] = new Array(usage_data.length)
+    const memorySeries: (number | null)[] = new Array(usage_data.length)
+    for (let i = 0; i < usage_data.length; i += 1) {
+      const item = perEntryDevices[i].get(key)
+      usageSeries[i] = item?.usage ?? null
+      memorySeries[i] = acceleratorMemoryPercent(item?.memory)
+    }
+    result.push({ label: t('node.control.performance.labels.deviceUsage', { name }), data: usageSeries, area: true, pointRadius: 0, smooth: true })
+    result.push({ label: t('node.control.performance.labels.deviceMemory', { name }), data: memorySeries, area: false, hidden: true, pointRadius: 0, smooth: true })
   }
   return result
 }
@@ -271,13 +336,20 @@ function check_time(data: TimeRangeRequest, device: string): TimeRangeRequest {
 
 function strDateToTimestamp(str?: string): number { return new Date(str || '').getTime() }
 
-const activePreset = ref<'1h' | '6h' | '24h' | '7d' | 'custom'>('24h')
+type PresetId = '1h' | '6h' | '24h' | '7d'
+
+const AUTO_REFRESH_MAX_INTERVAL_MS = 120_000
+
+const activePreset = ref<PresetId | 'custom'>('24h')
 const refreshing = ref(false)
 const customStart = ref('')
 const customEnd = ref('')
+let panelActive = true
+let autoRefreshPoller: PollingClient | null = null
 
 function selectCustomPreset() {
   activePreset.value = 'custom'
+  stopAutoRefresh()
   if (!customStart.value || !customEnd.value) {
     const now = Date.now()
     customStart.value = localInputFromTimestamp(now - 24 * 3600000)
@@ -288,34 +360,83 @@ function selectCustomPreset() {
 function applyCustomRange() {
   if (!customStart.value || !customEnd.value) return
   activePreset.value = 'custom'
+  stopAutoRefresh()
   const validated = check_time({ start_time: customStart.value, end_time: customEnd.value, device: '_all' }, 'cpu')
   const startApi = validated.start_time ? format.browserDateTimeToApi(validated.start_time) || validated.start_time : undefined
   const endApi = validated.end_time ? format.browserDateTimeToApi(validated.end_time) || validated.end_time : undefined
   void queryPerformanceRecords({ device: '_all', start_time: startApi, end_time: endApi })
 }
 
-const TIME_PRESETS: ReadonlyArray<{ id: '1h' | '6h' | '24h' | '7d'; hours: number; labelKey: string }> = [
-  { id: '1h', hours: 1, labelKey: 'node.control.performance.presets.last1h' },
-  { id: '6h', hours: 6, labelKey: 'node.control.performance.presets.last6h' },
-  { id: '24h', hours: 24, labelKey: 'node.control.performance.presets.last24h' },
-  { id: '7d', hours: 24 * 7, labelKey: 'node.control.performance.presets.last7d' },
+const TIME_PRESETS: ReadonlyArray<{ id: PresetId; hours: number; refreshIntervalMs: number; labelKey: string }> = [
+  { id: '1h', hours: 1, refreshIntervalMs: 15_000, labelKey: 'node.control.performance.presets.last1h' },
+  { id: '6h', hours: 6, refreshIntervalMs: 30_000, labelKey: 'node.control.performance.presets.last6h' },
+  { id: '24h', hours: 24, refreshIntervalMs: 30_000, labelKey: 'node.control.performance.presets.last24h' },
+  { id: '7d', hours: 24 * 7, refreshIntervalMs: 60_000, labelKey: 'node.control.performance.presets.last7d' },
 ]
 
-function applyPreset(presetId: '1h' | '6h' | '24h' | '7d') {
-  const preset = TIME_PRESETS.find((item) => item.id === presetId)
+function presetConfig(presetId: PresetId) {
+  return TIME_PRESETS.find((item) => item.id === presetId)
+}
+
+function buildPresetParams(presetId: PresetId): { device: string; start_time: string; end_time: string } {
+  const preset = presetConfig(presetId) ?? TIME_PRESETS[2]
+  const now = Date.now()
+  return {
+    device: '_all',
+    // 直接发送 UTC ISO（保留秒级精度），避免 datetime-local 截断为整分丢失最新采样点。
+    start_time: new Date(now - preset.hours * 3600000).toISOString(),
+    end_time: new Date(now).toISOString(),
+  }
+}
+
+function canAutoRefresh(): boolean {
+  return (
+    panelActive
+    && activePreset.value !== 'custom'
+    && Boolean(props.node_uuid)
+    && (typeof document === 'undefined' || document.visibilityState !== 'hidden')
+  )
+}
+
+function stopAutoRefresh() {
+  autoRefreshPoller?.stop()
+  autoRefreshPoller = null
+}
+
+function startAutoRefresh() {
+  stopAutoRefresh()
+  if (activePreset.value === 'custom' || !canAutoRefresh()) return
+  const preset = presetConfig(activePreset.value)
+  if (!preset) return
+  autoRefreshPoller = new PollingClient(async (signal) => {
+    if (signal.aborted || !canAutoRefresh() || activePreset.value === 'custom') return
+    const ok = await queryPerformanceRecords(buildPresetParams(activePreset.value), { background: true, signal })
+    if (!ok && !signal.aborted) {
+      throw new Error('performance sliding refresh failed')
+    }
+  }, {
+    interval: preset.refreshIntervalMs,
+    backoffMultiplier: 2,
+    maxInterval: AUTO_REFRESH_MAX_INTERVAL_MS,
+    enabled: canAutoRefresh,
+  })
+  autoRefreshPoller.start()
+}
+
+function applyPreset(presetId: PresetId, options: { background?: boolean } = {}) {
+  const preset = presetConfig(presetId)
   if (!preset) return
   activePreset.value = presetId
-  refreshing.value = true
-  const now = Date.now()
-  const startLocal = localInputFromTimestamp(now - preset.hours * 3600000)
-  const endLocal = localInputFromTimestamp(now)
-  const startApi = format.browserDateTimeToApi(startLocal) || startLocal
-  const endApi = format.browserDateTimeToApi(endLocal) || endLocal
-  void queryPerformanceRecords({ device: '_all', start_time: startApi, end_time: endApi })
+  if (!options.background) {
+    refreshing.value = true
+  }
+  void queryPerformanceRecords(buildPresetParams(presetId), { background: options.background })
+  startAutoRefresh()
 }
 
 function refreshAll() {
   if (activePreset.value === 'custom') {
+    stopAutoRefresh()
     if (customStart.value && customEnd.value) {
       applyCustomRange()
       return
@@ -326,18 +447,58 @@ function refreshAll() {
   applyPreset(activePreset.value)
 }
 
+function handleVisibilityChange() {
+  if (document.visibilityState === 'hidden') {
+    stopAutoRefresh()
+    abortActiveQuery()
+    return
+  }
+  if (!panelActive || activePreset.value === 'custom' || !props.node_uuid) return
+  applyPreset(activePreset.value, { background: true })
+}
+
 const { markRefreshed } = usePanelRefresh(() => {
   refreshAll()
-}, { staleMs: 30_000 })
+}, {
+  staleMs: 30_000,
+  resume: () => {
+    panelActive = true
+    startAutoRefresh()
+  },
+  pause: () => {
+    panelActive = false
+    stopAutoRefresh()
+    abortActiveQuery()
+  },
+})
 
 onMounted(() => {
-  void queryPerformanceRecords({ device: '_all' })
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+  }
+  applyPreset('24h')
+})
+
+onDeactivated(() => {
+  panelActive = false
+  stopAutoRefresh()
+  abortActiveQuery()
+})
+
+onBeforeUnmount(() => {
+  panelActive = false
+  stopAutoRefresh()
+  abortActiveQuery()
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('visibilitychange', handleVisibilityChange)
+  }
 })
 
 watch(() => props.node_uuid, (nextUuid, prevUuid) => {
   if (nextUuid && nextUuid !== prevUuid) {
     pre.value = false
-    void queryPerformanceRecords({ device: '_all' })
+    stopAutoRefresh()
+    refreshAll()
   }
 })
 watch(select_network_port, () => { load_network_port_data() })

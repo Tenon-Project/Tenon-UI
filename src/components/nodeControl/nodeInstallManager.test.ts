@@ -596,4 +596,46 @@ describe('nodeInstallManager', () => {
     await flushPromises()
     expect(apiMocks.listTasksApi).toHaveBeenLastCalledWith('node-123', { page: 2, pageSize: 20 })
   })
+
+  it('hides inline SSH install form when node is online and shows compact Agent Maintenance card with reinstall/uninstall dialogs', async () => {
+    apiMocks.getCredentialApi.mockResolvedValue({
+      data: {
+        exists: true,
+        host: '10.0.0.8',
+        port: 22,
+        username: 'root',
+        auth_method: 1,
+        updated_at: '2026-06-20T10:00:00Z',
+      },
+    })
+    apiMocks.listTasksApi.mockResolvedValue({ data: { list: [] } })
+    apiMocks.startApi.mockResolvedValue({ data: { task_id: 'task-reinstall-1' } })
+    apiMocks.getTaskApi.mockResolvedValue({ data: { task_id: 'task-reinstall-1', action: 2, status: 2, logs: [] } })
+    twoFactorMocks.collectOperationTwoFactorCode.mockResolvedValue('654321')
+
+    const wrapper = mount(NodeInstallManager, {
+      props: { nodeUuid: 'node-123', online: true },
+      global: { stubs },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="node-install-form-shell"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="node-install-maintenance-card"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="node-install-edit-credential"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="node-install-open-reinstall"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="node-install-open-uninstall"]').exists()).toBe(true)
+
+    await wrapper.find('[data-testid="node-install-open-reinstall"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="node-install-maintenance-dialog"]').exists()).toBe(true)
+
+    await wrapper.find('[data-testid="node-install-maintenance-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(apiMocks.startApi).toHaveBeenCalledWith('node-123', expect.objectContaining({
+      action: 'reinstall',
+      use_saved_credential: true,
+      code: '654321',
+    }))
+  })
 })

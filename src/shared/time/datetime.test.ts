@@ -37,6 +37,13 @@ describe('browser datetime helpers', () => {
     expect(formatBrowserDateTime('not-a-date')).toBeNull()
     expect(browserDateTimeInputToApi('not-a-date')).toBeNull()
   })
+
+  it('normalizes PostgreSQL microsecond timestamps with explicit offset', () => {
+    const parsed = parseDateTime('2026-12-22T16:48:39.073408+00:00')
+
+    expect(parsed?.toISOString()).toBe('2026-12-22T16:48:39.073Z')
+    expect(formatBrowserDateTime('2026-12-22T16:48:39.073408+00:00')).toMatch(/2026/)
+  })
 })
 
 describe('parseBrowserDateTimeInput daylight-saving handling', () => {

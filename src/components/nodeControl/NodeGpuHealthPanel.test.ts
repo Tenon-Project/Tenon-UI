@@ -15,6 +15,7 @@ import NodeGpuHealthPanel from './NodeGpuHealthPanel.vue'
 
 const stubs = {
   VAlert: { template: '<div class="alert"><slot /></div>' },
+  VIcon: true,
   VChip: { template: '<span class="chip"><slot /></span>' },
   VBtnToggle: { props: ['modelValue'], emits: ['update:modelValue'], template: '<div><slot /></div>' },
   // 只透传 click，避免把 variant/size 等属性当作事件监听器绑定。
@@ -96,6 +97,56 @@ describe('NodeGpuHealthPanel', () => {
     ;(wrapper.vm as unknown as { topologyView: 'graph' | 'matrix' }).topologyView = 'matrix'
     await flushPromises()
     expect(wrapper.text()).toContain('NV12')
+    expect(wrapper.find('.node-gpu-health__matrix-cell.is-nvlink').exists()).toBe(true)
+  })
+
+  it('renders PHB+SYS topology grouped by host-bridge domain with a no-direct-link notice', async () => {
+    api.getNodeGpuHealthApi.mockResolvedValue({
+      data: {
+        data: snapshot({
+          topology: {
+            labels: ['GPU0', 'GPU1', 'GPU2', 'GPU3', 'GPU4'],
+            matrix: [
+              ['X', 'PHB', 'PHB', 'SYS', 'SYS'],
+              ['PHB', 'X', 'PHB', 'SYS', 'SYS'],
+              ['PHB', 'PHB', 'X', 'SYS', 'SYS'],
+              ['SYS', 'SYS', 'SYS', 'X', 'PHB'],
+              ['SYS', 'SYS', 'SYS', 'PHB', 'X'],
+            ],
+            links: [
+              { source: 0, target: 1, kind: 'PHB', link_count: 0 },
+              { source: 0, target: 2, kind: 'PHB', link_count: 0 },
+              { source: 1, target: 2, kind: 'PHB', link_count: 0 },
+              { source: 3, target: 4, kind: 'PHB', link_count: 0 },
+              { source: 0, target: 3, kind: 'SYS', link_count: 0 },
+              { source: 0, target: 4, kind: 'SYS', link_count: 0 },
+              { source: 1, target: 3, kind: 'SYS', link_count: 0 },
+              { source: 1, target: 4, kind: 'SYS', link_count: 0 },
+              { source: 2, target: 3, kind: 'SYS', link_count: 0 },
+              { source: 2, target: 4, kind: 'SYS', link_count: 0 },
+            ],
+            nic_links: [],
+          },
+        }),
+      },
+    })
+    const wrapper = mount(NodeGpuHealthPanel, {
+      props: { nodeUuid: 'node-1', online: true },
+      global: { stubs, directives },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="gpu-topology-no-direct"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="gpu-topology-domain-0"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="gpu-topology-domain-1"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('GPU0–GPU2')
+    expect(wrapper.text()).toContain('GPU3–GPU4')
+    expect(wrapper.text()).toContain('GPU0–GPU2 ↔ GPU3–GPU4 · SYS')
+
+    ;(wrapper.vm as unknown as { topologyView: 'graph' | 'matrix' }).topologyView = 'matrix'
+    await flushPromises()
+    expect(wrapper.findAll('.node-gpu-health__matrix-cell.is-pcie')).toHaveLength(8)
+    expect(wrapper.findAll('.node-gpu-health__matrix-cell.is-system')).toHaveLength(12)
   })
 
   it('shows the ECC-unsupported notice instead of zero counters', async () => {
@@ -125,6 +176,8 @@ describe('NodeGpuHealthPanel', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('empty')
+    expect(wrapper.find('[data-testid="gpu-health-empty-state"]').exists()).toBe(true)
+    expect(wrapper.find('.alert').exists()).toBe(false)
     expect(wrapper.find('svg').exists()).toBe(false)
   })
 
@@ -139,6 +192,17 @@ describe('NodeGpuHealthPanel', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('unsupported')
+    expect(wrapper.find('[data-testid="gpu-health-unsupported-state"]').exists()).toBe(true)
+    expect(wrapper.find('.alert').exists()).toBe(false)
+  })
+
+  it('formats raw ISO collected_at timestamps for browser display', async () => {
+    const wrapper = mount(NodeGpuHealthPanel, {
+      props: { nodeUuid: 'node-1', online: true },
+      global: { stubs, directives },
+    })
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('2026-11-07T00:00:00Z')
   })
 
   it('reports a load failure instead of rendering stale data', async () => {

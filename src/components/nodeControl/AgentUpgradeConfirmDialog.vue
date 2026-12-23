@@ -5,6 +5,7 @@ import message from '@/scripts/utils/message'
 import { showRequestError } from '@/scripts/utils/apiError'
 import { collectOperationTwoFactorCode } from '@/shared/two-factor/operationGate'
 import { triggerNodeAgentUpgradeApi } from '@/shared/api/node_manager'
+import { formatAgentVersion, stripAgentVersionPrefix } from '@/shared/utils/agentVersion'
 
 export interface UpgradeConfirmNodeTarget {
   uuid: string
@@ -39,8 +40,9 @@ const dialogOpen = computed({
   set: (value: boolean) => emit('update:modelValue', value),
 })
 
-const currentVersion = computed(() => props.node?.agent_version?.trim() || '--')
-const targetVersion = computed(() => props.node?.latest_agent_version?.trim() || '')
+const currentVersionLabel = computed(() => formatAgentVersion(props.node?.agent_version))
+const targetVersion = computed(() => stripAgentVersionPrefix(props.node?.latest_agent_version))
+const targetVersionLabel = computed(() => formatAgentVersion(props.node?.latest_agent_version))
 
 const isLinux = computed(() => {
   const os = String(props.node?.os_type || props.node?.platform || '').toLowerCase()
@@ -109,10 +111,10 @@ async function confirmUpgrade() {
         <div class="d-flex align-center justify-space-between">
           <span class="text-caption text-medium-emphasis">{{ $t('node.control.install.agentUpgrade.versionTransition') }}</span>
           <div class="d-flex align-center ga-2">
-            <v-chip size="x-small" variant="outlined">v{{ currentVersion }}</v-chip>
+            <v-chip size="x-small" variant="outlined">{{ currentVersionLabel || '--' }}</v-chip>
             <v-icon icon="mdi-arrow-right" size="14" />
             <v-chip size="x-small" color="warning" variant="tonal">
-              {{ targetVersion ? `v${targetVersion}` : $t('node.list.version.upgradeBadge') }}
+              {{ targetVersionLabel || $t('node.list.version.upgradeBadge') }}
             </v-chip>
           </div>
         </div>

@@ -127,43 +127,44 @@ defineExpose({ refresh: loadHistory })
       <span>{{ $t('node.control.diagnostics.packages.title') }}</span>
     </v-card-title>
     <v-card-text class="node-diagnostic-package__body">
-      <v-alert density="compact" type="info" variant="tonal">
-        {{ $t('node.control.diagnostics.packages.hint') }}
-      </v-alert>
-      <v-select
-        v-model="template"
-        density="compact"
-        variant="outlined"
-        hide-details="auto"
-        :label="$t('node.control.diagnostics.packages.templateLabel')"
-        :items="templateOptions"
-      />
-      <div class="node-diagnostic-package__actions">
-        <v-btn
-          v-permission="'node.diagnostics.execute'"
-          data-testid="diagnostic-collect"
-          size="small"
-          color="primary"
-          prepend-icon="mdi-archive-arrow-down-outline"
-          :disabled="!canCollect"
-          :loading="loading"
-          @click="collect"
-        >
-          {{ $t('node.control.diagnostics.packages.collect') }}
-        </v-btn>
-        <v-btn v-if="job" size="small" variant="tonal" prepend-icon="mdi-refresh" :loading="loading" @click="refresh">
-          {{ $t('node.control.diagnostics.packages.refresh') }}
-        </v-btn>
-        <v-btn
-          v-if="job?.status === 'succeeded'"
-          v-permission="'node.diagnostics.download'"
-          size="small"
-          variant="tonal"
-          prepend-icon="mdi-download"
-          @click="download(job)"
-        >
-          {{ $t('node.control.diagnostics.packages.download') }}
-        </v-btn>
+      <div class="node-diagnostic-package__bar">
+        <v-select
+          v-model="template"
+          class="node-diagnostic-package__select"
+          density="compact"
+          variant="outlined"
+          hide-details
+          :label="$t('node.control.diagnostics.packages.templateLabel')"
+          :items="templateOptions"
+        />
+        <div class="node-diagnostic-package__actions">
+          <v-btn
+            v-permission="'node.diagnostics.execute'"
+            data-testid="diagnostic-collect"
+            height="40"
+            color="primary"
+            variant="flat"
+            prepend-icon="mdi-archive-arrow-down-outline"
+            :disabled="!canCollect"
+            :loading="loading"
+            @click="collect"
+          >
+            {{ $t('node.control.diagnostics.packages.collect') }}
+          </v-btn>
+          <v-btn v-if="job" height="40" variant="tonal" prepend-icon="mdi-refresh" :loading="loading" @click="refresh">
+            {{ $t('node.control.diagnostics.packages.refresh') }}
+          </v-btn>
+          <v-btn
+            v-if="job?.status === 'succeeded'"
+            v-permission="'node.diagnostics.download'"
+            height="40"
+            variant="tonal"
+            prepend-icon="mdi-download"
+            @click="download(job)"
+          >
+            {{ $t('node.control.diagnostics.packages.download') }}
+          </v-btn>
+        </div>
       </div>
       <v-alert v-if="job" :type="job.status === 'failed' ? 'error' : job.status === 'succeeded' ? 'success' : 'info'" density="compact" variant="tonal">
         {{ $t('node.control.diagnostics.packages.statusPrefix', { status: statusLabel(job.status) }) }}
@@ -208,5 +209,12 @@ defineExpose({ refresh: loadHistory })
 
 <style scoped>
 .node-diagnostic-package__body { display: grid; gap: 12px; }
-.node-diagnostic-package__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.node-diagnostic-package__bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.node-diagnostic-package__select { flex: 1 1 220px; max-width: 340px; min-width: 180px; }
+.node-diagnostic-package__actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+@media (max-width: 640px) {
+  .node-diagnostic-package__select { max-width: none; flex: 1 1 100%; }
+  .node-diagnostic-package__actions { flex: 1 1 100%; }
+}
 </style>

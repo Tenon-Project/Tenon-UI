@@ -2,6 +2,7 @@
 // @ts-nocheck
 import { defineComponent } from 'vue'
 import format from "@/scripts/utils/format";
+import { displayBrowserDateTime } from "@/shared/time/datetime";
 import NotData from "@/components/emptyState/notData.vue";
 import {getListApi} from "@/shared/api/clusterTask";
 
@@ -81,7 +82,7 @@ export default defineComponent({
     },
     getRunTimeText(item) {
       if (item.exec_type === 'interval') return this.formatDuration(item.interval || 0)
-      if (item.exec_type === 'date-time') return item.that_time || this.$t('common.fields.unknown')
+      if (item.exec_type === 'date-time') return displayBrowserDateTime(item.that_time, this.$t('common.fields.unknown'))
       if (item.exec_type === 'cycle') return item.cycle?.time || this.$t('common.fields.unknown')
       return this.$t('common.fields.unknown')
     },

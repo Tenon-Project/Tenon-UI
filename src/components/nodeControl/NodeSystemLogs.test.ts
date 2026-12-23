@@ -42,6 +42,8 @@ describe('NodeSystemLogs', () => {
 
   it('offers export only after a successful constrained query and uses the shared API', async () => {
     const wrapper = mount(NodeSystemLogs, { props: { nodeUuid: 'node-1', online: true }, global: { plugins: [testI18n], stubs, directives: { permission: {} } } })
+    expect(wrapper.text()).not.toContain(zhCN.node.control.systemLogs.hint)
+    expect(wrapper.find('[data-testid="system-log-unified-bar"] [data-testid="system-log-query"]').exists()).toBe(true)
     await wrapper.find('[data-testid="system-log-query"]').trigger('click')
     await flushPromises()
     expect(api.createNodeSystemLogQueryApi).toHaveBeenCalledWith('node-1', expect.objectContaining({ severity: '' }))

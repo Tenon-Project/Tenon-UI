@@ -18,6 +18,8 @@ export const guardModule = defineModule({
       },
     },
     {
+      // 完整页深链入口；主侧栏不声明独立菜单，由系统设置中心扫描
+      // meta.settingsEmbed 自动生成内嵌分区。
       path: '/guard/settings',
       name: 'guardSettings',
       components: {
@@ -27,7 +29,14 @@ export const guardModule = defineModule({
       meta: {
         titleKey: 'routes.guardSettings',
         permission: 'guard.policy.manage',
-        menu: { id: 'system.guard.settings', icon: 'mdi-shield-edit-outline', order: 93, section: 'system' },
+        pass_bind_two_factor: true,
+        settingsEmbed: {
+          order: 70,
+          section: 'host',
+          titleKey: 'routes.guardSettings',
+          permission: 'guard.policy.manage',
+          component: () => import('../../views/guard/GuardSettingsEmbed.vue'),
+        },
       },
     },
     {
@@ -51,14 +60,6 @@ export const guardModule = defineModule({
       route: '/guard',
       permission: 'guard.center.access',
       order: 92,
-    },
-    {
-      id: 'system.guard.settings',
-      label: 'navigation.system.guardSettings',
-      icon: 'mdi-shield-edit-outline',
-      route: '/guard/settings',
-      permission: 'guard.policy.manage',
-      order: 93,
     },
   ],
   permissions: ['guard.center.access', 'guard.policy.manage'],

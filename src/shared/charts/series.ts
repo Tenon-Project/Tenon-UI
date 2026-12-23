@@ -38,6 +38,58 @@ export function trimWindow<T extends ValueSeries>(
 }
 
 /**
+ * 把 ISO 字符串（含纳秒精度小数）、Unix 秒/毫秒或 Date 解析为毫秒时间戳。
+ *
+ * @param raw 原始时间值。
+ * @returns Unix 毫秒时间戳；无法解析时返回 null。
+ */
+export function parseChartTimestampMs(raw: string | number | Date | null | undefined): number | null {
+  if (raw === null || raw === undefined) return null
+  if (raw instanceof Date) {
+    const ms = raw.getTime()
+    return Number.isNaN(ms) ? null : ms
+  }
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw)) return null
+    return Math.abs(raw) < 1e12 ? Math.round(raw * 1000) : Math.round(raw)
+  }
+  const trimmed = String(raw).trim()
+  if (!trimmed) return null
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    const numeric = Number(trimmed)
+    if (!Number.isFinite(numeric)) return null
+    return Math.abs(numeric) < 1e12 ? Math.round(numeric * 1000) : Math.round(numeric)
+  }
+  // 截断超过毫秒精度的小数位（如 Go/TDengine 纳秒时间戳），保证各浏览器 Date.parse 行为一致。
+  const normalized = trimmed.replace(/(\.\d{3})\d+/, '$1')
+  const parsed = Date.parse(normalized)
+  return Number.isNaN(parsed) ? null : parsed
+}
+
+function formatLocalHms(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+}
+
+/**
+ * 把实时监控或遥测时间戳格式化为本地 `HH:mm:ss` 标签。
+ *
+ * 避免在坐标轴与 tooltip 上直接暴露 `2026-12-21T05:03:14.914139606Z` 之类原始 ISO 串；
+ * 已经是 `HH:mm:ss` 或非时间展示文案时原样返回。
+ */
+export function formatChartTimeLabel(raw: string | number | Date | null | undefined): string {
+  if (raw === null || raw === undefined) return ''
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim()
+    if (!trimmed) return ''
+    if (/^\d{2}:\d{2}:\d{2}$/.test(trimmed)) return trimmed
+  }
+  const ms = parseChartTimestampMs(raw)
+  if (ms === null) return typeof raw === 'string' ? raw.trim() : ''
+  return formatLocalHms(new Date(ms))
+}
+
+/**
  * 把标签与数值序列转成时间轴可用的 `[毫秒时间戳, 数值]` 点。
  *
  * ECharts 的 time 轴要求数据点是时间戳与值的二元组；无法解析的时间标签
@@ -53,8 +105,8 @@ export function toTimePairs(
 ): [number, number | null][] {
   const pairs: [number, number | null][] = []
   labels.forEach((label, index) => {
-    const timestamp = Date.parse(label)
-    if (Number.isNaN(timestamp)) return
+    const timestamp = parseChartTimestampMs(label)
+    if (timestamp === null) return
     pairs.push([timestamp, values[index] ?? null])
   })
   return pairs

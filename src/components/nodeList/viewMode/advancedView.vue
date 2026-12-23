@@ -3,6 +3,7 @@
 import { defineComponent } from 'vue'
 import { hasPermission } from "@/shared/session/user";
 import { acceleratorSummaryLabel } from '@/shared/utils/acceleratorDisplay'
+import { formatAgentVersion, stripAgentVersionPrefix } from '@/shared/utils/agentVersion'
 import AgentUpgradeConfirmDialog from "@/components/nodeControl/AgentUpgradeConfirmDialog.vue";
 
 export default defineComponent({
@@ -24,6 +25,8 @@ export default defineComponent({
   },
   methods: {
     hasPermission,
+    formatAgentVersion,
+    stripAgentVersionPrefix,
     openUpgradeConfirm(item) {
       this.upgradeTarget = {
         uuid: item.uuid,
@@ -171,11 +174,11 @@ export default defineComponent({
         <div class="node-name-cell">
           <span class="cursor-pointer table-name">{{ item.name }}</span>
           <v-chip
-            v-if="item.agent_version"
+            v-if="formatAgentVersion(item.agent_version)"
             size="x-small"
             variant="outlined"
           >
-            v{{ item.agent_version }}
+            {{ formatAgentVersion(item.agent_version) }}
           </v-chip>
           <v-chip
             v-if="item.upgrade_available"
@@ -186,7 +189,7 @@ export default defineComponent({
             data-testid="node-upgrade-chip"
             @click.stop="openUpgradeConfirm(item)"
           >
-            {{ item.latest_agent_version ? $t('node.list.version.upgradeAvailable', { version: item.latest_agent_version }) : $t('node.list.version.upgradeBadge') }}
+            {{ stripAgentVersionPrefix(item.latest_agent_version) ? $t('node.list.version.upgradeAvailable', { version: stripAgentVersionPrefix(item.latest_agent_version) }) : $t('node.list.version.upgradeBadge') }}
           </v-chip>
           <v-chip
             v-if="item.delete_state === 'uninstalling'"

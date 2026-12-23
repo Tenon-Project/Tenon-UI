@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { displayBrowserDateTime } from '@/shared/time/datetime'
 import ToolCardShell from './ToolCardShell.vue'
 import { toolCardAction } from './toolCardActions.ts'
 
@@ -14,7 +15,7 @@ const nodeUuid = computed(() => String(record.value.node_uuid || args.value.node
 const status = computed(() => String(record.value.status || props.tool.status || 'completed'))
 const rows = computed(() => [
   ['状态', status.value], ['策略', String(record.value.task_strategy || '-')],
-  ['排空', String(record.value.drain_status || '-')], ['到期', String(record.value.expires_at || '-')],
+  ['排空', String(record.value.drain_status || '-')], ['到期', displayBrowserDateTime(record.value.expires_at, '-')],
 ])
 function openMaintenance() { emit('action', toolCardAction(props.tool, 'open-node-maintenance', '打开节点维护', { nodeUuid: nodeUuid.value })) }
 </script>

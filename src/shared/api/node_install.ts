@@ -23,6 +23,7 @@ export interface NodeInstallStartPayload {
   provision_ssh_key?: boolean
   use_saved_credential?: boolean
   save_credential?: boolean
+  sudo_password?: string
   ssh?: NodeInstallSshPayload
 }
 

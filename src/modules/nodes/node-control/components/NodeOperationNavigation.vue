@@ -92,6 +92,7 @@ const onMobileChange = (event: Event) => {
           v-for="operation in operationsForGroup(group)"
           :key="operation.id"
           location="end"
+          :disabled="showLabels"
         >
           <template #activator="{ props: tooltipProps }">
             <button

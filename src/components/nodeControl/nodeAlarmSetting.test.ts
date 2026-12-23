@@ -119,20 +119,28 @@ describe('nodeAlarmSetting', () => {
     await nextTick()
 
     const text = wrapper.text()
-    // 标题与说明不再重复渲染，页面结构由分区标题与控件自身表达。
-    expect(text).toContain('节点告警已开启')
+    // 顶部重复状态芯片与重复保存按钮已移除，由总开关与底部单一操作条承担。
+    expect(text).not.toContain('节点告警已开启')
+    expect(text).not.toContain('节点告警已关闭')
     expect(text).toContain('总开关与节奏')
     expect(text).toContain('资源阈值')
     expect(text).toContain('磁盘规则')
     expect(text).toContain('添加规则')
     expect(text).toContain('保存')
 
-    await wrapper.find('button').trigger('click')
+    const saveButtons = wrapper.findAll('button').filter((btn) => btn.text().trim() === '保存')
+    expect(saveButtons).toHaveLength(1)
+
+    const vm = wrapper.vm as any
+    vm.settings.interval = 90
+    await nextTick()
+
+    await wrapper.find('[data-testid="alarm-footer-save-btn"]').trigger('click')
 
     expect(mocks.updateNodeAlarmApi).toHaveBeenCalledWith('node-123', expect.objectContaining({
       setting: expect.objectContaining({
         enable: true,
-        interval: 60,
+        interval: 90,
         network: expect.objectContaining({
           send_threshold_unit: 'B/s',
           receive_threshold_unit: 'B/s',

@@ -5,6 +5,7 @@ import permissionApi from '@/shared/api/permission'
 import message from '@/scripts/utils/message'
 import { showRequestError } from '@/scripts/utils/apiError'
 import { usePermissionEditorMode } from '@/composables/usePermissionEditorMode'
+import { displayBrowserDateTime } from '@/shared/time/datetime'
 import {
   applySimpleToggle,
   buildInheritedEffectivePermissions,
@@ -1361,7 +1362,7 @@ watch(
                     </span>
                   </td>
                   <td class="text-caption">
-                    <span>{{ item.expiresAt || t('permissionManagement.permanent') }}</span>
+                    <span>{{ item.expiresAt ? displayBrowserDateTime(item.expiresAt, item.expiresAt) : t('permissionManagement.permanent') }}</span>
                     <v-chip
                       v-if="isNodeExpired(item.expiresAt)"
                       size="x-small"

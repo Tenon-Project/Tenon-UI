@@ -882,7 +882,8 @@ export const killNodeProcessApi = (
 export const getNodePerformanceRecordsApi = (
   nodeUuid: string,
   params: { device?: string; start_time?: string; end_time?: string } = {},
-) => axios.get(apiNodesPath(`/${encodeURIComponent(nodeUuid)}/performance/records`), { params })
+  signal?: AbortSignal,
+) => axios.get(apiNodesPath(`/${encodeURIComponent(nodeUuid)}/performance/records`), { params, signal })
 
 export default {
   del_node,

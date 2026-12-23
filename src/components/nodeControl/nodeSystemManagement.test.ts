@@ -28,15 +28,11 @@ const stubs = {
   VIcon: true,
   VBtn: {
     props: ['disabled', 'title', 'icon', 'loading'],
-    template: '<button :disabled="disabled" :title="title" @click="$emit(\'click\', $event)"><slot /></button>',
+    template: '<button :data-testid="$attrs[\'data-testid\']" :disabled="disabled" :title="title" @click="$emit(\'click\', $event)"><slot /></button>',
   },
-  VAlert: { template: '<div><slot /></div>' },
+  VAlert: { template: '<div class="v-alert-stub"><slot /></div>' },
   VChip: { template: '<span><slot /></span>' },
-  VTabs: { props: ['modelValue'], template: '<div><slot /></div>' },
-  VTab: { template: '<button><slot /></button>' },
-  VWindow: { template: '<div><slot /></div>' },
-  VWindowItem: { template: '<div><slot /></div>' },
-  VCard: { template: '<section><slot /></section>' },
+  VCard: { template: '<section :data-testid="$attrs[\'data-testid\']"><slot /></section>' },
   VCardTitle: { template: '<h3><slot /></h3>' },
   VCardText: { template: '<div><slot /></div>' },
   VCardActions: { template: '<div><slot /></div>' },
@@ -49,7 +45,7 @@ const stubs = {
   },
   VDataTable: {
     props: ['items', 'headers'],
-    template: `<div class="v-data-table-stub">
+    template: `<div class="v-data-table-stub" :data-testid="$attrs['data-testid']">
       <div v-for="(item, idx) in items" :key="idx" class="v-data-table-row">
         <slot name="item.name" :item="item">{{ item.name }}</slot>
         <slot name="item.status" :item="item">{{ item.status }}</slot>
@@ -61,13 +57,9 @@ const stubs = {
   VDialog: { template: '<div />' },
   VNavigationDrawer: {
     props: ['modelValue'],
-    template: '<aside v-if="modelValue"><slot /></aside>',
+    template: '<aside v-if="modelValue" :data-testid="$attrs[\'data-testid\']"><slot /></aside>',
   },
   VSpacer: true,
-  NodeOfflineBanner: {
-    props: ['online'],
-    template: '<div v-if="!online">当前节点已离线</div>',
-  },
 }
 
 describe('nodeSystemManagement', () => {
@@ -75,20 +67,46 @@ describe('nodeSystemManagement', () => {
     vi.clearAllMocks()
   })
 
-  it('shows non-blocking offline banner and preserves operation history without probing capabilities', async () => {
+  it('renders ONLY a clean unavailable state when offline without toolbar, alerts, or capability probing', async () => {
     api.listNodeSystemManagementOperationsApi.mockResolvedValueOnce({ data: [] })
     const wrapper = mount(NodeSystemManagement, {
-      props: { nodeUuid: 'node-1', online: false },
+      props: { nodeUuid: 'node-1', online: false, domain: 'service' },
       global: { stubs, mocks: { $t: (key: string) => key } },
     })
     await flushPromises()
 
-    expect(wrapper.text()).toContain('当前节点已离线')
+    expect(wrapper.find('[data-testid="system-management-unavailable"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="operations-history-btn"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="refresh-capabilities-btn"]').exists()).toBe(false)
+    expect(wrapper.find('.v-alert-stub').exists()).toBe(false)
+    expect(wrapper.text()).toContain('node.control.systemManagement.unavailable.offlineTitle')
     expect(api.getNodeSystemManagementCapabilitiesApi).not.toHaveBeenCalled()
     expect(api.listNodeSystemManagementOperationsApi).toHaveBeenCalledWith('node-1')
   })
 
-  it('parses result.changes.services & firewall rules, renders reload/enable/disable and scoped history drawer', async () => {
+  it('auto-probes capabilities once when capability_not_reported and never prints raw error codes', async () => {
+    api.getNodeSystemManagementCapabilitiesApi
+      .mockResolvedValueOnce({ data: { reasons: ['capability_not_reported'] } })
+      .mockResolvedValueOnce({ data: { reasons: ['capability_not_reported'] } })
+    api.refreshNodeSystemManagementCapabilitiesApi.mockResolvedValueOnce({ data: {} })
+    api.listNodeSystemManagementOperationsApi.mockResolvedValueOnce({ data: [] })
+
+    const wrapper = mount(NodeSystemManagement, {
+      props: { nodeUuid: 'node-1', online: true, domain: 'firewall' },
+      global: { stubs, mocks: { $t: (key: string) => key } },
+    })
+    await flushPromises()
+
+    expect(api.refreshNodeSystemManagementCapabilitiesApi).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-testid="system-management-unavailable"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="operations-history-btn"]').exists()).toBe(false)
+    expect(wrapper.find('.v-alert-stub').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('capability_not_reported')
+    expect(wrapper.text()).toContain('node.control.systemManagement.unavailable.firewallTitle')
+    expect(wrapper.find('[data-testid="redetect-capabilities-btn"]').exists()).toBe(true)
+  })
+
+  it('renders ONLY Services workspace when domain="service" with reload/enable/disable and service-scoped history', async () => {
     api.getNodeSystemManagementCapabilitiesApi.mockResolvedValueOnce({
       data: {
         service_backend: 'systemd',
@@ -132,30 +150,78 @@ describe('nodeSystemManagement', () => {
     })
 
     const wrapper = mount(NodeSystemManagement, {
-      props: { nodeUuid: 'node-1', online: true },
+      props: { nodeUuid: 'node-1', online: true, domain: 'service' },
       global: { stubs, mocks: { $t: (key: string) => key } },
     })
     await flushPromises()
 
-    // Services extracted from result.changes.services
+    expect(wrapper.find('[data-testid="services-workspace"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="firewall-workspace"]').exists()).toBe(false)
+
     const tableText = wrapper.find('[data-testid="services-data-table"]').text()
     expect(tableText).toContain('node-client')
     expect(tableText).toContain('ssh')
 
-    // Reload / Enable / Disable actions rendered
     expect(wrapper.find('button[title="node.control.systemManagement.serviceActions.reload"]').exists()).toBe(true)
     expect(wrapper.find('button[title="node.control.systemManagement.serviceActions.enable"]').exists()).toBe(true)
     expect(wrapper.find('button[title="node.control.systemManagement.serviceActions.disable"]').exists()).toBe(true)
 
-    // Firewall rules extracted from result.changes.rules
-    expect(wrapper.find('[data-testid="firewall-data-table"]').text()).toContain('allow-ssh')
-
-    // Domain-scoped operations history drawer (only service ops while on service tab)
     await wrapper.find('[data-testid="operations-history-btn"]').trigger('click')
     await flushPromises()
     const historyDrawer = wrapper.find('[data-testid="operations-history-drawer"]')
     expect(historyDrawer.exists()).toBe(true)
     expect(historyDrawer.text()).toContain('service · list')
     expect(historyDrawer.text()).not.toContain('firewall · list')
+  })
+
+  it('renders ONLY Firewall workspace when domain="firewall" with firewall-scoped history', async () => {
+    api.getNodeSystemManagementCapabilitiesApi.mockResolvedValueOnce({
+      data: {
+        service_backend: 'systemd',
+        service_operations: ['list'],
+        firewall_backend: 'nftables',
+        firewall_capabilities: ['status', 'list', 'preview', 'create', 'delete'],
+      },
+    })
+    api.listNodeSystemManagementOperationsApi.mockResolvedValueOnce({
+      data: [
+        {
+          operation_id: 'op-svc-list',
+          domain: 'service',
+          operation: 'list',
+          status: 'succeeded',
+          result: { changes: { services: [{ id: 'ssh.service', name: 'ssh', status: 'active' }] } },
+        },
+        {
+          operation_id: 'op-fw-list',
+          domain: 'firewall',
+          operation: 'list',
+          status: 'succeeded',
+          result: {
+            changes: {
+              rules: [
+                { id: 'r1', name: 'allow-ssh', direction: 'in', action: 'allow', protocol: 'tcp', destination_ports: ['22'] },
+              ],
+            },
+          },
+        },
+      ],
+    })
+
+    const wrapper = mount(NodeSystemManagement, {
+      props: { nodeUuid: 'node-1', online: true, domain: 'firewall' },
+      global: { stubs, mocks: { $t: (key: string) => key } },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="firewall-workspace"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="services-workspace"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="firewall-data-table"]').text()).toContain('allow-ssh')
+
+    await wrapper.find('[data-testid="operations-history-btn"]').trigger('click')
+    await flushPromises()
+    const historyDrawer = wrapper.find('[data-testid="operations-history-drawer"]')
+    expect(historyDrawer.text()).toContain('firewall · list')
+    expect(historyDrawer.text()).not.toContain('service · list')
   })
 })

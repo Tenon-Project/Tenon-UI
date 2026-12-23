@@ -111,6 +111,12 @@ export interface ChartOptionInput {
   /** 坐标轴网格线颜色，默认跟随深浅色主题。 */
   splitLineColor?: string
   /**
+   * 是否启用数据更新平滑过渡动画。
+   *
+   * 历史大数据量图表默认关闭以保证流畅度；实时监控图可显式开启。
+   */
+  animate?: boolean
+  /**
    * 是否交由 ECharts 主题决定配色。
    *
    * 为 true 时不再写死序列颜色与坐标轴文字颜色，全部取自
@@ -263,8 +269,19 @@ export function buildLineOption(input: ChartOptionInput, dark = false): Record<s
     return String(value)
   }
 
+  const animationConfig = input.animate
+    ? {
+        animation: true,
+        animationDuration: 300,
+        animationDurationUpdate: 300,
+        animationEasingUpdate: 'linear' as const,
+      }
+    : {
+        animation: false,
+      }
+
   return {
-    animation: false,
+    ...animationConfig,
     aria: { enabled: true },
     grid: buildGrid({
       top: input.padding?.top ?? 12,

@@ -5,6 +5,8 @@ import { useI18n } from 'vue-i18n'
 
 import nodeManager from '@/shared/api/node_manager'
 import { acceleratorSummaryLabel } from '@/shared/utils/acceleratorDisplay'
+import { formatAgentVersion, stripAgentVersionPrefix } from '@/shared/utils/agentVersion'
+import { displayBrowserDateTime } from '@/shared/time/datetime'
 import format from '@/scripts/utils/format'
 import { showRequestError } from '@/scripts/utils/apiError'
 import message from '@/scripts/utils/message'
@@ -56,8 +58,9 @@ const status = computed(() => base.value.online ? 'online' : base.value.platform
 const statusKey = computed(() => `node.list.baseInfo.${status.value}`)
 const tags = computed(() => Array.isArray(detail.value?.tags) ? detail.value.tags as string[] : props.node?.tags ?? [])
 const nodeGroup = computed(() => String(detail.value?.group ?? props.node?.group ?? t('common.fields.none')))
-const agentVersion = computed(() => String(detail.value?.agent_version ?? props.node?.agent_version ?? ''))
-const latestAgentVersion = computed(() => String(detail.value?.latest_agent_version ?? props.node?.latest_agent_version ?? ''))
+const rawAgentVersion = computed(() => String(detail.value?.agent_version ?? props.node?.agent_version ?? ''))
+const agentVersion = computed(() => formatAgentVersion(rawAgentVersion.value))
+const latestAgentVersion = computed(() => stripAgentVersionPrefix(detail.value?.latest_agent_version ?? props.node?.latest_agent_version))
 const upgradeAvailable = computed(() => Boolean(detail.value?.upgrade_available ?? props.node?.upgrade_available))
 const deleteState = computed(() => String(detail.value?.delete_state ?? props.node?.delete_state ?? 'none'))
 const upgradeTarget = computed(() => {
@@ -65,7 +68,7 @@ const upgradeTarget = computed(() => {
   return {
     uuid: props.node.uuid,
     name: props.node.name,
-    agent_version: agentVersion.value,
+    agent_version: rawAgentVersion.value,
     latest_agent_version: latestAgentVersion.value,
     online: Boolean(base.value.online),
     platform: base.value.platform || '',
@@ -124,7 +127,7 @@ watch(() => [open.value, props.node?.uuid] as const, ([isOpen]) => {
           {{ $t(statusKey) }}
         </v-chip>
         <v-chip v-if="agentVersion" size="small" variant="outlined" prepend-icon="mdi-tag-outline">
-          v{{ agentVersion }}
+          {{ agentVersion }}
         </v-chip>
         <v-chip
           v-if="upgradeAvailable"
@@ -180,7 +183,7 @@ watch(() => [open.value, props.node?.uuid] as const, ([isOpen]) => {
         <div><span>{{ $t('node.list.quickDetail.cpuCores') }}</span><strong>{{ base.core_count ?? '—' }}</strong></div>
         <div><span>{{ $t('node.list.quickDetail.memoryTotal') }}</span><strong>{{ base.memory_total ? format.formatBytes(base.memory_total) : '—' }}</strong></div>
         <div><span>{{ $t('node.list.quickDetail.network') }}</span><strong>{{ base.network_received || base.network_sent ? `${format.formatBytes(base.network_received || 0)} ↓ / ${format.formatBytes(base.network_sent || 0)} ↑` : '—' }}</strong></div>
-        <div><span>{{ $t('node.list.quickDetail.reportedAt') }}</span><strong :title="base.last_telemetry_at">{{ base.last_telemetry_at || '—' }}</strong></div>
+        <div><span>{{ $t('node.list.quickDetail.reportedAt') }}</span><strong :title="base.last_telemetry_at">{{ displayBrowserDateTime(base.last_telemetry_at, '—') }}</strong></div>
       </section>
 
       <section v-if="tags.length" class="node-quick-drawer__tags">

@@ -52,12 +52,12 @@ const editorSaveRequestId = ref<string>("")
 const showUploadPanel = ref<boolean>(false)
 
 const headers = computed(() => [
-  { title: t('node.control.fileManager.fields.name'), key: "name" },
-  { title: t('node.control.fileManager.fields.type'), key: "type", width: 100 },
-  { title: t('node.control.fileManager.fields.size'), key: "size", width: 120 },
-  { title: t('node.control.fileManager.fields.mode'), key: "mode", width: 100 },
-  { title: t('node.control.fileManager.fields.mtime'), key: "mtime", width: 180 },
-  { title: t('node.control.fileManager.fields.actions'), key: "actions", sortable: false, width: 240 },
+  { title: t('node.control.fileManager.fields.name'), key: "name", minWidth: 220 },
+  { title: t('node.control.fileManager.fields.type'), key: "type", width: 88, minWidth: 76 },
+  { title: t('node.control.fileManager.fields.size'), key: "size", width: 104, minWidth: 92, align: 'end' as const },
+  { title: t('node.control.fileManager.fields.mode'), key: "mode", width: 92, minWidth: 84 },
+  { title: t('node.control.fileManager.fields.mtime'), key: "mtime", width: 168, minWidth: 156 },
+  { title: t('node.control.fileManager.fields.actions'), key: "actions", sortable: false, width: 112, minWidth: 96, align: 'end' as const },
 ])
 
 interface BreadcrumbSegment {
@@ -500,11 +500,14 @@ watch(() => props.initialPath, () => {
             <v-chip :color="getTypeColor(item.type)" size="small" variant="tonal">{{ getTypeText(item.type) }}</v-chip>
           </template>
           <template v-slot:item.size="{ item }">
-            <span v-if="item.type === 'file'">{{ format.formatBytes(item.size || 0) }}</span>
-            <span v-else>-</span>
+            <span v-if="item.type === 'file'" class="file-meta-numeric">{{ format.formatBytes(item.size || 0) }}</span>
+            <span v-else class="file-meta-numeric">-</span>
+          </template>
+          <template v-slot:item.mode="{ item }">
+            <span class="file-meta-numeric">{{ item.mode || '-' }}</span>
           </template>
           <template v-slot:item.mtime="{ item }">
-            {{ formatMtime(item.mtime) }}
+            <span class="file-meta-numeric">{{ formatMtime(item.mtime) }}</span>
           </template>
           <template v-slot:item.actions="{ item }">
             <div class="file-actions">
@@ -513,7 +516,7 @@ watch(() => props.initialPath, () => {
                   <v-btn
                     v-bind="tipProps"
                     icon="mdi-pencil"
-                    size="small"
+                    size="x-small"
                     variant="text"
                     :aria-label="$t('common.actions.edit')"
                     :title="$t('common.actions.edit')"
@@ -527,7 +530,7 @@ watch(() => props.initialPath, () => {
                   <v-btn
                     v-bind="tipProps"
                     icon="mdi-download"
-                    size="small"
+                    size="x-small"
                     variant="text"
                     :aria-label="$t('common.actions.download')"
                     :title="$t('common.actions.download')"
@@ -537,46 +540,30 @@ watch(() => props.initialPath, () => {
                   />
                 </template>
               </v-tooltip>
-              <v-tooltip :text="$t('node.control.fileManager.dialogs.chmod')">
-                <template #activator="{ props: tipProps }">
+              <v-menu location="bottom end">
+                <template #activator="{ props: menuProps }">
                   <v-btn
-                    v-bind="tipProps"
-                    icon="mdi-form-textbox-password"
-                    size="small"
+                    v-bind="menuProps"
+                    icon="mdi-dots-horizontal"
+                    size="x-small"
                     variant="text"
-                    :aria-label="$t('node.control.fileManager.dialogs.chmod')"
-                    :title="$t('node.control.fileManager.dialogs.chmod')"
-                    @click="openChmod(item)"
+                    :aria-label="$t('common.actions.more')"
+                    :title="$t('common.actions.more')"
                   />
                 </template>
-              </v-tooltip>
-              <v-tooltip :text="$t('node.control.fileManager.dialogs.rename')">
-                <template #activator="{ props: tipProps }">
-                  <v-btn
-                    v-bind="tipProps"
-                    icon="mdi-rename-box"
-                    size="small"
-                    variant="text"
-                    :aria-label="$t('node.control.fileManager.dialogs.rename')"
-                    :title="$t('node.control.fileManager.dialogs.rename')"
-                    @click="openRename(item)"
-                  />
-                </template>
-              </v-tooltip>
-              <v-tooltip :text="$t('common.actions.delete')">
-                <template #activator="{ props: tipProps }">
-                  <v-btn
-                    v-bind="tipProps"
-                    icon="mdi-delete"
-                    size="small"
-                    variant="text"
-                    color="error"
-                    :aria-label="$t('common.actions.delete')"
-                    :title="$t('common.actions.delete')"
-                    @click="deleteEntry(item)"
-                  />
-                </template>
-              </v-tooltip>
+                <v-list density="compact">
+                  <v-list-item prepend-icon="mdi-form-textbox-password" @click="openChmod(item)">
+                    <v-list-item-title>{{ $t('node.control.fileManager.dialogs.chmod') }}</v-list-item-title>
+                  </v-list-item>
+                  <v-list-item prepend-icon="mdi-rename-box" @click="openRename(item)">
+                    <v-list-item-title>{{ $t('node.control.fileManager.dialogs.rename') }}</v-list-item-title>
+                  </v-list-item>
+                  <v-divider />
+                  <v-list-item prepend-icon="mdi-delete" base-color="error" @click="deleteEntry(item)">
+                    <v-list-item-title>{{ $t('common.actions.delete') }}</v-list-item-title>
+                  </v-list-item>
+                </v-list>
+              </v-menu>
             </div>
           </template>
         </v-data-table>
@@ -778,7 +765,8 @@ watch(() => props.initialPath, () => {
 }
 
 .file-table-shell {
-  overflow: hidden;
+  width: 100%;
+  overflow-x: auto;
   border-radius: 8px;
   background: rgba(var(--v-theme-surface-variant), 0.14);
 }
@@ -791,9 +779,11 @@ watch(() => props.initialPath, () => {
   background: transparent;
   color: inherit;
   cursor: pointer;
+  width: 100%;
   min-width: 0;
-  max-width: min(520px, 100%);
+  max-width: 100%;
   text-align: left;
+  white-space: nowrap;
 }
 
 .entry-name__icon {
@@ -808,21 +798,34 @@ watch(() => props.initialPath, () => {
 }
 
 .entry-name__text {
+  display: block;
+  flex: 1 1 auto;
   min-width: 0;
-  overflow-wrap: anywhere;
-  word-break: break-word;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-meta-numeric {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .file-actions {
-  display: flex;
+  display: inline-flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 2px;
+  white-space: nowrap;
 }
 
 .file-table {
-  overflow: hidden;
   border-radius: 8px;
   background: rgb(var(--v-theme-surface));
+}
+
+.file-table :deep(.v-table__wrapper) {
+  overflow-x: auto;
 }
 
 .file-table :deep(th) {
@@ -835,9 +838,16 @@ watch(() => props.initialPath, () => {
 .file-table :deep(td) {
   border-bottom-color: rgba(var(--v-border-color), 0.08) !important;
   font-size: 13px;
+  white-space: nowrap;
 }
 
-@media screen and (max-width: 1100px) {
+.file-table :deep(th:first-child),
+.file-table :deep(td:first-child) {
+  min-width: 220px;
+  max-width: 440px;
+}
+
+@media screen and (max-width: 1024px) {
   .file-toolbar__search {
     max-width: none;
   }
@@ -847,8 +857,6 @@ watch(() => props.initialPath, () => {
     overflow-x: auto;
   }
 
-  .file-table :deep(th:nth-child(3)),
-  .file-table :deep(td:nth-child(3)),
   .file-table :deep(th:nth-child(4)),
   .file-table :deep(td:nth-child(4)),
   .file-table :deep(th:nth-child(5)),
@@ -857,7 +865,13 @@ watch(() => props.initialPath, () => {
   }
 }
 
-@media screen and (max-width: 560px) {
+@media screen and (max-width: 640px) {
+  .file-table :deep(th:first-child),
+  .file-table :deep(td:first-child) {
+    min-width: 160px;
+    max-width: 260px;
+  }
+
   .file-table :deep(th:nth-child(2)),
   .file-table :deep(td:nth-child(2)) {
     display: none;

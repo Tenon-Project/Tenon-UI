@@ -5,6 +5,7 @@ import permissionApi from '@/shared/api/permission'
 import message from '@/scripts/utils/message'
 import { showRequestError } from '@/scripts/utils/apiError'
 import { usePermissionEditorMode } from '@/composables/usePermissionEditorMode'
+import { displayBrowserDateTime } from '@/shared/time/datetime'
 import { buildNodeDelta, contextKey, isNodeDeltaEmpty, isNodeExpired, nodeRuleKey } from '@/shared/auth/permissionEditor'
 import type {
   PermissionContexts,
@@ -543,7 +544,7 @@ onBeforeUnmount(() => {
                     </span>
                   </td>
                   <td class="text-caption">
-                    <span>{{ item.expiresAt || t('permissionManagement.permanent') }}</span>
+                    <span>{{ item.expiresAt ? displayBrowserDateTime(item.expiresAt, item.expiresAt) : t('permissionManagement.permanent') }}</span>
                     <v-chip
                       v-if="isNodeExpired(item.expiresAt)"
                       size="x-small"
@@ -638,7 +639,7 @@ onBeforeUnmount(() => {
                       {{ item.value ? t('permissionManagement.triState.allow') : t('permissionManagement.triState.deny') }}
                     </v-chip>
                   </td>
-                  <td class="text-caption">{{ item.expiresAt || t('permissionManagement.permanent') }}</td>
+                  <td class="text-caption">{{ item.expiresAt ? displayBrowserDateTime(item.expiresAt, item.expiresAt) : t('permissionManagement.permanent') }}</td>
                   <td class="text-right">
                     <v-btn icon="mdi-delete-outline" size="x-small" variant="text" color="error" @click="removeNode(idx)" />
                   </td>

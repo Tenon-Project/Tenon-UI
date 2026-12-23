@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { displayBrowserDateTime } from '@/shared/time/datetime'
 import type { RuntimeHost } from '@/shared/api/workspace_runtime'
 
 const props = defineProps<{ hosts: readonly RuntimeHost[]; loading: boolean }>()
@@ -36,7 +37,7 @@ const cpuCores = (value: number) => `${(value / 1000).toFixed(value % 1000 ? 1 :
     </template>
     <template #item.status="{ item }"><v-chip size="small" :color="item.status === 'ready' ? 'success' : item.status === 'revoked' ? 'error' : 'warning'" variant="tonal">{{ statusLabel[item.status] || item.status }}</v-chip></template>
     <template #item.capacity="{ item }"><span class="runtime-table__capacity">{{ cpuCores(item.allocated_cpu_millicores) }}/{{ cpuCores(item.cpu_capacity_millicores) }} · {{ gib(item.allocated_memory_bytes) }}/{{ gib(item.memory_capacity_bytes) }}</span></template>
-    <template #item.last_seen_at="{ item }">{{ item.last_seen_at ? new Date(item.last_seen_at).toLocaleString() : '-' }}</template>
+    <template #item.last_seen_at="{ item }">{{ displayBrowserDateTime(item.last_seen_at, '-') }}</template>
     <template #item.actions="{ item }">
       <!-- 常用操作（编辑）直出，低频/危险操作收进更多菜单 -->
       <div class="runtime-table__actions">

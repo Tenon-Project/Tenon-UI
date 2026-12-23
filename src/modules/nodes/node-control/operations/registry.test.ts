@@ -49,14 +49,16 @@ describe('node operation registry', () => {
       'containers',
       'install',
       'system-maintenance',
-      'system-management',
+      'services',
+      'firewall',
       'assets-security',
       'access-control',
       'system-users',
     ])
     expect(NODE_OPERATION_SPECS.every((spec) => Object.isFrozen(spec))).toBe(true)
     expect(NODE_OPERATION_SPECS.find((spec) => spec.id === 'processes')?.availability).toBe('online')
-    expect(NODE_OPERATION_SPECS.find((spec) => spec.id === 'system-management')?.icon).toBe('mdi-security-network')
+    expect(NODE_OPERATION_SPECS.find((spec) => spec.id === 'services')?.icon).toBe('mdi-cog-outline')
+    expect(NODE_OPERATION_SPECS.find((spec) => spec.id === 'firewall')?.icon).toBe('mdi-shield-lock-outline')
     expect(NODE_WORKSPACE_KEPT_PANEL_NAMES).toEqual([
       'OverviewPanel',
       'StoragePanel',
@@ -71,7 +73,8 @@ describe('node operation registry', () => {
       'DockerPanel',
       'InstallPanel',
       'SystemMaintenancePanel',
-      'SystemManagementPanel',
+      'ServicesPanel',
+      'FirewallPanel',
       'AssetsSecurityPanel',
       'AccessControlPanel',
       'SystemUsersPanel',
@@ -87,6 +90,9 @@ describe('node operation registry', () => {
   it('restores the requested panel from the query and decodes existing agent deep links', () => {
     expect(resolveNodeOperationId({ panel: 'files', tab: 'Docker' })).toBe('files')
     expect(resolveNodeOperationId({ tab: 'SystemMaintenance' })).toBe('system-maintenance')
+    expect(resolveNodeOperationId({ panel: 'system-management' })).toBe('services')
+    expect(resolveNodeOperationId({ tab: 'SystemManagement' })).toBe('services')
+    expect(resolveNodeOperationId({ panel: 'firewall' })).toBe('firewall')
     expect(resolveNodeOperationId({})).toBe('overview')
     expect(resolveNodeOperationId({ panel: 'unknown' })).toBe('overview')
   })
@@ -107,6 +113,13 @@ describe('node operation registry', () => {
     expect(isNodeOperationVisible(install, ['node.edit'])).toBe(true)
     expect(isNodeOperationVisible(install, ['node.maintenance.manage'])).toBe(true)
     expect(isNodeOperationVisible(install, ['node.view', 'node.maintenance.execute'])).toBe(false)
+    // 服务与防火墙各自受对应读权限门控。
+    const services = findNodeOperation('services')
+    const firewall = findNodeOperation('firewall')
+    expect(isNodeOperationVisible(services, ['node.service.read'])).toBe(true)
+    expect(isNodeOperationVisible(services, ['node.firewall.read'])).toBe(false)
+    expect(isNodeOperationVisible(firewall, ['node.firewall.read'])).toBe(true)
+    expect(isNodeOperationVisible(firewall, ['node.service.read'])).toBe(false)
   })
 
   it('hides node-side gated panels fail-closed unless the node enables their safe flags', () => {

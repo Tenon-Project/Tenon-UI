@@ -80,6 +80,34 @@ const dataRootSubmitting = ref(false)
 const reservationSubmitting = ref(false)
 
 let refreshAbortController: AbortController | null = null
+/** 每个节点最多自动触发一次初始采集，避免空结果或节点异常导致循环采集。 */
+const autoCollectedNodes = new Set<string>()
+
+/**
+ * 兼容 axiosplus 拦截器解包后的 `{ status, data }` 与测试 stub 的 `{ data: { data } }`。
+ */
+function unwrapApiData<T>(response: unknown): T | undefined {
+  const first = (response as { data?: unknown } | null | undefined)?.data
+  if (
+    first
+    && typeof first === 'object'
+    && !Array.isArray(first)
+    && 'data' in first
+    && (first as Record<string, unknown>).data !== undefined
+  ) {
+    return (first as { data: T }).data
+  }
+  return first as T | undefined
+}
+
+function reportError(error: unknown, fallback: string): void {
+  const errObj = error as { response?: unknown; message?: string } | null | undefined
+  if (errObj?.response || errObj?.message === 'Network Error') {
+    showRequestError(message, null, error, fallback)
+    return
+  }
+  message.showError(null, (error instanceof Error && error.message) ? error.message : fallback)
+}
 
 function abortRefreshPolling(): void {
   if (refreshAbortController) {
@@ -150,7 +178,8 @@ async function loadHealth(): Promise<void> {
   if (!targetNodeUuid.value) return
   try {
     const response = await getNodeStorageHealthApi(targetNodeUuid.value, '', 500)
-    const samples = (response.data?.data?.samples || []) as StorageHealthSample[]
+    const payload = unwrapApiData<{ samples?: StorageHealthSample[] }>(response)
+    const samples = (payload?.samples || []) as StorageHealthSample[]
     const map: Record<string, StorageHealthSample> = {}
     for (const sample of samples) {
       if (!map[sample.device_fingerprint]) map[sample.device_fingerprint] = sample
@@ -165,7 +194,8 @@ async function loadReservations(): Promise<void> {
   if (!targetNodeUuid.value) return
   try {
     const response = await listNodeStorageReservationsApi(targetNodeUuid.value)
-    reservations.value = (response.data?.data?.reservations || []) as StorageReservation[]
+    const payload = unwrapApiData<{ reservations?: StorageReservation[] }>(response)
+    reservations.value = (payload?.reservations || []) as StorageReservation[]
   } catch {
     reservations.value = []
   }
@@ -175,7 +205,7 @@ async function loadConfig(): Promise<void> {
   if (!targetNodeUuid.value) return
   try {
     const response = await getNodeStorageConfigApi(targetNodeUuid.value)
-    storageConfig.value = (response.data?.data || null) as StorageConfigView | null
+    storageConfig.value = (unwrapApiData<StorageConfigView>(response) || null) as StorageConfigView | null
   } catch {
     storageConfig.value = null
   }
@@ -185,57 +215,93 @@ async function loadOperations(): Promise<void> {
   if (!targetNodeUuid.value) return
   try {
     const response = await listNodeStorageOperationsApi(targetNodeUuid.value)
-    const rows = (response.data?.data || []) as Array<Record<string, unknown>>
+    const payload = unwrapApiData<Array<Record<string, unknown>>>(response)
+    const rows = Array.isArray(payload) ? payload : []
     activeOperations.value = rows.filter((row) => ['pending', 'waiting_approval', 'sent', 'running'].includes(String(row.status)))
   } catch {
     activeOperations.value = []
   }
 }
 
-async function loadInventory(): Promise<void> {
-  if (!targetNodeUuid.value) return
+async function loadInventory(options: { allowAutoCollect?: boolean } = {}): Promise<boolean> {
+  const uuid = targetNodeUuid.value
+  if (!uuid) return false
   loadingInventory.value = true
   inventoryError.value = ''
+  let shouldAutoCollect = false
+  let succeeded = false
   try {
-    const response = await getNodeStorageInventoryApi(targetNodeUuid.value)
-    const payload = response.data?.data
+    const response = await getNodeStorageInventoryApi(uuid)
+    if (uuid !== targetNodeUuid.value) return false
+    const payload = unwrapApiData<{ inventory?: StorageInventory | null; stale?: boolean }>(response)
     inventory.value = payload?.inventory || null
     inventoryStale.value = Boolean(payload?.stale)
     if (inventory.value) {
       await Promise.all([loadHealth(), loadReservations(), loadConfig(), loadOperations()])
+    } else if (options.allowAutoCollect && props.online && !autoCollectedNodes.has(uuid)) {
+      autoCollectedNodes.add(uuid)
+      shouldAutoCollect = true
     }
     markRefreshed()
+    succeeded = true
   } catch (error) {
+    if (uuid !== targetNodeUuid.value) return false
     inventoryError.value = t('node.storage.messages.loadFailed')
-    showRequestError(message, null, error)
+    reportError(error, t('node.storage.messages.loadFailed'))
   } finally {
     loadingInventory.value = false
   }
+  if (shouldAutoCollect && uuid === targetNodeUuid.value && props.online) {
+    void refreshNow({ silentSuccess: true })
+  }
+  return succeeded
 }
 
-async function refreshNow(): Promise<void> {
-  if (!targetNodeUuid.value || busy.value) return
+async function refreshNow(options?: { silentSuccess?: boolean }): Promise<void> {
+  const uuid = targetNodeUuid.value
+  if (!uuid || busy.value) return
+  const silentSuccess = options?.silentSuccess === true
+  const previousCollectedAt = inventory.value?.collected_at || ''
   abortRefreshPolling()
   const controller = new AbortController()
   refreshAbortController = controller
   busy.value = true
   try {
-    await collectNodeStorageInventoryApi(targetNodeUuid.value, crypto.randomUUID())
+    const collectResponse = await collectNodeStorageInventoryApi(uuid, crypto.randomUUID()) as { status?: number | boolean; message?: string } | undefined
+    if (
+      collectResponse
+      && (collectResponse.status === 0 || collectResponse.status === -1 || collectResponse.status === false)
+    ) {
+      throw new Error(typeof collectResponse.message === 'string' && collectResponse.message ? collectResponse.message : t('node.storage.messages.loadFailed'))
+    }
     for (let attempt = 0; attempt < 10; attempt += 1) {
       const shouldContinue = await sleepWithAbort(1500, controller.signal)
       if (!shouldContinue || controller.signal.aborted) return
-      const response = await getNodeStorageInventoryApi(targetNodeUuid.value)
+      const response = await getNodeStorageInventoryApi(uuid)
       if (controller.signal.aborted) return
-      if (response.data?.data?.inventory?.collected_at && !response.data?.data?.stale) break
+      const pollPayload = unwrapApiData<{ inventory?: StorageInventory | null; stale?: boolean }>(response)
+      if (
+        pollPayload?.inventory?.collected_at
+        && (!pollPayload.stale || pollPayload.inventory.collected_at !== previousCollectedAt)
+      ) {
+        break
+      }
     }
     if (controller.signal.aborted) return
-    await loadInventory()
-    if (!controller.signal.aborted) {
+    const loaded = await loadInventory({ allowAutoCollect: false })
+    if (controller.signal.aborted || !loaded) return
+    if (!inventory.value) {
+      if (!silentSuccess) {
+        message.showError(null, t('node.storage.messages.loadFailed'))
+      }
+      return
+    }
+    if (!silentSuccess) {
       message.showSuccess(null, t('node.storage.messages.refreshed'))
     }
   } catch (error) {
     if (!controller.signal.aborted) {
-      showRequestError(message, null, error)
+      reportError(error, t('node.storage.messages.loadFailed'))
     }
   } finally {
     if (refreshAbortController === controller) {
@@ -260,7 +326,7 @@ async function handleOperationSubmit(payload: StorageOperationSubmitPayload): Pr
       ...payload,
       idempotency_key: crypto.randomUUID(),
     })
-    if (response.data?.data?.approval_required) {
+    if (unwrapApiData<{ approval_required?: boolean }>(response)?.approval_required) {
       message.showInfo(null, t('node.storage.messages.approvalPending'))
     } else {
       message.showSuccess(null, t('node.storage.messages.operationSubmitted'))
@@ -296,7 +362,7 @@ async function handleRaidDestroy(payload: {
       code: payload.code,
       idempotency_key: crypto.randomUUID(),
     })
-    if (response.data?.data?.approval_required) {
+    if (unwrapApiData<{ approval_required?: boolean }>(response)?.approval_required) {
       message.showInfo(null, t('node.storage.messages.approvalPending'))
     } else {
       message.showSuccess(null, t('node.storage.messages.operationSubmitted'))
@@ -380,14 +446,35 @@ async function releaseReservation(reservationId: string): Promise<void> {
 }
 
 const { markRefreshed } = usePanelRefresh(
-  () => { void loadInventory() },
+  () => { void loadInventory({ allowAutoCollect: true }) },
   { staleMs: 30_000, pause: abortRefreshPolling },
 )
 
 watch(targetNodeUuid, () => {
   abortRefreshPolling()
-  void loadInventory()
+  inventory.value = null
+  inventoryError.value = ''
+  void loadInventory({ allowAutoCollect: true })
 }, { immediate: true })
+
+watch(
+  () => props.online,
+  (isOnline) => {
+    const uuid = targetNodeUuid.value
+    if (
+      isOnline
+      && uuid
+      && !loadingInventory.value
+      && !busy.value
+      && inventory.value === null
+      && !inventoryError.value
+      && !autoCollectedNodes.has(uuid)
+    ) {
+      autoCollectedNodes.add(uuid)
+      void refreshNow({ silentSuccess: true })
+    }
+  },
+)
 
 onDeactivated(() => {
   abortRefreshPolling()
@@ -437,7 +524,7 @@ onBeforeUnmount(() => {
         :disabled="!online"
         prepend-icon="mdi-refresh"
         variant="tonal"
-        @click="refreshNow"
+        @click="refreshNow()"
       >
         {{ $t('node.storage.actions.refresh') }}
       </v-btn>

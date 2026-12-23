@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import message from '@/scripts/utils/message'
 import nodeManagerApi from '@/shared/api/node_manager'
+import { formatAgentVersion, stripAgentVersionPrefix } from '@/shared/utils/agentVersion'
 
 import type { NodeControlConnectionStatus } from '../api/NodeControlClient'
 import type { NodeControlBaseInfo } from '../protocol'
@@ -39,8 +40,8 @@ const { t } = useI18n()
 const nodeName = computed(() => props.baseInfo?.node_name || props.nodeUuid || '--')
 const displayedNodeUuid = computed(() => props.baseInfo?.node_uuid || props.nodeUuid)
 const systemInfo = computed(() => props.baseInfo?.node_system_info || null)
-const agentVersion = computed(() => String(props.baseInfo?.agent_version || '').trim())
-const latestAgentVersion = computed(() => String(props.baseInfo?.latest_agent_version || '').trim())
+const agentVersion = computed(() => formatAgentVersion(props.baseInfo?.agent_version))
+const latestAgentVersion = computed(() => stripAgentVersionPrefix(props.baseInfo?.latest_agent_version))
 const upgradeAvailable = computed(() => Boolean(props.baseInfo?.upgrade_available))
 const maintenanceActive = computed(() => Boolean(props.baseInfo?.maintenance_window?.status))
 const maintenanceExpiresAt = computed(() => props.baseInfo?.maintenance_window?.expires_at || null)
@@ -255,7 +256,7 @@ async function copyNodeUuid() {
             <span>{{ connectionDetail }}</span>
           </v-tooltip>
           <v-chip v-if="agentVersion" size="x-small" variant="outlined" class="node-context__status">
-            v{{ agentVersion }}
+            {{ agentVersion }}
           </v-chip>
           <v-chip
             v-if="upgradeAvailable"

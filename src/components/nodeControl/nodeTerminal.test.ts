@@ -51,6 +51,8 @@ interface FakeTerminalWs {
   readonly closed: { value: boolean }
   open: () => void
   emitServerFrame: (action: string, data?: unknown) => void
+  triggerError: () => void
+  triggerClose: () => void
 }
 
 function createFakeWsHarness() {
@@ -61,6 +63,8 @@ function createFakeWsHarness() {
     config: {
       onopen?: (client: unknown) => void
       onmessage?: (ev: MessageEvent) => void
+      onerror?: (client: unknown) => void
+      onclose?: (client: unknown) => void
     } = {},
   ) => {
     const sent: Array<{ action: string; data?: unknown }> = []
@@ -80,6 +84,8 @@ function createFakeWsHarness() {
       emitServerFrame: (action: string, data?: unknown) => {
         config.onmessage?.(new MessageEvent('message', { data: JSON.stringify({ action, data }) }))
       },
+      triggerError: () => config.onerror?.(wsClient),
+      triggerClose: () => config.onclose?.(wsClient),
     }
     created.push(harness)
     return wsClient
@@ -142,7 +148,7 @@ describe('nodeTerminal pure local PTY session lifecycle', () => {
       { kind: 'terminal', cols: 80, rows: 24 },
       expect.any(Object),
     )
-    expect(xtermMocks.showError).toHaveBeenCalled()
+    expect(xtermMocks.showError).toHaveBeenCalledWith(null, 'ticket failed')
   })
 
   it('opens a pure local PTY ws without SSH password and closes cleanly on panel switch', async () => {
@@ -208,11 +214,35 @@ describe('nodeTerminal pure local PTY session lifecycle', () => {
     await flushPromises()
     created[1].open()
     created[1].emitServerFrame('terminal:login_failed', { reason: 'bad user' })
+    await nextTick()
+    expect(second.find('[data-testid="terminal-error"]').text()).toContain('bad user')
     second.unmount()
 
     expect(created[1].sent.map(item => item.action)).toEqual(['terminal:login'])
     expect(created[1].closed.value).toBe(true)
-    expect(xtermMocks.showError).toHaveBeenCalled()
+    expect(xtermMocks.showError).toHaveBeenCalledWith(null, 'bad user')
+  })
+
+  it('resets connecting state and surfaces error when ws closes or errors before terminal:ready', async () => {
+    const { created } = createFakeWsHarness()
+    const wrapper = mount(NodeTerminal, {
+      props: { node_uuid: 'node-1', online: true, os: 'Linux' },
+      global: globalOptions,
+    })
+
+    await wrapper.get('[data-testid="terminal-connect"]').trigger('click')
+    await flushPromises()
+    expect((wrapper.vm as any).connecting).toBe(true)
+
+    created[0].triggerError()
+    created[0].triggerClose()
+    await nextTick()
+
+    expect((wrapper.vm as any).connecting).toBe(false)
+    expect(created[0].closed.value).toBe(true)
+    expect(xtermMocks.showError).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-testid="terminal-error"]').exists()).toBe(true)
+    wrapper.unmount()
   })
 
   it('surfaces a rejected input or resize operation from the gateway', async () => {

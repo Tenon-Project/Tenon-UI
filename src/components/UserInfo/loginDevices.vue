@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import dialogs from '@/scripts/utils/dialogs'
 import message from '@/scripts/utils/message'
 import { getLoginDevicesApi, revokeLoginDeviceApi } from '@/shared/api/users'
+import { displayBrowserDateTime } from '@/shared/time/datetime'
 
 type LoginDevice = {
   sessionId: string
@@ -92,7 +93,7 @@ onMounted(loadDevices)
               </div>
             </td>
             <td class="text-medium-emphasis">{{ device.loginIp || $t('common.fields.unknown') }}</td>
-            <td class="text-medium-emphasis text-caption">{{ device.lastSeenAt || device.loginAt }}</td>
+            <td class="text-medium-emphasis text-caption">{{ displayBrowserDateTime(device.lastSeenAt || device.loginAt, '-') }}</td>
             <td class="text-right">
               <v-btn
                 v-if="!device.current"

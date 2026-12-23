@@ -5,13 +5,16 @@ import { nextTick } from 'vue'
 /**
  * `vi.mock` 会被提升到文件顶部，工厂里引用的变量必须用 `vi.hoisted` 提前构造。
  */
-const { initMock, setOptionMock, resizeMock, disposeMock, registerThemeMock } = vi.hoisted(() => ({
+const { initMock, setOptionMock, resizeMock, disposeMock, registerThemeMock, onMock, offMock, listeners } = vi.hoisted(() => ({
   /** 记录 ECharts 实例调用，用于断言生命周期行为。 */
   initMock: vi.fn(),
   setOptionMock: vi.fn(),
   resizeMock: vi.fn(),
   disposeMock: vi.fn(),
   registerThemeMock: vi.fn(),
+  onMock: vi.fn(),
+  offMock: vi.fn(),
+  listeners: new Map<string, Set<(event: unknown) => void>>(),
 }))
 
 vi.mock('../echarts', () => ({
@@ -22,6 +25,15 @@ vi.mock('../echarts', () => ({
         setOption: setOptionMock,
         resize: resizeMock,
         dispose: disposeMock,
+        on: (eventName: string, handler: (event: unknown) => void) => {
+          onMock(eventName, handler)
+          if (!listeners.has(eventName)) listeners.set(eventName, new Set())
+          listeners.get(eventName)?.add(handler)
+        },
+        off: (eventName: string, handler: (event: unknown) => void) => {
+          offMock(eventName, handler)
+          listeners.get(eventName)?.delete(handler)
+        },
       }
     },
     registerTheme: registerThemeMock,
@@ -66,6 +78,9 @@ describe('EChart lifecycle', () => {
     resizeMock.mockClear()
     disposeMock.mockClear()
     registerThemeMock.mockClear()
+    onMock.mockClear()
+    offMock.mockClear()
+    listeners.clear()
     setDomDark(false)
   })
 
@@ -228,6 +243,61 @@ describe('EChart lifecycle', () => {
     const style = (wrapper.get('.echart').element as HTMLElement).style.height
 
     expect(style).toBe('100%')
+    wrapper.unmount()
+  })
+
+  it('preserves user legend selection across live option refreshes until series names change', async () => {
+    const wrapper = await mountChart({
+      option: {
+        legend: { show: true, selected: { 'CPU 0': false } },
+        series: [{ name: 'CPU', data: [10] }, { name: 'CPU 0', data: [8] }],
+      },
+    })
+
+    // 模拟用户点击图例启用 CPU 0
+    for (const handler of listeners.get('legendselectchanged') || []) {
+      handler({ name: 'CPU 0', selected: { CPU: true, 'CPU 0': true } })
+    }
+
+    // 后续实时刷新带着默认 selected: { 'CPU 0': false } 到达，应保留用户选择
+    await wrapper.setProps({
+      option: {
+        legend: { show: true, selected: { 'CPU 0': false } },
+        series: [{ name: 'CPU', data: [10, 20] }, { name: 'CPU 0', data: [8, 16] }],
+      },
+    })
+    await nextTick()
+
+    const latestOption = setOptionMock.mock.calls.at(-1)?.[0] as { legend: { selected: Record<string, boolean> } }
+    expect(latestOption.legend.selected).toEqual({ CPU: true, 'CPU 0': true })
+
+    // 序列名称集合变化时重置用户图例记忆，恢复新图默认配置
+    await wrapper.setProps({
+      option: {
+        legend: { show: true, selected: { 'GPU 0': false } },
+        series: [{ name: 'GPU 0', data: [5] }],
+      },
+    })
+    await nextTick()
+
+    const resetOption = setOptionMock.mock.calls.at(-1)?.[0] as { legend: { selected: Record<string, boolean> } }
+    expect(resetOption.legend.selected).toEqual({ 'GPU 0': false })
+    wrapper.unmount()
+  })
+
+  it('does not trigger redundant resize on option data updates', async () => {
+    const wrapper = await mountChart({
+      option: { series: [{ name: 'CPU', data: [10] }] },
+    })
+    const initialResizeCalls = resizeMock.mock.calls.length
+
+    await wrapper.setProps({
+      option: { series: [{ name: 'CPU', data: [10, 20] }] },
+    })
+    await nextTick()
+    await new Promise(resolve => setTimeout(resolve, 20))
+
+    expect(resizeMock.mock.calls.length).toBe(initialResizeCalls)
     wrapper.unmount()
   })
 })

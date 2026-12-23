@@ -8,6 +8,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { displayBrowserDateTime } from '@/shared/time/datetime'
 import message from '@/scripts/utils/message'
 import {
   collectNodeGpuHealthApi,
@@ -18,6 +19,7 @@ import {
 } from '@/shared/api/node_manager'
 import {
   eccDeltaLabel,
+  edgeTier,
   formatEcc,
   healthLevelTone,
   reasonI18nKey,
@@ -72,8 +74,19 @@ const topologyRows = computed(() => {
 
 const hasTopology = computed(() => (snapshot.value?.topology?.labels.length ?? 0) > 0)
 
-/** 采集时间优先展示后端时间戳，缺失时不显示占位。 */
-const collectedAt = computed(() => snapshot.value?.collected_at ?? '')
+/** 矩阵单元格按互联档位轻着色，方便与拓扑图域分组对照。 */
+function matrixCellClass(cell: string): string {
+  const text = cell.trim().toUpperCase()
+  if (text === 'X') return 'is-self'
+  return `is-${edgeTier(text)}`
+}
+
+/** 采集时间优先展示浏览器本地时间，缺失时不显示占位。 */
+const collectedAt = computed(() => (
+  snapshot.value?.collected_at
+    ? displayBrowserDateTime(snapshot.value.collected_at, snapshot.value.collected_at)
+    : ''
+))
 
 function dataOf<T>(response: unknown): T | null {
   const data = (response as { data?: unknown })?.data
@@ -184,12 +197,14 @@ defineExpose({ refresh })
     <v-alert v-else-if="!online" density="compact" type="warning" variant="tonal">
       {{ t('node.control.gpu.messages.offline') }}
     </v-alert>
-    <v-alert v-else-if="!loading && !hasSnapshot" density="compact" type="info" variant="tonal">
-      {{ t('node.control.gpu.messages.empty') }}
-    </v-alert>
-    <v-alert v-else-if="unsupported" density="compact" type="info" variant="tonal">
-      {{ t('node.control.gpu.messages.unsupported') }}
-    </v-alert>
+    <div v-else-if="!loading && !hasSnapshot" class="node-gpu-health__empty" data-testid="gpu-health-empty-state">
+      <v-icon icon="mdi-expansion-card-variant" size="20" class="text-medium-emphasis" />
+      <span>{{ t('node.control.gpu.messages.empty') }}</span>
+    </div>
+    <div v-else-if="unsupported" class="node-gpu-health__empty" data-testid="gpu-health-unsupported-state">
+      <v-icon icon="mdi-expansion-card-variant" size="20" class="text-medium-emphasis" />
+      <span>{{ t('node.control.gpu.messages.unsupported') }}</span>
+    </div>
 
     <template v-if="hasSnapshot && !unsupported">
       <div v-if="collectedAt" class="node-gpu-health__meta">
@@ -265,7 +280,13 @@ defineExpose({ refresh })
           </div>
           <div v-for="row in topologyRows" :key="row.label" class="node-gpu-health__matrix-row" role="row">
             <span role="rowheader">{{ row.label }}</span>
-            <span v-for="(cell, index) in row.cells" :key="`${row.label}-${index}`" role="cell">{{ cell }}</span>
+            <span
+              v-for="(cell, index) in row.cells"
+              :key="`${row.label}-${index}`"
+              role="cell"
+              class="node-gpu-health__matrix-cell"
+              :class="matrixCellClass(cell)"
+            >{{ cell }}</span>
           </div>
         </div>
       </section>
@@ -300,6 +321,18 @@ defineExpose({ refresh })
 .node-gpu-health__meta {
   color: rgba(var(--v-theme-on-surface), 0.62);
   font-size: 12px;
+}
+
+.node-gpu-health__empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 20px 16px;
+  border-radius: 8px;
+  border: 1px dashed rgba(var(--v-border-color), 0.18);
+  color: rgba(var(--v-theme-on-surface), 0.62);
+  font-size: 13px;
 }
 
 .node-gpu-health__table {
@@ -379,6 +412,34 @@ defineExpose({ refresh })
 .node-gpu-health__matrix-row span:first-child {
   font-weight: 600;
   background: transparent;
+}
+
+.node-gpu-health__matrix-cell.is-self {
+  color: rgba(var(--v-theme-on-surface), 0.45);
+  background: rgba(var(--v-theme-on-surface), 0.02);
+}
+
+.node-gpu-health__matrix-cell.is-nvlink {
+  color: rgb(var(--v-theme-primary));
+  background: rgba(var(--v-theme-primary), 0.14);
+  font-weight: 600;
+}
+
+.node-gpu-health__matrix-cell.is-pcie-high {
+  color: rgb(var(--v-theme-info));
+  background: rgba(var(--v-theme-info), 0.14);
+  font-weight: 600;
+}
+
+.node-gpu-health__matrix-cell.is-pcie {
+  color: rgba(var(--v-theme-on-surface), 0.88);
+  background: rgba(var(--v-theme-on-surface), 0.08);
+  font-weight: 500;
+}
+
+.node-gpu-health__matrix-cell.is-system {
+  color: rgba(var(--v-theme-on-surface), 0.48);
+  background: rgba(var(--v-theme-on-surface), 0.025);
 }
 
 @media (max-width: 900px) {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { displayBrowserDateTime } from '@/shared/time/datetime'
 import resourceGrantsApi, {
   type ResourceGrantItem,
   type ResourceRoleTemplateItem,
@@ -245,7 +246,7 @@ const pendingRemovalLabel = computed(() => {
             <span v-if="g.scheduleEnabled">{{ g.startTime || '00:00' }} - {{ g.endTime || '23:59' }}</span>
             <span v-else>{{ t('permissionManagement.resourceGrants.allDay') }}</span>
             <span v-if="g.expiresAt" class="ml-2 text-warning">
-              {{ t('permissionManagement.resourceGrants.expiresUntil', { time: g.expiresAt.slice(0, 16) }) }}
+              {{ t('permissionManagement.resourceGrants.expiresUntil', { time: displayBrowserDateTime(g.expiresAt, g.expiresAt) }) }}
             </span>
           </td>
           <td v-if="canManage !== false" class="text-right">

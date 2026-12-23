@@ -194,7 +194,7 @@ const installTaskId = computed<string>(() => String(installTask.value?.task_id |
       </section>
       <section v-if="online" class="overview-panel__card overview-panel__card--wide">
         <h3>{{ t('node.control.cards.monitor') }}</h3>
-        <node-watch :status_data="usage" :base_info="baseInfo" />
+        <node-watch :node_uuid="nodeUuid || baseInfo?.node_uuid || ''" :status_data="usage" :base_info="baseInfo" />
       </section>
       <section v-if="nodeInfoVisible" class="overview-panel__card" :class="{ 'overview-panel__card--wide': !online }">
         <h3>{{ t('node.control.cards.nodeInfo') }}</h3>

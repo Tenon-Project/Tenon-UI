@@ -46,6 +46,10 @@ const filteredDevices = computed(() => {
   ))
 })
 
+function deviceRowKey(device: StorageDevice): string {
+  return device.device_path || device.fingerprint
+}
+
 function healthLabel(fingerprint: string): string {
   const status = props.healthByFingerprint[fingerprint]?.status
   if (!status || status === 'unknown') return t('node.storage.health.unknown')
@@ -83,7 +87,7 @@ function healthColor(fingerprint: string): string {
       ]"
       :items="filteredDevices"
       :loading="loading"
-      item-value="fingerprint"
+      :item-value="deviceRowKey"
       show-expand
       density="compact"
     >
@@ -168,7 +172,7 @@ function healthColor(fingerprint: string): string {
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="part in item.partitions" :key="`${item.fingerprint}-${part.name}-${part.mount_point}`">
+                <tr v-for="part in item.partitions" :key="`${deviceRowKey(item)}-${part.name}-${part.mount_point}`">
                   <td class="storage-mono">{{ part.name || '-' }}</td>
                   <td>{{ part.fstype || '-' }}</td>
                   <td class="storage-mono">{{ part.mount_point || '-' }}</td>

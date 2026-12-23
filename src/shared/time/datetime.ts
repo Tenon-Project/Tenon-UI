@@ -23,7 +23,10 @@ export function parseDateTime(value: DateTimeValue): Date | null {
   }
   if (value === null || value === undefined || value === '') return null
 
-  const parsed = new Date(value)
+  const normalized = typeof value === 'string'
+    ? value.trim().replace(/(\.\d{3})\d+/, '$1')
+    : value
+  const parsed = new Date(normalized)
   return Number.isNaN(parsed.getTime()) ? null : parsed
 }
 

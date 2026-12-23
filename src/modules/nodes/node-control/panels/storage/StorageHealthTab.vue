@@ -43,7 +43,7 @@ function deviceUsage(fingerprint: string): number | null {
         </tr>
       </thead>
       <tbody>
-        <tr v-for="device in devices" :key="device.fingerprint">
+        <tr v-for="device in devices" :key="device.device_path || device.fingerprint">
           <td>{{ device.model || device.device_path }}</td>
           <td>
             <v-chip :color="healthColor(device.fingerprint)" size="small" variant="tonal">

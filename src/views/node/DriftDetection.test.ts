@@ -208,6 +208,21 @@ describe('DriftDetection', () => {
     expect((wrapper.vm as any).runs).toEqual([])
   })
 
+  it('formats drift run and node status timestamps', async () => {
+    const rawTime = '2026-07-14T00:00:00Z'
+    mocks.getRuns.mockResolvedValue({ data: { list: [{ uuid: 'run-1', status: 'completed', started_at: rawTime }] } })
+    const wrapper = mountDrift()
+    await flushMountedLoad()
+    const vm = wrapper.vm as any
+    vm.runDetail = {
+      uuid: 'run-1',
+      status: 'completed',
+      node_statuses: [{ node_uuid: 'node-1', node_name: 'node', status: 'ok', received_at: rawTime }],
+    }
+    await nextTick()
+    expect(wrapper.text()).not.toContain(rawTime)
+  })
+
   it('uses backend drift write permission key for write actions', async () => {
     shallowMount(DriftDetection, {
       global: {

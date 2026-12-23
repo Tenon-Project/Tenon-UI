@@ -50,6 +50,7 @@ type InstallFormState = {
   enableDocker: boolean
   provisionSshKey: boolean
   autoElevateRoot: boolean
+  sudoPassword: string
   ssh: {
     host: string
     port: number | string
@@ -86,6 +87,14 @@ const starting = ref(false)
 const deletingCredential = ref(false)
 const testingCredential = ref(false)
 const credentialDialogOpen = ref(false)
+const maintenanceDialogAction = ref<'reinstall' | 'uninstall' | null>(null)
+const maintenanceDialogOpen = computed({
+  get: () => maintenanceDialogAction.value !== null,
+  set: (value: boolean) => {
+    if (!value) maintenanceDialogAction.value = null
+  },
+})
+const isInstalledOnline = computed(() => Boolean(props.online))
 const cancelingTaskId = ref('')
 const taskLoading = ref(false)
 const taskDetailLoading = ref(false)
@@ -118,6 +127,7 @@ const form = reactive<InstallFormState>({
   enableDocker: false,
   provisionSshKey: true,
   autoElevateRoot: true,
+  sudoPassword: '',
   ssh: {
     host: '',
     port: 22,
@@ -164,6 +174,18 @@ const startButtonLabel = computed(() => {
 
 const nodeUpgradeEnabled = computed(() => Boolean(props.baseInfo?.safe_flags?.node_upgrade))
 const nodeOsType = computed(() => String(props.baseInfo?.node_system_info?.system_type || ''))
+
+const effectiveSshUsername = computed(() => (
+  form.useSavedCredential
+    ? String(savedCredential.value?.username || '').trim()
+    : String(form.ssh.username || '').trim()
+))
+
+const showOptionalSudoPassword = computed(() => (
+  form.autoElevateRoot
+  && Boolean(effectiveSshUsername.value)
+  && effectiveSshUsername.value.toLowerCase() !== 'root'
+))
 
 const canProvisionSshKey = computed(() => (
   form.action !== 'uninstall'
@@ -568,38 +590,48 @@ async function initialize() {
   await ensureStreamClient()
 }
 
+function openMaintenanceDialog(action: 'reinstall' | 'uninstall') {
+  clearValidationErrors()
+  form.action = action
+  form.useSavedCredential = hasSavedCredential.value
+  form.saveCredential = action !== 'uninstall'
+  maintenanceDialogAction.value = action
+}
+
 function handleStartClick(event?: Event) {
   event?.preventDefault()
   void startInstall()
 }
 
-async function startInstall() {
-  if (!effectiveCanEdit.value || starting.value) return
+async function startInstall(options?: { skipConfirm?: boolean }): Promise<boolean> {
+  if (!effectiveCanEdit.value || starting.value) return false
   if (!validateForm()) {
     message.showError(null, t('node.control.install.validation.failed'))
-    return
+    return false
   }
 
-  const confirmTitle = form.action === 'uninstall'
-    ? t('node.control.install.messages.uninstallConfirmTitle')
-    : form.action === 'reinstall'
-      ? t('node.control.install.messages.reinstallConfirmTitle')
-      : t('node.control.install.messages.startConfirmTitle')
-  const confirmText = form.action === 'uninstall'
-    ? t('node.control.install.messages.uninstallConfirmText')
-    : form.action === 'reinstall'
-      ? t('node.control.install.messages.reinstallConfirmText')
-      : t('node.control.install.messages.startConfirmText')
+  if (!options?.skipConfirm) {
+    const confirmTitle = form.action === 'uninstall'
+      ? t('node.control.install.messages.uninstallConfirmTitle')
+      : form.action === 'reinstall'
+        ? t('node.control.install.messages.reinstallConfirmTitle')
+        : t('node.control.install.messages.startConfirmTitle')
+    const confirmText = form.action === 'uninstall'
+      ? t('node.control.install.messages.uninstallConfirmText')
+      : form.action === 'reinstall'
+        ? t('node.control.install.messages.reinstallConfirmText')
+        : t('node.control.install.messages.startConfirmText')
 
-  const confirmed = await dialogs.confirm(
-    confirmTitle,
-    confirmText,
-    'warning',
-  )
-  if (!confirmed) return
+    const confirmed = await dialogs.confirm(
+      confirmTitle,
+      confirmText,
+      'warning',
+    )
+    if (!confirmed) return false
+  }
 
   const code = await collectOperationTwoFactorCode()
-  if (code === null) return
+  if (code === null) return false
 
   starting.value = true
   try {
@@ -610,6 +642,7 @@ async function startInstall() {
       ...(form.action !== 'uninstall' && form.enableDocker ? { enable_docker: true } : {}),
       ...(form.provisionSshKey && canProvisionSshKey.value ? { provision_ssh_key: true } : {}),
       auto_elevate_root: form.autoElevateRoot,
+      ...(showOptionalSudoPassword.value && form.sudoPassword.trim() ? { sudo_password: form.sudoPassword } : {}),
       use_saved_credential: form.useSavedCredential,
       ...(!form.useSavedCredential ? { save_credential: form.saveCredential } : {}),
     }
@@ -625,6 +658,7 @@ async function startInstall() {
       }
     }
     const response = await startNodeInstallApi(props.nodeUuid, payload)
+    form.sudoPassword = ''
     const data = extractResponseData<{ task_id?: string }>(response)
     message.showSuccess(null, t('node.control.install.messages.startSuccess'))
     await Promise.all([
@@ -634,10 +668,19 @@ async function startInstall() {
     if (data?.task_id) {
       await loadTaskDetail(String(data.task_id))
     }
+    return true
   } catch (error) {
     showRequestError(message, null, error, t('common.feedback.operationFailed'))
+    return false
   } finally {
     starting.value = false
+  }
+}
+
+async function submitMaintenanceDialog() {
+  const ok = await startInstall({ skipConfirm: true })
+  if (ok) {
+    maintenanceDialogAction.value = null
   }
 }
 
@@ -830,6 +873,242 @@ onBeforeUnmount(() => {
       @saved="handleCredentialSaved"
     />
 
+    <v-dialog v-model="maintenanceDialogOpen" max-width="640">
+      <v-card v-if="maintenanceDialogAction" data-testid="node-install-maintenance-dialog">
+        <div class="node-install-progress__header">
+          <span class="node-install-panel__title">
+            <v-icon
+              :icon="maintenanceDialogAction === 'uninstall' ? 'mdi-delete-sweep-outline' : 'mdi-refresh-circle'"
+              :color="maintenanceDialogAction === 'uninstall' ? 'error' : 'primary'"
+              size="18"
+            />
+            <span>
+              {{ maintenanceDialogAction === 'uninstall'
+                ? t('node.control.install.maintenance.uninstallTitle')
+                : t('node.control.install.maintenance.reinstallTitle') }}
+            </span>
+          </span>
+          <v-btn
+            icon="mdi-close"
+            variant="text"
+            size="small"
+            :aria-label="t('common.actions.close')"
+            @click="maintenanceDialogOpen = false"
+          />
+        </div>
+
+        <v-card-text class="d-flex flex-column ga-3 pt-3">
+          <v-alert
+            :type="maintenanceDialogAction === 'uninstall' ? 'warning' : 'info'"
+            variant="tonal"
+            density="compact"
+          >
+            {{ maintenanceDialogAction === 'uninstall'
+              ? t('node.control.install.maintenance.uninstallWarning')
+              : t('node.control.install.maintenance.reinstallDesc') }}
+          </v-alert>
+
+          <v-alert
+            v-if="generalErrors.length"
+            type="warning"
+            variant="tonal"
+            density="compact"
+            role="alert"
+          >
+            {{ generalErrors[0] }}
+          </v-alert>
+
+          <div class="d-flex align-center justify-space-between flex-wrap ga-2">
+            <v-switch
+              v-model="form.useSavedCredential"
+              color="primary"
+              density="compact"
+              hide-details
+              inset
+              :disabled="!hasSavedCredential"
+              :label="t('node.control.install.form.useSavedCredential')"
+            />
+            <span v-if="form.useSavedCredential && hasSavedCredential" class="text-caption node-install-panel__mono text-medium-emphasis">
+              {{ savedCredentialEndpoint }}
+            </span>
+          </div>
+
+          <div v-if="!form.useSavedCredential" class="node-install-form__fields">
+            <v-text-field
+              v-model="form.ssh.host"
+              class="node-install-form__host"
+              name="ssh_host"
+              variant="outlined"
+              density="compact"
+              hide-details="auto"
+              required
+              :error-messages="hostErrors"
+              :label="t('node.control.install.form.host')"
+              @update:model-value="hostErrors = []"
+            />
+            <v-text-field
+              v-model="form.ssh.port"
+              class="node-install-form__port"
+              name="ssh_port"
+              type="text"
+              inputmode="numeric"
+              variant="outlined"
+              density="compact"
+              hide-details="auto"
+              required
+              :error-messages="portErrors"
+              :label="t('node.control.install.form.port')"
+              @update:model-value="portErrors = []"
+            />
+            <v-text-field
+              v-model="form.ssh.username"
+              class="node-install-form__username"
+              name="ssh_username"
+              variant="outlined"
+              density="compact"
+              hide-details="auto"
+              required
+              :error-messages="usernameErrors"
+              :label="t('node.control.install.form.username')"
+              @update:model-value="usernameErrors = []"
+            />
+            <div class="node-install-form__auth-method">
+              <div class="node-install-segmented node-install-segmented--full">
+                <label
+                  v-for="option in authMethodOptions"
+                  :key="option.value"
+                  class="node-install-segmented__item"
+                  :class="{ 'node-install-segmented__item--active': form.ssh.auth_method === option.value }"
+                >
+                  <input
+                    v-model="form.ssh.auth_method"
+                    class="node-install-sr-only"
+                    type="radio"
+                    name="dialog_ssh_auth_method"
+                    :value="option.value"
+                  />
+                  <span>{{ option.title }}</span>
+                </label>
+              </div>
+            </div>
+            <v-text-field
+              v-if="form.ssh.auth_method === 'password'"
+              v-model="form.ssh.password"
+              class="node-install-form__secret"
+              name="ssh_password"
+              :type="showPassword ? 'text' : 'password'"
+              variant="outlined"
+              density="compact"
+              hide-details="auto"
+              required
+              :error-messages="passwordErrors"
+              :label="t('node.control.install.form.password')"
+              @update:model-value="passwordErrors = []"
+            />
+            <v-text-field
+              v-if="form.ssh.auth_method === 'private_key'"
+              v-model="form.ssh.passphrase"
+              class="node-install-form__secret"
+              name="ssh_passphrase"
+              :type="showPassphrase ? 'text' : 'password'"
+              variant="outlined"
+              density="compact"
+              hide-details="auto"
+              :label="t('node.control.install.form.passphrase')"
+            />
+            <v-textarea
+              v-if="form.ssh.auth_method === 'private_key'"
+              v-model="form.ssh.private_key"
+              class="node-install-form__private-key node-install-form__wide-row"
+              name="ssh_private_key"
+              variant="outlined"
+              density="compact"
+              hide-details="auto"
+              rows="3"
+              required
+              :error-messages="privateKeyErrors"
+              :label="t('node.control.install.form.privateKey')"
+              @update:model-value="privateKeyErrors = []"
+            />
+          </div>
+
+          <div class="node-install-form__options">
+            <div class="node-install-form__option">
+              <v-switch
+                v-model="form.allowUnknownHost"
+                color="primary"
+                density="compact"
+                hide-details
+                inset
+                :label="t('node.control.install.form.allowUnknownHost')"
+              />
+            </div>
+            <div class="node-install-form__option">
+              <v-switch
+                v-model="form.autoElevateRoot"
+                color="primary"
+                density="compact"
+                hide-details
+                inset
+                :label="t('node.control.install.form.autoElevateRoot')"
+              />
+            </div>
+            <v-text-field
+              v-if="showOptionalSudoPassword"
+              v-model="form.sudoPassword"
+              class="node-install-form__wide-row"
+              type="password"
+              variant="outlined"
+              density="compact"
+              hide-details="auto"
+              autocomplete="off"
+              :label="t('node.control.install.form.sudoPasswordOptional')"
+              :hint="t('node.control.install.form.sudoPasswordHint')"
+              persistent-hint
+            />
+            <div v-if="maintenanceDialogAction === 'reinstall'" class="node-install-form__option">
+              <v-switch
+                v-model="form.enableDocker"
+                color="primary"
+                density="compact"
+                hide-details
+                inset
+                :label="t('node.control.install.form.enableDocker')"
+              />
+            </div>
+            <div v-if="!form.useSavedCredential && maintenanceDialogAction === 'reinstall'" class="node-install-form__option">
+              <v-switch
+                v-model="form.saveCredential"
+                color="primary"
+                density="compact"
+                hide-details
+                inset
+                :label="t('node.control.install.form.saveCredential')"
+              />
+            </div>
+          </div>
+
+          <div class="d-flex justify-end ga-2 pt-2">
+            <v-btn variant="text" :disabled="starting" @click="maintenanceDialogOpen = false">
+              {{ t('common.actions.cancel') }}
+            </v-btn>
+            <v-btn
+              data-testid="node-install-maintenance-submit"
+              :color="maintenanceDialogAction === 'uninstall' ? 'error' : 'primary'"
+              variant="flat"
+              :loading="starting"
+              :disabled="!!activeTask || (form.useSavedCredential && !hasSavedCredential)"
+              @click="submitMaintenanceDialog"
+            >
+              {{ maintenanceDialogAction === 'uninstall'
+                ? t('node.control.install.actions.startUninstall')
+                : t('node.control.install.actions.startReinstall') }}
+            </v-btn>
+          </div>
+        </v-card-text>
+      </v-card>
+    </v-dialog>
+
     <header class="node-install-panel__toolbar">
       <div class="node-install-panel__title">
         <v-icon icon="mdi-cloud-download-outline" size="18" class="node-install-panel__title-icon" />
@@ -862,14 +1141,122 @@ onBeforeUnmount(() => {
       @ssh-task-started="handleUpgradeSshTaskStarted"
     />
 
-    <div class="node-install-workspace">
+    <section
+      v-if="isInstalledOnline"
+      class="node-install-surface node-install-maintenance"
+      data-testid="node-install-maintenance-card"
+    >
+      <div class="node-install-surface__header">
+        <div class="node-install-panel__title node-install-panel__title--small">
+          <v-icon icon="mdi-wrench-outline" size="16" class="node-install-panel__title-icon" />
+          <span>{{ t('node.control.install.maintenance.title') }}</span>
+        </div>
+        <div v-if="effectiveCanEdit" class="node-install-maintenance__actions">
+          <v-btn
+            data-testid="node-install-edit-credential"
+            size="small"
+            variant="tonal"
+            color="primary"
+            prepend-icon="mdi-key-outline"
+            @click="credentialDialogOpen = true"
+          >
+            {{ t('node.control.install.maintenance.manageCredential') }}
+          </v-btn>
+          <v-btn
+            data-testid="node-install-open-reinstall"
+            size="small"
+            variant="tonal"
+            prepend-icon="mdi-refresh-circle"
+            :disabled="!!activeTask"
+            @click="openMaintenanceDialog('reinstall')"
+          >
+            {{ t('node.control.install.maintenance.reinstallAgent') }}
+          </v-btn>
+          <v-btn
+            data-testid="node-install-open-uninstall"
+            size="small"
+            variant="tonal"
+            color="error"
+            prepend-icon="mdi-delete-sweep-outline"
+            :disabled="!!activeTask"
+            @click="openMaintenanceDialog('uninstall')"
+          >
+            {{ t('node.control.install.maintenance.uninstallAgent') }}
+          </v-btn>
+        </div>
+      </div>
+
+      <v-alert
+        v-if="!effectiveCanEdit"
+        type="info"
+        variant="tonal"
+        density="compact"
+        data-testid="node-install-readonly-hint"
+      >
+        {{ t('node.control.install.messages.readOnlySshHint') }}
+      </v-alert>
+
+      <div v-if="hasSavedCredential" class="node-install-maintenance__cred">
+        <div class="node-install-maintenance__cred-main">
+          <v-icon icon="mdi-shield-check-outline" size="16" color="success" />
+          <span class="text-caption text-medium-emphasis">{{ t('node.control.install.maintenance.savedCredentialSummary') }}:</span>
+          <span class="node-install-panel__mono text-body-2 font-weight-medium">{{ savedCredentialEndpoint }}</span>
+          <v-chip size="x-small" variant="tonal" color="primary">
+            {{ formatAuthMethod(savedCredential.auth_method) }}
+          </v-chip>
+          <span v-if="savedCredential.updated_at" class="text-caption text-medium-emphasis node-install-panel__tabular">
+            {{ formatDateTime(savedCredential.updated_at) }}
+          </span>
+        </div>
+        <div v-if="effectiveCanEdit" class="d-flex align-center ga-1">
+          <v-btn
+            v-if="savedCredential.host_key_sha256"
+            type="button"
+            icon="mdi-content-copy"
+            variant="text"
+            size="x-small"
+            :title="t('node.control.install.credential.fingerprint')"
+            :aria-label="t('common.actions.copy')"
+            @click="copyFingerprint"
+          />
+          <v-btn
+            data-testid="node-install-test-credential"
+            icon="mdi-lan-connect"
+            color="primary"
+            :title="t('node.control.install.credential.testButton')"
+            :aria-label="t('node.control.install.credential.testButton')"
+            variant="text"
+            size="x-small"
+            :loading="testingCredential"
+            @click="testSavedCredential"
+          />
+          <v-btn
+            data-testid="node-install-delete-credential"
+            icon="mdi-delete-outline"
+            color="error"
+            :title="t('common.actions.delete')"
+            :aria-label="t('common.actions.delete')"
+            variant="text"
+            size="x-small"
+            :loading="deletingCredential"
+            @click="deleteCredential"
+          />
+        </div>
+      </div>
+      <div v-else class="node-install-empty">
+        <v-icon icon="mdi-key-remove" size="16" />
+        <span>{{ t('node.control.install.maintenance.noSavedCredential') }}</span>
+      </div>
+    </section>
+
+    <div v-else class="node-install-workspace">
       <form
         ref="formShellRef"
         class="node-install-surface node-install-form"
         data-testid="node-install-form-shell"
         aria-labelledby="node-install-form-heading"
         novalidate
-        @submit.prevent="startInstall"
+        @submit.prevent="handleStartClick"
       >
         <div class="node-install-surface__header">
           <div id="node-install-form-heading" class="node-install-panel__title node-install-panel__title--small">
@@ -1150,6 +1537,19 @@ onBeforeUnmount(() => {
                 {{ t('node.control.install.form.autoElevateRootHint') }}
               </span>
             </div>
+            <div v-if="showOptionalSudoPassword" class="node-install-form__option node-install-form__option--wide">
+              <v-text-field
+                v-model="form.sudoPassword"
+                type="password"
+                variant="outlined"
+                density="compact"
+                hide-details="auto"
+                autocomplete="off"
+                :label="t('node.control.install.form.sudoPasswordOptional')"
+                :hint="t('node.control.install.form.sudoPasswordHint')"
+                persistent-hint
+              />
+            </div>
             <div v-if="!form.useSavedCredential" class="node-install-form__option">
               <v-switch
                 v-model="form.saveCredential"
@@ -1315,7 +1715,7 @@ onBeforeUnmount(() => {
       <div class="node-install-block__header">
         <div id="node-install-tasks-heading" class="node-install-panel__title node-install-panel__title--small">
           <v-icon icon="mdi-format-list-bulleted" size="16" class="node-install-panel__title-icon" />
-          <span>{{ t('node.control.install.sections.tasks') }}</span>
+          <span>{{ isInstalledOnline ? t('node.control.install.maintenance.historyTitle') : t('node.control.install.sections.tasks') }}</span>
           <span v-if="tasks.length" class="node-install-detail__log-count">{{ tasks.length }}</span>
         </div>
         <span v-if="streamFailed" class="text-error text-caption" role="status">{{ t('node.control.install.stream.failed') }}</span>
@@ -1682,6 +2082,33 @@ onBeforeUnmount(() => {
   grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   align-items: start;
+  min-inline-size: 0;
+}
+
+.node-install-maintenance__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.node-install-maintenance__cred {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(var(--v-border-color), 0.14);
+  background: rgba(var(--v-theme-on-surface), 0.02);
+}
+
+.node-install-maintenance__cred-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   min-inline-size: 0;
 }
 

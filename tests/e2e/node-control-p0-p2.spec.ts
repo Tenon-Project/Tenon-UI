@@ -209,13 +209,15 @@ test('P0-P2 全链路：页头升级/删除弹窗、纯本地 PTY 终端、拆�
   await page.locator('[data-operation-id="assets-security"]').click()
   await expect(page.getByTestId('assets-security-panel')).toBeVisible()
 
-  // 4. 验证重构后的「服务与防火墙」表格工作台
-  await page.locator('[data-operation-id="system-management"]').click()
+  // 4. 验证拆分后的「服务」与「防火墙」工作台
+  await page.locator('[data-operation-id="services"]').click()
   await expect(page.getByText('Nginx HTTP Server')).toBeVisible()
-  await assertNoHorizontalOverflow(page, 'desktop system-management')
+  await assertNoHorizontalOverflow(page, 'desktop services')
   if (SCREENSHOT_DIR) {
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'e2e-p1-system-management.png'), fullPage: false })
   }
+  await page.locator('[data-operation-id="firewall"]').click()
+  await assertNoHorizontalOverflow(page, 'desktop firewall')
 
   // 5. 验证重构后的双态「远程桌面」连接卡片（切换 VNC 隐藏用户名/域）
   await page.locator('[data-operation-id="remote-desktop"]').click()

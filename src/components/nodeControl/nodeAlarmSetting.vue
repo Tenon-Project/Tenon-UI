@@ -179,17 +179,6 @@ usePanelRefresh(() => {
 
 <template>
   <section class="alarm-setting">
-    <div class="alarm-setting__toolbar">
-      <div class="alarm-setting__chips">
-        <v-chip :color="alarmEnabled ? 'success' : 'warning'" size="small" variant="tonal">
-          {{ alarmEnabled ? $t('node.control.alarm.status.enabled') : $t('node.control.alarm.status.disabled') }}
-        </v-chip>
-      </div>
-      <v-btn color="primary" prepend-icon="mdi-content-save" variant="flat" :loading="saving" @click="save_alarm_setting()">
-        {{ $t('common.actions.save') }}
-      </v-btn>
-    </div>
-
     <div v-if="loading" class="alarm-setting__skeleton" data-testid="alarm-loading-skeleton">
       <v-skeleton-loader type="heading, list-item-two-line, list-item-two-line, list-item-two-line" />
     </div>
@@ -571,32 +560,22 @@ usePanelRefresh(() => {
 }
 
 .alarm-card {
+  position: relative;
   overflow: hidden;
+  border-top: 1px solid rgba(var(--v-border-color), 0.1);
   background: transparent;
 }
 
-/* 工具栏只保留状态与保存动作，说明文字与统计交给控件本身表达。 */
-.alarm-setting__toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  padding: 4px 0 18px;
-}
-
-.alarm-setting__chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.alarm-card {
-  position: relative;
-  border-top: 1px solid rgba(var(--v-border-color), 0.1);
+.alarm-card--base {
+  border-top: 0;
 }
 
 .alarm-card__header {
   padding: 18px 0 0;
+}
+
+.alarm-card--base .alarm-card__header {
+  padding-top: 4px;
 }
 
 .alarm-card__header--row {
@@ -856,11 +835,6 @@ usePanelRefresh(() => {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .alarm-setting__toolbar {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
   .alarm-card__header--row {
     flex-direction: column;
   }
@@ -872,7 +846,6 @@ usePanelRefresh(() => {
     padding: 0;
   }
 
-  .alarm-setting__toolbar,
   .alarm-card__body,
   .alarm-card__header {
     padding-left: 0;

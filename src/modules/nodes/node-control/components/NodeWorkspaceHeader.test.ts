@@ -115,4 +115,51 @@ describe('NodeWorkspaceHeader', () => {
 
     wrapper.unmount()
   })
+
+  it('hides unknown agent version and avoids double v prefix', () => {
+    i18n.global.locale.value = 'zh-CN'
+    const unknownWrapper = mount(NodeWorkspaceHeader, {
+      props: {
+        nodeUuid: 'node-2',
+        baseInfo: {
+          node_uuid: 'node-2',
+          node_name: 'edge-02',
+          node_online: true,
+          node_description: '',
+          node_group: '',
+          node_group_id: null,
+          node_tags: [],
+          safe_flags: {},
+          node_system_info: null,
+          agent_version: 'unknown',
+        },
+      },
+      global: { plugins: [i18n], stubs },
+    })
+    expect(unknownWrapper.text()).not.toContain('vunknown')
+    expect(unknownWrapper.text()).not.toContain('unknown')
+    unknownWrapper.unmount()
+
+    const prefixedWrapper = mount(NodeWorkspaceHeader, {
+      props: {
+        nodeUuid: 'node-prefixed',
+        baseInfo: {
+          node_uuid: 'node-prefixed',
+          node_name: 'edge-prefixed',
+          node_online: true,
+          node_description: '',
+          node_group: '',
+          node_group_id: null,
+          node_tags: [],
+          safe_flags: {},
+          node_system_info: null,
+          agent_version: 'v2.1.0',
+        },
+      },
+      global: { plugins: [i18n], stubs },
+    })
+    expect(prefixedWrapper.text()).toContain('v2.1.0')
+    expect(prefixedWrapper.text()).not.toContain('vv2.1.0')
+    prefixedWrapper.unmount()
+  })
 })

@@ -2,8 +2,10 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import dialogs from '@/scripts/utils/dialogs'
 import message from '@/scripts/utils/message'
 import format from '@/scripts/utils/format'
+import { displayBrowserDateTime } from '@/shared/time/datetime'
 import NodeOfflineBanner from '@/components/nodeControl/NodeOfflineBanner.vue'
 import NodeMaintenancePreviewPanel from './NodeMaintenancePreviewPanel.vue'
 import NodeMaintenanceProtectionRules from './NodeMaintenanceProtectionRules.vue'
@@ -23,11 +25,22 @@ import {
   extendNodeMaintenanceModeApi,
   preflightNodeSystemMaintenanceApi,
   type NodeMaintenanceOperation,
+  type NodeMaintenanceRequest,
 } from '@/shared/api/node_manager'
+
+interface UpgradableRow {
+  id: string
+  name: string
+  currentVersion: string
+  newVersion: string
+  detail: string
+  categories: string[]
+}
 
 const props = defineProps<{ nodeUuid: string; online: boolean }>()
 const { t } = useI18n()
 const route = useRoute() ?? { query: {} }
+
 const initialPreviewId = computed(() => {
   const value = route.query.preview_id
   return typeof value === 'string' && /^[0-9a-f-]{8,64}$/i.test(value) ? value : ''
@@ -36,24 +49,15 @@ const initialOperationId = computed(() => {
   const value = route.query.operation_id
   return typeof value === 'string' && /^[0-9a-f-]{8,64}$/i.test(value) ? value : ''
 })
+
 const activeSubTab = ref<'updates' | 'cleanup' | 'protection'>(initialPreviewId.value ? 'cleanup' : 'updates')
 const profile = ref<Record<string, any> | null>(null)
-const executionIdentity = computed(() => {
-  const values = 'node.control.systemMaintenance.values'
-  const accountType = profile.value?.os_family === 'windows' ? 'administrator' : 'root'
-  const status = profile.value?.elevated === true ? 'Yes' : 'No'
-  return `${profile.value?.execution_identity || t(`${values}.unknown`)}${t(`${values}.${accountType}${status}`)}`
-})
 const operations = ref<Record<string, any>[]>([])
 const focusedOperation = ref<Record<string, any> | null>(null)
-const selected = ref<NodeMaintenanceOperation>('check_system_updates')
-const query = ref('')
-const selectedPackageIds = ref<string[]>([])
-const packageOptions = ref<{ title: string; value: string; kind: 'formula' | 'cask' }[]>([])
 const selectedUpdateIds = ref<string[]>([])
-const packageKind = ref<'formula' | 'cask'>('formula')
 const loading = ref(false)
-const preflight = ref<Record<string, any> | null>(null)
+const actionLoading = ref<string>('')
+const preflightBlockerMessage = ref('')
 const pendingConfirmation = ref<{ id: string; token: string } | null>(null)
 const confirmationOpen = ref(false)
 const maintenanceWindow = ref<Record<string, any> | null>(null)
@@ -65,7 +69,48 @@ const maintenanceExtensionDuration = ref(120)
 const maintenanceStrategy = ref<'block_only' | 'wait' | 'drain' | 'pause'>('drain')
 let maintenanceStream: NodeSystemMaintenanceStreamClient | null = null
 
-const capabilitySet = computed(() => new Set(profile.value?.capabilities || []))
+const capabilitySet = computed(() => new Set<string>(profile.value?.capabilities || []))
+const maintenanceEnabled = computed(() => profile.value?.system_maintenance_enabled === true)
+const dockerEnabled = computed(() => profile.value?.enabled_features?.docker_manager === true)
+const canViewMaintenance = computed(() => hasPermission('node.maintenance.read'))
+const canExecuteMaintenance = computed(() => hasPermission('node.maintenance.execute'))
+const canManageMaintenance = computed(() => hasPermission('node.maintenance.manage'))
+const showCleanupTab = computed(() => dockerEnabled.value || maintenanceEnabled.value || Boolean(initialPreviewId.value))
+const showProtectionTab = computed(() => canManageMaintenance.value && (dockerEnabled.value || maintenanceEnabled.value))
+
+const systemDisplayName = computed(() => {
+  const name = String(profile.value?.pretty_name || profile.value?.product_name || '').trim()
+  const version = String(profile.value?.version || '').trim()
+  if (!name) return version || t('node.control.systemMaintenance.values.unknown')
+  if (!version || name.toLowerCase().includes(version.toLowerCase())) return name
+  const parenIndex = version.indexOf('(')
+  const versionCore = (parenIndex >= 0 ? version.slice(0, parenIndex) : version).trim()
+  if (versionCore && name.toLowerCase().includes(versionCore.toLowerCase())) {
+    const suffix = parenIndex >= 0 ? version.slice(parenIndex).trim() : ''
+    return suffix && !name.toLowerCase().includes(suffix.toLowerCase()) ? `${name} ${suffix}` : name
+  }
+  return `${name} ${version}`
+})
+
+const executionIdentity = computed(() => {
+  const values = 'node.control.systemMaintenance.values'
+  const accountType = profile.value?.os_family === 'windows' ? 'administrator' : 'root'
+  const status = profile.value?.elevated === true ? 'Yes' : 'No'
+  return `${profile.value?.execution_identity || t(`${values}.unknown`)}${t(`${values}.${accountType}${status}`)}`
+})
+
+const maintenanceRemainingText = computed(() => {
+  const expiresAt = maintenanceWindow.value?.expires_at
+  if (!expiresAt) return ''
+  const diffMs = new Date(expiresAt).getTime() - Date.now()
+  if (!Number.isFinite(diffMs) || diffMs <= 0) return displayBrowserDateTime(expiresAt, String(expiresAt))
+  const mins = Math.ceil(diffMs / 60000)
+  if (mins < 60) return t('node.control.systemMaintenance.statusBar.remaining', { duration: `${mins}m` })
+  const hours = Math.floor(mins / 60)
+  const remMins = mins % 60
+  return t('node.control.systemMaintenance.statusBar.remaining', { duration: remMins ? `${hours}h ${remMins}m` : `${hours}h` })
+})
+
 const operationLabels = computed<Partial<Record<NodeMaintenanceOperation, string>>>(() => ({
   check_system_updates: t('node.control.systemMaintenance.ops.check_system_updates'),
   install_system_updates: t('node.control.systemMaintenance.ops.install_system_updates'),
@@ -84,35 +129,116 @@ const operationLabels = computed<Partial<Record<NodeMaintenanceOperation, string
   repair_package_manager: t('node.control.systemMaintenance.ops.repair_package_manager'),
   release_upgrade: t('node.control.systemMaintenance.ops.release_upgrade'),
 }))
-const systemUpdateOperations = new Set<NodeMaintenanceOperation>(['check_system_updates', 'install_system_updates', 'get_reboot_required'])
-const maintenanceOperationItems = computed(() => {
-  const capabilities = (profile.value?.capabilities || [] as string[])
-    .filter((operation: string): operation is NodeMaintenanceOperation => operation in operationLabels.value)
-  const system: NodeMaintenanceOperation[] = capabilities.filter((operation: NodeMaintenanceOperation) => systemUpdateOperations.has(operation))
-  const packages: NodeMaintenanceOperation[] = capabilities.filter((operation: NodeMaintenanceOperation) => !systemUpdateOperations.has(operation))
-  const platform = profile.value?.os_family
-  const systemTitle = platform === 'windows'
-    ? t('node.control.systemMaintenance.operationTitles.win')
-    : (platform === 'macos' ? t('node.control.systemMaintenance.operationTitles.mac') : t('node.control.systemMaintenance.operationTitles.sys'))
-  const packageTitle = platform === 'windows'
-    ? t('node.control.systemMaintenance.operationTitles.winget')
-    : (platform === 'macos'
-      ? t('node.control.systemMaintenance.operationTitles.brew')
-      : t('node.control.systemMaintenance.operationTitles.pkg', { manager: profile.value?.package_manager || t('node.control.systemMaintenance.operationTitles.pkgFallback') }))
-  const items: Array<{ type?: 'subheader'; title: string; value?: NodeMaintenanceOperation }> = []
-  for (const [title, ops] of [[systemTitle, system], [packageTitle, packages]] as const) {
-    if (!ops.length) continue
-    items.push({ type: 'subheader', title })
-    items.push(...ops.map(operation => ({ title: operationLabels.value[operation] || operation, value: operation })))
-  }
-  return items
+
+const checkOperation = computed<NodeMaintenanceOperation | null>(() => {
+  if (capabilitySet.value.has('check_system_updates')) return 'check_system_updates'
+  if (capabilitySet.value.has('check_package_updates')) return 'check_package_updates'
+  return null
 })
-const mutating = computed(() => !['check_system_updates', 'check_package_updates', 'list_installed_packages', 'search_packages', 'get_package_info', 'get_reboot_required'].includes(selected.value))
-const isBrew = computed(() => profile.value?.package_manager === 'brew')
-const maintenanceEnabled = computed(() => profile.value?.system_maintenance_enabled === true)
-const dockerEnabled = computed(() => profile.value?.enabled_features?.docker_manager === true)
-const availableUpdates = computed(() => focusedOperation.value?.result?.result?.updates || [])
-const availablePackages = computed(() => focusedOperation.value?.result?.result?.packages || [])
+
+const canRefreshMetadata = computed(() => (
+  canExecuteMaintenance.value && capabilitySet.value.has('refresh_package_metadata')
+))
+
+const upgradeAllOperation = computed<NodeMaintenanceOperation | null>(() => {
+  if (capabilitySet.value.has('upgrade_all_packages')) return 'upgrade_all_packages'
+  if (capabilitySet.value.has('install_system_updates')) return 'install_system_updates'
+  return null
+})
+
+const canUpgradeAll = computed(() => (
+  canManageMaintenance.value && upgradeAllOperation.value !== null
+))
+
+const canUpgradeSelected = computed(() => {
+  if (!selectedUpdateIds.value.length) return false
+  if (latestCheckSourceOperation.value === 'check_package_updates') {
+    return canExecuteMaintenance.value && capabilitySet.value.has('upgrade_packages')
+  }
+  const osFamily = profile.value?.os_family
+  if (osFamily === 'windows' || osFamily === 'macos') {
+    if (capabilitySet.value.has('install_system_updates')) return canManageMaintenance.value
+    if (capabilitySet.value.has('upgrade_packages')) return canExecuteMaintenance.value
+    return false
+  }
+  if (capabilitySet.value.has('upgrade_packages')) return canExecuteMaintenance.value
+  if (capabilitySet.value.has('install_system_updates')) return canManageMaintenance.value
+  return false
+})
+
+const latestCheckOperation = computed<Record<string, any> | null>(() => {
+  const focused = focusedOperation.value
+  if (
+    focused
+    && ['check_system_updates', 'check_package_updates'].includes(String(focused.operation || ''))
+    && (focused.status === 'succeeded' || Array.isArray(focused.result?.result?.updates))
+  ) {
+    return focused
+  }
+  return operations.value.find(
+    (item) => ['check_system_updates', 'check_package_updates'].includes(String(item.operation || ''))
+      && item.status === 'succeeded',
+  ) || null
+})
+
+const latestCheckSourceOperation = computed(() => String(latestCheckOperation.value?.operation || 'check_system_updates'))
+
+function parseUpgradableItem(item: Record<string, any>): UpgradableRow {
+  const id = String(item.id || item.name || '')
+  const rawTitle = String(item.title || item.name || id).trim()
+  const categories = Array.isArray(item.categories) ? item.categories.map(String) : []
+  let name = id || rawTitle
+  let currentVersion = String(item.current_version || '').trim()
+  let newVersion = String(item.new_version || item.version || '').trim()
+  let detail = ''
+
+  // Parse apt-get simulated output: "Inst pkg [old_ver] (new_ver repo [arch])"
+  const aptWithOld = /^Inst\s+(\S+)\s+\[([^\]]+)\]\s+\(([^\s)]+)([^)]*)\)/.exec(rawTitle)
+  const aptNewOnly = !aptWithOld ? /^Inst\s+(\S+)\s+\(([^\s)]+)([^)]*)\)/.exec(rawTitle) : null
+
+  if (aptWithOld) {
+    name = id || aptWithOld[1]
+    currentVersion = currentVersion || aptWithOld[2]
+    newVersion = newVersion || aptWithOld[3]
+    detail = aptWithOld[4].trim()
+  } else if (aptNewOnly) {
+    name = id || aptNewOnly[1]
+    currentVersion = currentVersion || '--'
+    newVersion = newVersion || aptNewOnly[2]
+    detail = aptNewOnly[3].trim()
+  } else {
+    const parts: string[] = []
+    if (rawTitle && rawTitle !== id) parts.push(rawTitle)
+    if (Array.isArray(item.kb) && item.kb.length) parts.push(item.kb.join(', '))
+    if (Number(item.size_bytes || 0) > 0) parts.push(format.formatBytes(Number(item.size_bytes)))
+    detail = parts.join(' · ')
+  }
+
+  return {
+    id,
+    name: name || id,
+    currentVersion: currentVersion || '--',
+    newVersion: newVersion || '--',
+    detail: detail || '--',
+    categories,
+  }
+}
+
+const upgradableRows = computed<UpgradableRow[]>(() => {
+  const raw = latestCheckOperation.value?.result?.result?.updates
+  if (!Array.isArray(raw)) return []
+  return raw
+    .filter((item: any) => item && (item.id || item.title || item.name))
+    .map((item: any) => parseUpgradableItem(item))
+})
+
+const allUpdatesSelected = computed(() => (
+  upgradableRows.value.length > 0 && upgradableRows.value.every((row) => selectedUpdateIds.value.includes(row.id))
+))
+const someUpdatesSelected = computed(() => (
+  selectedUpdateIds.value.length > 0 && !allUpdatesSelected.value
+))
+
 const focusedResultSummary = computed<Array<{ label: string; value: string }>>(() => {
   const raw = focusedOperation.value?.result
   if (!raw || typeof raw !== 'object') return []
@@ -132,97 +258,69 @@ const focusedResultSummary = computed<Array<{ label: string; value: string }>>((
   if (Array.isArray(inner.updates)) {
     rows.push({ label: t('node.control.systemMaintenance.operationTitles.sys'), value: String(inner.updates.length) })
   }
-  if (Array.isArray(inner.packages)) {
-    rows.push({ label: t('node.control.systemMaintenance.fields.packageManager'), value: String(inner.packages.length) })
-  }
   return rows
-})
-const maintenanceRemainingText = computed(() => {
-  const expiresAt = maintenanceWindow.value?.expires_at
-  if (!expiresAt) return ''
-  const diffMs = new Date(expiresAt).getTime() - Date.now()
-  if (!Number.isFinite(diffMs) || diffMs <= 0) return String(expiresAt)
-  const mins = Math.ceil(diffMs / 60000)
-  if (mins < 60) return t('node.control.systemMaintenance.statusBar.remaining', { time: `${mins}m` })
-  const hours = Math.floor(mins / 60)
-  const remMins = mins % 60
-  return t('node.control.systemMaintenance.statusBar.remaining', { time: remMins ? `${hours}h ${remMins}m` : `${hours}h` })
-})
-const selectedUpdatesActionLabel = computed(() => focusedOperation.value?.operation === 'check_package_updates'
-  ? t('node.control.systemMaintenance.actions.upgradeSelectedPackages')
-  : t('node.control.systemMaintenance.actions.installSelectedUpdates'))
-const canViewMaintenance = computed(() => hasPermission('node.maintenance.read'))
-const canExecuteMaintenance = computed(() => hasPermission('node.maintenance.execute'))
-const canManageMaintenance = computed(() => hasPermission('node.maintenance.manage'))
-const showCleanupTab = computed(() => dockerEnabled.value || maintenanceEnabled.value || Boolean(initialPreviewId.value))
-const showProtectionTab = computed(() => canManageMaintenance.value && (dockerEnabled.value || maintenanceEnabled.value))
-const selectedOperationPermission = computed(() => {
-  if (['remove_packages', 'autoremove_packages', 'install_system_updates', 'upgrade_all_packages', 'repair_package_manager', 'release_upgrade'].includes(selected.value)) {
-    return canManageMaintenance.value
-  }
-  if (mutating.value) return canExecuteMaintenance.value
-  return canViewMaintenance.value
 })
 
 function responseData(response: any) {
   return response?.data?.data ?? response?.data ?? response ?? null
 }
 
-function requestBody() {
-  return { operation: selected.value, packages: selectedPackageIds.value, update_ids: selectedUpdateIds.value, query: query.value.trim(), package_kind: packageKind.value, idempotency_key: crypto.randomUUID() }
+function toggleSelectAllUpdates(checked: unknown) {
+  if (checked === true) {
+    selectedUpdateIds.value = upgradableRows.value.map((row) => row.id)
+  } else {
+    selectedUpdateIds.value = []
+  }
 }
 
 function toggleUpdateSelection(updateId: string, checked: unknown) {
   if (checked === true) {
     selectedUpdateIds.value = [...new Set([...selectedUpdateIds.value, updateId])]
   } else {
-    selectedUpdateIds.value = selectedUpdateIds.value.filter(id => id !== updateId)
+    selectedUpdateIds.value = selectedUpdateIds.value.filter((id) => id !== updateId)
   }
 }
 
-function applySearchResults(operation: Record<string, any> | null) {
-  const items = operation?.result?.result?.packages
-  if (!Array.isArray(items)) return
-  packageOptions.value = items
-    .filter((item: any) => item && typeof item.id === 'string' && typeof item.name === 'string' && (item.kind === 'formula' || item.kind === 'cask'))
-    .map((item: any) => ({ title: item.name, value: item.id, kind: item.kind }))
-  selectedPackageIds.value = selectedPackageIds.value.filter(id => packageOptions.value.some(option => option.value === id))
+function operationLabel(op: string): string {
+  return operationLabels.value[op as NodeMaintenanceOperation] || op
 }
+
+function operationStatusColor(status: string): string {
+  switch (String(status || '').toLowerCase()) {
+    case 'succeeded': return 'success'
+    case 'failed': return 'error'
+    case 'running':
+    case 'prechecking': return 'info'
+    case 'waiting_approval':
+    case 'waiting_confirmation':
+    case 'pending': return 'warning'
+    default: return 'default'
+  }
+}
+
+function formatOpTime(value?: string | null): string {
+  return displayBrowserDateTime(value, '--')
+}
+
 async function focusOperation(item: Record<string, any>) {
   if (!props.nodeUuid || !item?.operation_id) return
   const response = await getNodeSystemMaintenanceOperationApi(props.nodeUuid, item.operation_id)
   focusedOperation.value = responseData(response)
-  applySearchResults(focusedOperation.value)
 }
+
 function connectMaintenanceStream(operationId: string) {
   maintenanceStream?.close()
   if (!operationId) return
   maintenanceStream = new NodeSystemMaintenanceStreamClient(operationId)
-  maintenanceStream.onEvent(event => {
+  maintenanceStream.onEvent((event) => {
     const existingLogs = focusedOperation.value?.operation_id === operationId ? focusedOperation.value.logs : undefined
     focusedOperation.value = { ...focusedOperation.value, ...event.operation, ...(existingLogs ? { logs: existingLogs } : {}) }
-    const index = operations.value.findIndex(item => item.operation_id === operationId)
+    const index = operations.value.findIndex((item) => item.operation_id === operationId)
     if (index >= 0) operations.value[index] = event.operation
   })
   void maintenanceStream.connect()
 }
-function prepareSelectedUpdates() {
-  if (focusedOperation.value?.operation === 'check_package_updates') {
-    const selectedItems = availableUpdates.value.filter((item: any) => selectedUpdateIds.value.includes(item.id))
-    const kinds = [...new Set(selectedItems.map((item: any) => item.categories?.includes('cask') ? 'cask' : 'formula'))]
-    if (kinds.length !== 1) {
-      message.showError(null, t('node.control.systemMaintenance.messages.formulaCaskSeparate'))
-      return
-    }
-    selected.value = 'upgrade_packages'
-    selectedPackageIds.value = selectedUpdateIds.value
-    packageKind.value = kinds[0] as 'formula' | 'cask'
-    selectedUpdateIds.value = []
-  } else {
-    selected.value = 'install_system_updates'
-  }
-  preflight.value = null
-}
+
 async function refresh() {
   if (!props.nodeUuid || !canViewMaintenance.value) return
   loading.value = true
@@ -234,42 +332,131 @@ async function refresh() {
     ])
     if (profileResponse) profile.value = responseData(profileResponse)
     operations.value = responseData(historyResponse) || []
-    for (const item of operations.value) applySearchResults(item)
     const mode = responseData(modeResponse)
     maintenanceWindow.value = mode?.status && mode.status !== 'none' ? mode : null
     if (initialOperationId.value) {
       const detail = await getNodeSystemMaintenanceOperationApi(props.nodeUuid, initialOperationId.value)
       focusedOperation.value = responseData(detail)
-      applySearchResults(focusedOperation.value)
     }
     markRefreshed()
   } catch (error: any) {
     message.showError(null, error?.response?.data?.message || t('node.control.systemMaintenance.messages.loadProfileFailed'))
-  } finally { loading.value = false }
+  } finally {
+    loading.value = false
+  }
 }
-async function inspect() {
-  if (!props.nodeUuid || !props.online || !maintenanceEnabled.value || !selectedOperationPermission.value || !capabilitySet.value.has(selected.value)) return
+
+async function runMaintenanceOperation(
+  request: Omit<NodeMaintenanceRequest, 'idempotency_key'>,
+  options?: { runPreflight?: boolean; confirmTitle?: string; confirmText?: string },
+) {
+  if (!props.nodeUuid || !props.online || !maintenanceEnabled.value) return
+  preflightBlockerMessage.value = ''
+  const payload: NodeMaintenanceRequest = {
+    ...request,
+    idempotency_key: crypto.randomUUID(),
+  }
+
+  actionLoading.value = request.operation
   try {
-    const response = await preflightNodeSystemMaintenanceApi(props.nodeUuid, requestBody())
-    preflight.value = responseData(response)
-  } catch (error: any) { message.showError(null, error?.response?.data?.message || t('node.control.systemMaintenance.messages.preflightFailed')) }
-}
-async function submit() {
-  if (!props.nodeUuid || !props.online || !maintenanceEnabled.value || !selectedOperationPermission.value || !preflight.value?.ok) return
-  loading.value = true
-  try {
-    const response = await createNodeSystemMaintenanceOperationApi(props.nodeUuid, requestBody())
+    if (options?.runPreflight) {
+      const preflightRes = await preflightNodeSystemMaintenanceApi(props.nodeUuid, payload)
+      const preflightData = responseData(preflightRes)
+      if (!preflightData?.ok) {
+        const blockerText = (preflightData?.blockers || []).map((item: any) => item.message).filter(Boolean).join('; ')
+        preflightBlockerMessage.value = blockerText || t('node.control.systemMaintenance.messages.preflightFailed')
+        message.showError(null, preflightBlockerMessage.value)
+        return
+      }
+    }
+
+    if (options?.confirmTitle && options?.confirmText) {
+      const confirmed = await dialogs.confirm(options.confirmTitle, options.confirmText, 'warning')
+      if (!confirmed) return
+    }
+
+    const response = await createNodeSystemMaintenanceOperationApi(props.nodeUuid, payload)
     const data = responseData(response) || {}
     focusedOperation.value = data
     if (data.confirmation_token) {
       pendingConfirmation.value = { id: data.operation_id, token: data.confirmation_token }
       confirmationOpen.value = true
     }
-    message.showSuccess(null, data.status === 'waiting_approval' ? t('node.control.systemMaintenance.messages.taskSubmittedForApproval') : t('node.control.systemMaintenance.messages.taskSubmitted'))
+    message.showSuccess(
+      null,
+      data.status === 'waiting_approval'
+        ? t('node.control.systemMaintenance.messages.taskSubmittedForApproval')
+        : t('node.control.systemMaintenance.messages.taskSubmitted'),
+    )
     await refresh()
-  } catch (error: any) { message.showError(null, error?.response?.data?.message || t('node.control.systemMaintenance.messages.taskSubmitFailed')) }
-  finally { loading.value = false }
+  } catch (error: any) {
+    message.showError(null, error?.response?.data?.message || t('node.control.systemMaintenance.messages.taskSubmitFailed'))
+  } finally {
+    actionLoading.value = ''
+  }
 }
+
+async function checkUpdates() {
+  if (!checkOperation.value || !canViewMaintenance.value) return
+  selectedUpdateIds.value = []
+  await runMaintenanceOperation({ operation: checkOperation.value })
+}
+
+async function refreshMetadata() {
+  if (!canRefreshMetadata.value) return
+  await runMaintenanceOperation({ operation: 'refresh_package_metadata' })
+}
+
+async function upgradeAll() {
+  if (!canUpgradeAll.value || !upgradeAllOperation.value) return
+  await runMaintenanceOperation(
+    { operation: upgradeAllOperation.value },
+    {
+      runPreflight: true,
+      confirmTitle: t('node.control.systemMaintenance.dialogs.confirmUpgradeAllTitle'),
+      confirmText: t('node.control.systemMaintenance.dialogs.confirmUpgradeAllText'),
+    },
+  )
+}
+
+async function upgradeSelected() {
+  if (!canUpgradeSelected.value || !selectedUpdateIds.value.length) return
+  const count = selectedUpdateIds.value.length
+  const osFamily = profile.value?.os_family
+
+  let req: Omit<NodeMaintenanceRequest, 'idempotency_key'>
+  if (latestCheckSourceOperation.value === 'check_package_updates') {
+    const selectedItems = upgradableRows.value.filter((row) => selectedUpdateIds.value.includes(row.id))
+    const kinds = [...new Set(selectedItems.map((row) => row.categories.includes('cask') ? 'cask' : 'formula'))]
+    if (kinds.length !== 1) {
+      message.showError(null, t('node.control.systemMaintenance.messages.formulaCaskSeparate'))
+      return
+    }
+    req = {
+      operation: 'upgrade_packages',
+      packages: [...selectedUpdateIds.value],
+      package_kind: kinds[0] as 'formula' | 'cask',
+    }
+  } else if ((osFamily === 'windows' || osFamily === 'macos') && capabilitySet.value.has('install_system_updates')) {
+    req = {
+      operation: 'install_system_updates',
+      update_ids: [...selectedUpdateIds.value],
+    }
+  } else {
+    req = {
+      operation: 'upgrade_packages',
+      packages: [...selectedUpdateIds.value],
+      package_kind: 'formula',
+    }
+  }
+
+  await runMaintenanceOperation(req, {
+    runPreflight: true,
+    confirmTitle: t('node.control.systemMaintenance.dialogs.confirmUpgradeSelectedTitle'),
+    confirmText: t('node.control.systemMaintenance.dialogs.confirmUpgradeSelectedText', { count }),
+  })
+}
+
 async function confirm() {
   if (!props.nodeUuid || !pendingConfirmation.value) return
   await confirmNodeSystemMaintenanceOperationApi(props.nodeUuid, pendingConfirmation.value.id, pendingConfirmation.value.token)
@@ -278,25 +465,33 @@ async function confirm() {
   message.showSuccess(null, t('node.control.systemMaintenance.messages.highRiskConfirmed'))
   await refresh()
 }
+
 async function cancel(id: string) {
   await cancelNodeSystemMaintenanceOperationApi(props.nodeUuid, id)
   message.showSuccess(null, t('node.control.systemMaintenance.messages.cancelRequested'))
   await refresh()
 }
+
 async function enterMaintenanceMode() {
   if (!props.nodeUuid || !maintenanceReason.value.trim()) return
   loading.value = true
   try {
     await enterNodeMaintenanceModeApi(props.nodeUuid, {
-      reason: maintenanceReason.value.trim(), duration_minutes: maintenanceDuration.value,
-      task_strategy: maintenanceStrategy.value, idempotency_key: crypto.randomUUID(),
+      reason: maintenanceReason.value.trim(),
+      duration_minutes: maintenanceDuration.value,
+      task_strategy: maintenanceStrategy.value,
+      idempotency_key: crypto.randomUUID(),
     })
     maintenanceDialogOpen.value = false
     message.showSuccess(null, t('node.control.systemMaintenance.messages.maintenanceSubmitted'))
     await refresh()
-  } catch (error: any) { message.showError(null, error?.response?.data?.message || t('node.control.systemMaintenance.messages.enterMaintenanceFailed')) }
-  finally { loading.value = false }
+  } catch (error: any) {
+    message.showError(null, error?.response?.data?.message || t('node.control.systemMaintenance.messages.enterMaintenanceFailed'))
+  } finally {
+    loading.value = false
+  }
 }
+
 async function exitMaintenanceMode() {
   if (!props.nodeUuid || !maintenanceWindow.value?.window_id) return
   loading.value = true
@@ -304,9 +499,13 @@ async function exitMaintenanceMode() {
     await exitNodeMaintenanceModeApi(props.nodeUuid, maintenanceWindow.value.window_id)
     message.showSuccess(null, t('node.control.systemMaintenance.messages.maintenanceExited'))
     await refresh()
-  } catch (error: any) { message.showError(null, error?.response?.data?.message || t('node.control.systemMaintenance.messages.exitMaintenanceFailed')) }
-  finally { loading.value = false }
+  } catch (error: any) {
+    message.showError(null, error?.response?.data?.message || t('node.control.systemMaintenance.messages.exitMaintenanceFailed'))
+  } finally {
+    loading.value = false
+  }
 }
+
 async function extendMaintenanceMode() {
   if (!props.nodeUuid || !maintenanceWindow.value?.window_id) return
   loading.value = true
@@ -317,8 +516,11 @@ async function extendMaintenanceMode() {
     extendDialogOpen.value = false
     message.showSuccess(null, t('node.control.systemMaintenance.messages.maintenanceExtended'))
     await refresh()
-  } catch (error: any) { message.showError(null, error?.response?.data?.message || t('node.control.systemMaintenance.messages.extendMaintenanceFailed')) }
-  finally { loading.value = false }
+  } catch (error: any) {
+    message.showError(null, error?.response?.data?.message || t('node.control.systemMaintenance.messages.extendMaintenanceFailed'))
+  } finally {
+    loading.value = false
+  }
 }
 
 const { markRefreshed } = usePanelRefresh(
@@ -344,7 +546,23 @@ watch(() => props.online, (online) => {
   if (online && canViewMaintenance.value) void refresh()
 })
 watch(() => String(focusedOperation.value?.operation_id || ''), connectMaintenanceStream)
+watch(upgradableRows, (rows) => {
+  const validIds = new Set(rows.map((r) => r.id))
+  selectedUpdateIds.value = selectedUpdateIds.value.filter((id) => validIds.has(id))
+})
 onUnmounted(() => maintenanceStream?.close())
+
+defineExpose({
+  profile,
+  focusedOperation,
+  selectedUpdateIds,
+  maintenanceExtensionDuration,
+  checkUpdates,
+  refreshMetadata,
+  upgradeAll,
+  upgradeSelected,
+  extendMaintenanceMode,
+})
 </script>
 
 <template>
@@ -362,7 +580,7 @@ onUnmounted(() => maintenanceStream?.close())
     </header>
 
     <template v-if="canViewMaintenance">
-      <!-- Compact OS + Maintenance Status Summary Bar -->
+      <!-- Compact System + Maintenance Mode Summary Bar -->
       <section class="maint-summary-bar" data-testid="maintenance-summary-bar">
         <div class="maint-summary-bar__facts">
           <div class="maint-summary-bar__item">
@@ -379,7 +597,7 @@ onUnmounted(() => maintenanceStream?.close())
                   : $t('node.control.systemMaintenance.statusBar.maintenanceInactive')
               }}
             </v-chip>
-            <span v-if="maintenanceWindow && maintenanceRemainingText" class="text-caption text-warning font-weight-medium">
+            <span v-if="maintenanceWindow && maintenanceRemainingText" data-testid="maintenance-remaining" class="text-caption text-warning font-weight-medium">
               {{ maintenanceRemainingText }}
             </span>
           </div>
@@ -387,7 +605,7 @@ onUnmounted(() => maintenanceStream?.close())
           <template v-if="profile?.support_state === 'supported'">
             <div class="maint-summary-bar__item">
               <span class="maint-summary-bar__label">{{ $t('node.control.systemMaintenance.fields.system') }}</span>
-              <strong class="text-caption">{{ profile.pretty_name || profile.product_name }} {{ profile.version }}</strong>
+              <strong data-testid="maintenance-system-name" class="text-caption">{{ systemDisplayName }}</strong>
             </div>
             <div class="maint-summary-bar__item">
               <span class="maint-summary-bar__label">{{ $t('node.control.systemMaintenance.fields.packageManager') }}</span>
@@ -480,40 +698,139 @@ onUnmounted(() => maintenanceStream?.close())
       <v-window v-model="activeSubTab">
         <v-window-item value="updates" class="pt-3">
           <div class="d-flex flex-column ga-3">
-            <v-alert v-if="online && profile?.support_state !== 'supported'" density="compact" type="info" variant="tonal">
-              {{ profile?.message || $t('node.control.systemMaintenance.messages.noCapability') }}
-            </v-alert>
+            <div v-if="online && profile?.support_state !== 'supported'" class="maintenance-empty pa-4 rounded border">
+              <v-icon icon="mdi-information-outline" size="18" />
+              <span>{{ profile?.message || $t('node.control.systemMaintenance.messages.noCapability') }}</span>
+            </div>
 
+            <!-- 1Panel-Style Software Updates Workspace -->
             <v-card v-if="profile?.support_state === 'supported' && maintenanceEnabled" data-testid="controlled-maintenance">
-              <v-card-title class="maint-card-title">
-                <v-icon icon="mdi-package-up" size="18" class="maint-card-title__icon" />
-                <span>{{ $t('node.control.systemMaintenance.sections.controlledOperations') }}</span>
-              </v-card-title>
               <v-card-text class="maintenance-stack">
-                <v-select v-model="selected" density="compact" variant="outlined" hide-details="auto" :label="$t('node.control.systemMaintenance.fields.operation')" :items="maintenanceOperationItems" item-title="title" item-value="value" />
-                <v-text-field v-if="['search_packages'].includes(selected)" v-model="query" density="compact" variant="outlined" hide-details="auto" :label="$t('node.control.systemMaintenance.fields.searchPackages')" />
-                <v-autocomplete v-if="['get_package_info','install_packages','remove_packages','upgrade_packages'].includes(selected)" v-model="selectedPackageIds" density="compact" variant="outlined" :items="packageOptions.filter(item => !isBrew || item.kind === packageKind)" :label="$t('node.control.systemMaintenance.fields.selectFromSearch')" multiple chips closable-chips :disabled="!packageOptions.length" :hint="$t('node.control.systemMaintenance.hints.searchFirst')" persistent-hint />
-                <v-btn-toggle v-if="isBrew" v-model="packageKind" density="compact" mandatory divided><v-btn value="formula">Formula</v-btn><v-btn value="cask">Cask</v-btn></v-btn-toggle>
-                <v-alert v-if="mutating" type="warning" density="compact" variant="tonal">{{ $t('node.control.systemMaintenance.hints.mutatingNotice') }}</v-alert>
-                <div class="maintenance-actions">
-                  <v-btn size="small" color="primary" variant="tonal" :disabled="!online || !maintenanceEnabled || !capabilitySet.has(selected) || !selectedOperationPermission" @click="inspect">{{ $t('node.control.systemMaintenance.actions.preflight') }}</v-btn>
-                  <v-btn size="small" color="primary" :disabled="!online || !maintenanceEnabled || !preflight?.ok || !selectedOperationPermission" @click="submit">{{ $t('node.control.systemMaintenance.actions.submit') }}</v-btn>
+                <div class="maint-action-bar">
+                  <div class="maint-action-bar__left">
+                    <v-btn
+                      v-if="checkOperation"
+                      data-testid="maint-check-updates"
+                      size="small"
+                      color="primary"
+                      variant="tonal"
+                      prepend-icon="mdi-magnify"
+                      :loading="actionLoading === checkOperation"
+                      :disabled="!online || Boolean(actionLoading)"
+                      @click="checkUpdates"
+                    >
+                      {{ $t('node.control.systemMaintenance.actions.checkUpdates') }}
+                    </v-btn>
+                    <v-btn
+                      v-if="canRefreshMetadata"
+                      data-testid="maint-refresh-metadata"
+                      size="small"
+                      variant="tonal"
+                      prepend-icon="mdi-database-refresh-outline"
+                      :loading="actionLoading === 'refresh_package_metadata'"
+                      :disabled="!online || Boolean(actionLoading)"
+                      @click="refreshMetadata"
+                    >
+                      {{ $t('node.control.systemMaintenance.actions.refreshRepos') }}
+                    </v-btn>
+                  </div>
+                  <div class="maint-action-bar__right">
+                    <v-btn
+                      data-testid="maint-upgrade-selected"
+                      size="small"
+                      color="primary"
+                      variant="tonal"
+                      prepend-icon="mdi-package-up"
+                      :loading="actionLoading === 'upgrade_packages' || (actionLoading === 'install_system_updates' && selectedUpdateIds.length > 0)"
+                      :disabled="!online || !canUpgradeSelected || Boolean(actionLoading)"
+                      @click="upgradeSelected"
+                    >
+                      {{ $t('node.control.systemMaintenance.actions.upgradeSelected', { count: selectedUpdateIds.length }) }}
+                    </v-btn>
+                    <v-btn
+                      v-if="canUpgradeAll"
+                      data-testid="maint-upgrade-all"
+                      size="small"
+                      color="primary"
+                      variant="flat"
+                      prepend-icon="mdi-arrow-up-bold-circle-outline"
+                      :loading="actionLoading === upgradeAllOperation && selectedUpdateIds.length === 0"
+                      :disabled="!online || Boolean(actionLoading)"
+                      @click="upgradeAll"
+                    >
+                      {{ $t('node.control.systemMaintenance.actions.upgradeAll') }}
+                    </v-btn>
+                  </div>
                 </div>
-                <v-alert v-if="preflight" :type="preflight.ok ? 'success' : 'error'" density="compact" variant="tonal">
-                  {{ preflight.ok ? $t('node.control.systemMaintenance.messages.preflightPassed', { risk: preflight.risk_level }) : (preflight.blockers || []).map((item: any) => item.message).join('; ') }}
+
+                <v-alert v-if="preflightBlockerMessage" type="error" density="compact" variant="tonal" closable @click:close="preflightBlockerMessage = ''">
+                  {{ preflightBlockerMessage }}
                 </v-alert>
+
+                <div v-if="upgradableRows.length" class="d-flex flex-column ga-2">
+                  <div class="text-caption text-medium-emphasis">
+                    {{ $t('node.control.systemMaintenance.updatesTable.availableCount', { count: upgradableRows.length }) }}
+                  </div>
+                  <v-table density="compact" class="border rounded maint-updates-table" data-testid="upgradable-packages-table">
+                    <thead>
+                      <tr>
+                        <th style="width: 44px">
+                          <v-checkbox
+                            :model-value="allUpdatesSelected"
+                            :indeterminate="someUpdatesSelected"
+                            density="compact"
+                            hide-details
+                            @update:model-value="toggleSelectAllUpdates"
+                          />
+                        </th>
+                        <th>{{ $t('node.control.systemMaintenance.updatesTable.package') }}</th>
+                        <th>{{ $t('node.control.systemMaintenance.updatesTable.currentVersion') }}</th>
+                        <th>{{ $t('node.control.systemMaintenance.updatesTable.newVersion') }}</th>
+                        <th>{{ $t('node.control.systemMaintenance.updatesTable.detail') }}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr v-for="row in upgradableRows" :key="row.id">
+                        <td>
+                          <v-checkbox
+                            :model-value="selectedUpdateIds.includes(row.id)"
+                            density="compact"
+                            hide-details
+                            @update:model-value="(checked) => toggleUpdateSelection(row.id, checked)"
+                          />
+                        </td>
+                        <td class="font-weight-medium">{{ row.name }}</td>
+                        <td><code class="text-caption">{{ row.currentVersion }}</code></td>
+                        <td><code class="text-caption text-primary font-weight-medium">{{ row.newVersion }}</code></td>
+                        <td class="text-caption text-medium-emphasis">{{ row.detail }}</td>
+                      </tr>
+                    </tbody>
+                  </v-table>
+                </div>
+
+                <div v-else class="maint-empty-box" data-testid="upgradable-packages-empty">
+                  <v-icon :icon="latestCheckOperation ? 'mdi-check-circle-outline' : 'mdi-package-variant-closed'" size="22" class="text-medium-emphasis" />
+                  <span>
+                    {{ latestCheckOperation
+                      ? $t('node.control.systemMaintenance.updatesTable.emptyUpToDate')
+                      : $t('node.control.systemMaintenance.updatesTable.emptyUnchecked') }}
+                  </span>
+                </div>
               </v-card-text>
             </v-card>
 
-            <v-card v-if="focusedOperation" variant="tonal">
+            <!-- Active / Focused Task Progress & Logs -->
+            <v-card v-if="focusedOperation" variant="tonal" data-testid="focused-maintenance-task">
               <v-card-title class="maint-card-title">
                 <v-icon icon="mdi-progress-clock" size="18" class="maint-card-title__icon" />
                 <span>{{ $t('node.control.systemMaintenance.sections.currentTask') }}</span>
               </v-card-title>
               <v-card-text class="maintenance-stack">
-                <div class="d-flex align-center ga-2">
-                  <strong>{{ operationLabels[focusedOperation.operation as NodeMaintenanceOperation] || focusedOperation.operation }}</strong>
-                  <v-chip size="x-small" variant="tonal" color="primary">{{ focusedOperation.status }}</v-chip>
+                <div class="d-flex align-center flex-wrap ga-2">
+                  <strong>{{ operationLabel(focusedOperation.operation) }}</strong>
+                  <v-chip size="x-small" variant="tonal" :color="operationStatusColor(focusedOperation.status)">
+                    {{ focusedOperation.status }}
+                  </v-chip>
                 </div>
                 <div v-if="focusedOperation.progress" class="maintenance-meta">
                   {{ $t('node.control.systemMaintenance.fields.phase') }}{{ focusedOperation.progress.phase || $t('node.control.systemMaintenance.values.waitingState') }};
@@ -525,28 +842,6 @@ onUnmounted(() => maintenanceStream?.close())
                     <span class="text-medium-emphasis">{{ entry.label }}:</span> <strong>{{ entry.value }}</strong>
                   </span>
                 </div>
-                <v-list v-if="availableUpdates.length" density="compact">
-                  <v-list-item
-                    v-for="update in availableUpdates"
-                    :key="update.id"
-                    :title="update.title"
-                    :subtitle="`${(update.kb || []).join(' ')}${(update.kb || []).length ? ' · ' : ''}${format.formatBytes(Number(update.size_bytes || 0))}`"
-                  >
-                    <template v-if="maintenanceEnabled && ['windows','macos'].includes(profile?.os_family)" #prepend>
-                      <v-checkbox
-                        :model-value="selectedUpdateIds.includes(update.id)"
-                        hide-details
-                        @update:model-value="(checked) => toggleUpdateSelection(update.id, checked)"
-                      />
-                    </template>
-                  </v-list-item>
-                </v-list>
-                <v-list v-if="availablePackages.length" density="compact">
-                  <v-list-item v-for="pkg in availablePackages" :key="pkg.id" :title="pkg.id" :subtitle="pkg.name">
-                    <template #append><span>{{ pkg.version || '' }}</span></template>
-                  </v-list-item>
-                </v-list>
-                <v-btn v-if="maintenanceEnabled && ['windows','macos'].includes(profile?.os_family) && selectedUpdateIds.length" size="small" color="primary" variant="tonal" @click="prepareSelectedUpdates">{{ selectedUpdatesActionLabel }}</v-btn>
                 <details v-if="focusedOperation.logs?.length">
                   <summary class="text-caption cursor-pointer">{{ $t('node.control.systemMaintenance.sections.rawLogs') }}</summary>
                   <pre class="maintenance-result">{{ focusedOperation.logs.map((line: any) => `[${line.stream}] ${line.content}`).join('\n') }}</pre>
@@ -554,10 +849,11 @@ onUnmounted(() => maintenanceStream?.close())
               </v-card-text>
             </v-card>
 
+            <!-- Concise Update History -->
             <v-card v-if="maintenanceEnabled || operations.length">
               <v-card-title class="maint-card-title">
                 <v-icon icon="mdi-history" size="18" class="maint-card-title__icon" />
-                <span>{{ $t('node.control.systemMaintenance.sections.history') }}</span>
+                <span>{{ $t('node.control.systemMaintenance.sections.updateHistory') }}</span>
               </v-card-title>
               <v-card-text>
                 <div v-if="!operations.length" class="maintenance-empty">
@@ -565,9 +861,22 @@ onUnmounted(() => maintenanceStream?.close())
                   <span>{{ $t('node.control.systemMaintenance.messages.noTasks') }}</span>
                 </div>
                 <v-list v-else density="compact">
-                  <v-list-item v-for="item in operations" :key="item.operation_id" :title="item.operation" :subtitle="`${item.status}${item.error_message ? `：${item.error_message}` : ''}`" @click="focusOperation(item)">
+                  <v-list-item
+                    v-for="item in operations"
+                    :key="item.operation_id"
+                    :title="operationLabel(item.operation)"
+                    :subtitle="`${item.status}${item.submitted_at ? ` · ${formatOpTime(item.submitted_at)}` : ''}${item.error_message ? `：${item.error_message}` : ''}`"
+                    @click="focusOperation(item)"
+                  >
                     <template #append>
-                      <v-btn v-if="canExecuteMaintenance && ['pending','prechecking','waiting_confirmation','waiting_approval','running'].includes(item.status)" size="x-small" variant="text" @click.stop="cancel(item.operation_id)">{{ $t('node.control.systemMaintenance.actions.cancel') }}</v-btn>
+                      <v-btn
+                        v-if="canExecuteMaintenance && ['pending','prechecking','waiting_confirmation','waiting_approval','running'].includes(item.status)"
+                        size="x-small"
+                        variant="text"
+                        @click.stop="cancel(item.operation_id)"
+                      >
+                        {{ $t('node.control.systemMaintenance.actions.cancel') }}
+                      </v-btn>
                     </template>
                   </v-list-item>
                 </v-list>
@@ -786,6 +1095,40 @@ onUnmounted(() => maintenanceStream?.close())
   gap: 8px;
 }
 
+.maint-action-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.maint-action-bar__left,
+.maint-action-bar__right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.maint-updates-table {
+  background: transparent !important;
+  max-height: 360px;
+  overflow: auto;
+}
+
+.maint-empty-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 28px 16px;
+  border-radius: 8px;
+  border: 1px dashed rgba(var(--v-border-color), 0.2);
+  color: rgba(var(--v-theme-on-surface), 0.62);
+  font-size: 13px;
+}
+
 .maint-card-title {
   display: flex;
   align-items: center;
@@ -800,22 +1143,13 @@ onUnmounted(() => maintenanceStream?.close())
 
 .maintenance-form-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px 12px;
-  padding-top: 4px;
-  align-items: start;
-}
-
-.maintenance-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
 }
 
 .maintenance-meta {
+  font-size: 12.5px;
   color: rgba(var(--v-theme-on-surface), 0.68);
-  font-size: 13px;
 }
 
 .maintenance-empty {
@@ -825,29 +1159,17 @@ onUnmounted(() => maintenanceStream?.close())
   min-height: 36px;
   color: rgba(var(--v-theme-on-surface), 0.6);
   font-size: 13px;
-  line-height: 1.45;
 }
 
 .maintenance-result {
-  white-space: pre-wrap;
-  max-height: 260px;
+  max-height: 320px;
   overflow: auto;
-  padding: 10px 12px;
+  padding: 10px;
   border-radius: 8px;
-  background: rgba(var(--v-theme-on-surface), 0.04);
+  background: rgba(var(--v-theme-on-surface), 0.05);
   font-size: 12px;
-}
-
-@media (max-width: 640px) {
-  .maintenance-form-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-@media (max-width: 560px) {
-  .node-operation-toolbar {
-    align-items: flex-start;
-    flex-direction: column;
-  }
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 </style>

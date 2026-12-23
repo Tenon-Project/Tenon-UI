@@ -1,6 +1,6 @@
 <template>
-  <v-container fluid class="guard-settings pa-4 pa-md-6">
-    <div class="d-flex align-center flex-wrap ga-3 mb-4">
+  <v-container fluid :class="embedded ? 'guard-settings pa-0' : 'guard-settings pa-4 pa-md-6'">
+    <div v-if="!embedded" class="d-flex align-center flex-wrap ga-3 mb-4">
       <div class="text-h5">{{ t('guard.settings.title') }}</div>
       <v-spacer />
       <v-btn variant="text" prepend-icon="mdi-arrow-left" :to="{ name: 'guardCenter' }">
@@ -448,6 +448,10 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+
+withDefaults(defineProps<{ embedded?: boolean }>(), {
+  embedded: false,
+})
 import message from '@/scripts/utils/message'
 import nodeGroupApi from '@/shared/api/node_group'
 import { useLlmProviderModels } from './composables/useLlmProviderModels'

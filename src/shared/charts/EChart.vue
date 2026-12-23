@@ -61,6 +61,9 @@ let resizeObserver: ResizeObserver | null = null
 let resizeFrame = 0
 /** 暂停期间是否积压了待应用的更新。 */
 let pendingUpdate = false
+/** 用户点击图例后记录的显隐状态；序列名集合未变时持续保留，避免实时刷新重置筛选。 */
+let userLegendSelected: Record<string, boolean> | null = null
+let trackedSeriesSignature = ''
 
 /** 是否显示空态：加载中不算空，避免闪烁。 */
 const showEmpty = computed(() => props.empty && !props.loading)
@@ -73,6 +76,54 @@ const wrapperStyle = computed(() => ({
 /** 当前主题是否为暗色，主题切换时用于清除旧配色重绘。 */
 const isDark = useChartDarkTheme()
 
+/** 提取当前 option 中所有序列名称签名，用于识别序列集合是否变化。 */
+function extractSeriesSignature(option: EChartsOption | Record<string, unknown>): string {
+  const rawSeries = (option as { series?: unknown } | null | undefined)?.series
+  if (!Array.isArray(rawSeries)) return ''
+  return rawSeries
+    .map(item => (item && typeof item === 'object' ? String((item as { name?: unknown }).name ?? '') : ''))
+    .join('\0')
+}
+
+/** 构造应用到实例的 option：在序列未变时保留用户通过图例点击选择的显隐状态。 */
+function buildEffectiveOption(): EChartsOption | Record<string, unknown> {
+  const raw = props.option
+  if (!userLegendSelected || !raw || typeof raw !== 'object') return raw
+  const legend = (raw as { legend?: unknown }).legend
+  if (Array.isArray(legend)) {
+    return {
+      ...raw,
+      legend: legend.map(entry => (
+        entry && typeof entry === 'object'
+          ? { ...(entry as Record<string, unknown>), selected: { ...userLegendSelected } }
+          : entry
+      )),
+    }
+  }
+  if (legend && typeof legend === 'object') {
+    return {
+      ...raw,
+      legend: {
+        ...(legend as Record<string, unknown>),
+        selected: { ...userLegendSelected },
+      },
+    }
+  }
+  return raw
+}
+
+/** 记录用户点击图例后的显隐状态。 */
+function handleLegendSelectChanged(event: unknown): void {
+  const selected = (event as { selected?: unknown } | null | undefined)?.selected
+  if (!selected || typeof selected !== 'object' || Array.isArray(selected)) return
+  const next: Record<string, boolean> = {}
+  for (const [key, value] of Object.entries(selected as Record<string, unknown>)) {
+    next[key] = Boolean(value)
+  }
+  userLegendSelected = next
+  trackedSeriesSignature = extractSeriesSignature(props.option)
+}
+
 /**
  * 应用 option 到实例。
  *
@@ -82,8 +133,13 @@ const isDark = useChartDarkTheme()
  */
 function applyOption(notMerge = false): void {
   if (!chart) return
+  const nextSignature = extractSeriesSignature(props.option)
+  if (userLegendSelected && nextSignature !== trackedSeriesSignature) {
+    userLegendSelected = null
+  }
+  trackedSeriesSignature = nextSignature
   try {
-    chart.setOption(props.option, { notMerge, lazyUpdate: false })
+    chart.setOption(buildEffectiveOption(), { notMerge, lazyUpdate: false })
   } catch {
     // 渲染环境在重绘阶段失效时保持组件存活，等下一次尺寸或主题变化再尝试。
   }
@@ -126,6 +182,9 @@ function createChart(): void {
     chart = null
     return
   }
+  if (typeof chart.on === 'function') {
+    chart.on('legendselectchanged', handleLegendSelectChanged)
+  }
   applyOption(true)
   resize()
   if (typeof ResizeObserver !== 'undefined') {
@@ -149,6 +208,9 @@ function destroyChart(): void {
   if (chart) {
     const instance = chart
     chart = null
+    if (typeof instance.off === 'function') {
+      instance.off('legendselectchanged', handleLegendSelectChanged)
+    }
     instance.dispose()
   }
 }
@@ -185,6 +247,8 @@ defineExpose({
 })
 
 onBeforeUnmount(() => {
+  userLegendSelected = null
+  trackedSeriesSignature = ''
   destroyChart()
 })
 
@@ -205,14 +269,14 @@ watch(
       return
     }
     applyOption()
-    scheduleResize()
   },
-  { deep: true },
 )
 
 /** 空态与加载状态切换时重建或释放实例。 */
 watch(showEmpty, value => {
   if (value) {
+    userLegendSelected = null
+    trackedSeriesSignature = ''
     destroyChart()
     return
   }

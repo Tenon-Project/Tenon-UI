@@ -36,6 +36,7 @@ describe('NodeNetworkDiagnostics', () => {
 
   it('does not expose a runnable action while the node is offline', () => {
     const wrapper = mount(NodeNetworkDiagnostics, { props: { nodeUuid: 'node-1', online: false }, global: { plugins: [testI18n], stubs, directives: { permission: {} } } })
+    expect(wrapper.text()).not.toContain(zhCN.node.control.networkDiagnostics.hint)
     expect(wrapper.find('[data-testid="network-diagnostics-submit"]').attributes('disabled')).toBeDefined()
   })
 

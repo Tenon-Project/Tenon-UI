@@ -7,9 +7,11 @@ import type { ComposeProject } from './types'
 
 const props = withDefaults(defineProps<{
   projects: ComposeProject[]
+  loading?: boolean
   pruning?: boolean
   loadFailure?: string
 }>(), {
+  loading: false,
   pruning: false,
   loadFailure: '',
 })
@@ -37,6 +39,37 @@ const composeHeaders = computed(() => [
 
 function composeUpdatedAt(project: ComposeProject): string {
   return project.updated_at ? format.formatTimestampToStr(project.updated_at * 1000) : '-'
+}
+
+function composeConfigFilesText(project: ComposeProject): string {
+  if (Array.isArray(project.config_files)) {
+    return project.config_files.map((item) => String(item || '').trim()).filter(Boolean).join(', ')
+  }
+  if (typeof project.config_files === 'string' && project.config_files.trim()) {
+    return project.config_files.trim()
+  }
+  return ''
+}
+
+function composeLocationText(project: ComposeProject): string {
+  return composeConfigFilesText(project)
+    || String(project.working_dir || '').trim()
+    || String(project.path || '').trim()
+}
+
+function composeLocationTooltip(project: ComposeProject): string {
+  const files = composeConfigFilesText(project)
+  const dir = String(project.working_dir || '').trim()
+  const path = String(project.path || '').trim()
+  const parts: string[] = []
+  if (files) parts.push(files)
+  if (dir && dir !== files) parts.push(dir)
+  if (!parts.length && path) parts.push(path)
+  return parts.join(' · ')
+}
+
+function isExternalProject(project: ComposeProject): boolean {
+  return project.managed === false
 }
 </script>
 
@@ -71,10 +104,18 @@ function composeUpdatedAt(project: ComposeProject): string {
       </v-btn>
     </div>
 
+    <node-panel-state
+      v-if="loading && !projects.length"
+      kind="loading"
+      compact
+      data-test="docker-compose-loading"
+    />
     <v-data-table
+      v-else
       :headers="composeHeaders"
       :items="projects"
       :search="search"
+      :loading="loading"
       :items-per-page="25"
       item-value="project"
       density="compact"
@@ -100,8 +141,26 @@ function composeUpdatedAt(project: ComposeProject): string {
       </template>
       <template #item.project="{ item }">
         <div class="docker-name-cell">
-          <span class="docker-name-cell__primary">{{ item.project }}</span>
-          <span class="docker-name-cell__secondary" :title="item.path">{{ item.path }}</span>
+          <div class="docker-name-cell__header">
+            <span class="docker-name-cell__primary" :title="item.project">{{ item.project }}</span>
+            <v-chip
+              v-if="isExternalProject(item)"
+              size="x-small"
+              variant="tonal"
+              color="secondary"
+              prepend-icon="mdi-server-outline"
+              data-test="docker-compose-external-chip"
+            >
+              {{ t('node.control.docker.sources.nodeHost') }}
+            </v-chip>
+          </div>
+          <span
+            v-if="composeLocationText(item)"
+            class="docker-name-cell__secondary"
+            :title="composeLocationTooltip(item)"
+          >
+            {{ composeLocationText(item) }}
+          </span>
         </div>
       </template>
       <template #item.updated_at="{ item }">{{ composeUpdatedAt(item) }}</template>
@@ -140,13 +199,15 @@ function composeUpdatedAt(project: ComposeProject): string {
               <v-list-item prepend-icon="mdi-text-box-outline" @click="emit('logs', item)">
                 <v-list-item-title>{{ t('node.control.docker.actions.viewLogs') }}</v-list-item-title>
               </v-list-item>
-              <v-list-item prepend-icon="mdi-pencil" @click="emit('edit', item)">
-                <v-list-item-title>{{ t('common.actions.edit') }}</v-list-item-title>
-              </v-list-item>
-              <v-divider />
-              <v-list-item prepend-icon="mdi-delete" base-color="error" @click="emit('delete', item)">
-                <v-list-item-title>{{ t('common.actions.delete') }}</v-list-item-title>
-              </v-list-item>
+              <template v-if="!isExternalProject(item)">
+                <v-list-item prepend-icon="mdi-pencil" @click="emit('edit', item)">
+                  <v-list-item-title>{{ t('common.actions.edit') }}</v-list-item-title>
+                </v-list-item>
+                <v-divider />
+                <v-list-item prepend-icon="mdi-delete" base-color="error" @click="emit('delete', item)">
+                  <v-list-item-title>{{ t('common.actions.delete') }}</v-list-item-title>
+                </v-list-item>
+              </template>
             </v-list>
           </v-menu>
         </div>
@@ -173,8 +234,15 @@ function composeUpdatedAt(project: ComposeProject): string {
 .docker-name-cell {
   display: grid;
   min-width: 0;
-  gap: 1px;
+  gap: 2px;
   padding: 2px 0;
+}
+
+.docker-name-cell__header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 
 .docker-name-cell__primary {

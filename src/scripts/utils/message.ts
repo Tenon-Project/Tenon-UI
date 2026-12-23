@@ -89,33 +89,45 @@ function showApiError(el: any, response: any, fallbackKey = 'common.feedback.ope
   })
 }
 
-function showSuccess(el: any, message: string, close_delay = 3000): Promise<any> {
+function normalizeToastMessage(input: unknown, fallbackKey: string): string {
+  if (typeof input === 'string') return input
+  if (input && typeof input === 'object') {
+    const obj = input as Record<string, unknown>
+    if ('key' in obj || 'fallback' in obj) {
+      return getApiMessage({ message: obj as any }, fallbackKey)
+    }
+    return getApiMessage(obj, fallbackKey)
+  }
+  return input == null ? t(fallbackKey) : String(input)
+}
+
+function showSuccess(el: any, message: string | Record<string, any>, close_delay = 3000): Promise<any> {
   return enqueueMessage({
-    text: message,
+    text: normalizeToastMessage(message, 'api.common.success'),
     type: 'success',
     timeout: close_delay,
   })
 }
 
-function showInfo(el: any, message: string, close_delay = 3000): Promise<any> {
+function showInfo(el: any, message: string | Record<string, any>, close_delay = 3000): Promise<any> {
   return enqueueMessage({
-    text: message,
+    text: normalizeToastMessage(message, 'common.feedback.info'),
     type: 'info',
     timeout: close_delay,
   })
 }
 
-function showWarning(el: any, message: string, close_delay = 3000): Promise<any> {
+function showWarning(el: any, message: string | Record<string, any>, close_delay = 3000): Promise<any> {
   return enqueueMessage({
-    text: message,
+    text: normalizeToastMessage(message, 'common.feedback.warning'),
     type: 'warning',
     timeout: close_delay,
   })
 }
 
-function showError(el: any, message: string, close_delay = 3000): Promise<any> {
+function showError(el: any, message: string | Record<string, any>, close_delay = 3000): Promise<any> {
   return enqueueMessage({
-    text: message,
+    text: normalizeToastMessage(message, 'common.feedback.operationFailed'),
     type: 'error',
     timeout: close_delay,
   })

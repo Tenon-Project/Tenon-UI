@@ -247,4 +247,27 @@ describe('ContainerImagePushDialog', () => {
     expect(wrapper.emitted('refresh-sessions')).toHaveLength(1)
     expect(wrapper.emitted('revoke-session')?.[0]?.[0]).toEqual(expect.objectContaining({ id: 'session-1' }))
   })
+
+  it('formats expiry timestamps instead of rendering raw ISO strings', () => {
+    const rawExpiry = '2026-07-03T10:00:00Z'
+    const wrapper = mountDialog({
+      pushSession: {
+        username: 'push-user',
+        expires_at: rawExpiry,
+        commands: ['docker push registry.example.com/library/nginx:latest'],
+      },
+      pushSessions: [{
+        id: 'session-1',
+        repository: 'library/nginx',
+        tag: 'latest',
+        status: 'active',
+        username: 'push-user',
+        expires_at: rawExpiry,
+      }],
+    })
+
+    const text = wrapper.text()
+    expect(text).not.toContain(rawExpiry)
+    expect(text).toMatch(/2026/)
+  })
 })

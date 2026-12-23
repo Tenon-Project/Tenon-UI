@@ -1623,7 +1623,7 @@ watch(() => buildForm.value.build_context_version_id, (versionId) => {
                     </v-chip>
                     <div v-if="account.status_message" class="text-caption text-medium-emphasis">{{ account.status_message }}</div>
                   </td>
-                  <td>{{ account.last_verified_at || '-' }}</td>
+                  <td>{{ displayDateTime(account.last_verified_at) }}</td>
                   <td class="text-no-wrap">
                     <v-tooltip :text="t('containerImages.registryAccount.verify')">
                       <template #activator="{ props }">

@@ -268,18 +268,54 @@ defineExpose({ refresh: loadHistory })
       <span>{{ $t('node.control.networkDiagnostics.title') }}</span>
     </v-card-title>
     <v-card-text class="node-network-diagnostics__body">
-      <v-alert density="compact" type="info" variant="tonal">
-        {{ $t('node.control.networkDiagnostics.hint') }}
-      </v-alert>
       <div class="node-network-diagnostics__form">
-        <v-select v-model="kind" density="compact" variant="outlined" hide-details="auto" :label="$t('node.control.networkDiagnostics.fields.kind')" :items="kindOptions" />
-        <v-text-field v-if="needsTarget" v-model="target" density="compact" variant="outlined" hide-details="auto" :label="$t('node.control.networkDiagnostics.fields.target')" maxlength="253" autocomplete="off" />
-        <v-text-field v-if="needsPort" v-model.number="port" density="compact" variant="outlined" hide-details="auto" type="number" :label="$t('node.control.networkDiagnostics.fields.port')" min="1" max="65535" />
-        <v-text-field v-model.number="timeoutSeconds" density="compact" variant="outlined" hide-details="auto" type="number" :label="$t('node.control.networkDiagnostics.fields.timeoutSeconds')" min="1" max="15" />
-      </div>
-      <div class="node-network-diagnostics__actions">
-        <v-btn v-permission="'node.diagnostics.execute'" data-testid="network-diagnostics-submit" size="small" color="primary" prepend-icon="mdi-play-outline" :disabled="!canSubmit" :loading="loading" @click="submit">{{ $t('node.control.networkDiagnostics.actions.submit') }}</v-btn>
-        <v-btn v-if="run" size="small" variant="tonal" prepend-icon="mdi-refresh" :loading="loading" @click="refreshResult">{{ $t('node.control.networkDiagnostics.actions.refresh') }}</v-btn>
+        <v-select
+          v-model="kind"
+          class="node-network-diagnostics__field node-network-diagnostics__field--kind"
+          density="compact"
+          variant="outlined"
+          hide-details
+          :label="$t('node.control.networkDiagnostics.fields.kind')"
+          :items="kindOptions"
+        />
+        <v-text-field
+          v-if="needsTarget"
+          v-model="target"
+          class="node-network-diagnostics__field node-network-diagnostics__field--target"
+          density="compact"
+          variant="outlined"
+          hide-details
+          :label="$t('node.control.networkDiagnostics.fields.target')"
+          maxlength="253"
+          autocomplete="off"
+        />
+        <v-text-field
+          v-if="needsPort"
+          v-model.number="port"
+          class="node-network-diagnostics__field node-network-diagnostics__field--port"
+          density="compact"
+          variant="outlined"
+          hide-details
+          type="number"
+          :label="$t('node.control.networkDiagnostics.fields.port')"
+          min="1"
+          max="65535"
+        />
+        <v-text-field
+          v-model.number="timeoutSeconds"
+          class="node-network-diagnostics__field node-network-diagnostics__field--timeout"
+          density="compact"
+          variant="outlined"
+          hide-details
+          type="number"
+          :label="$t('node.control.networkDiagnostics.fields.timeoutSeconds')"
+          min="1"
+          max="15"
+        />
+        <div class="node-network-diagnostics__actions">
+          <v-btn v-permission="'node.diagnostics.execute'" data-testid="network-diagnostics-submit" height="40" color="primary" variant="flat" prepend-icon="mdi-play-outline" :disabled="!canSubmit" :loading="loading" @click="submit">{{ $t('node.control.networkDiagnostics.actions.submit') }}</v-btn>
+          <v-btn v-if="run" height="40" variant="tonal" prepend-icon="mdi-refresh" :loading="loading" @click="refreshResult">{{ $t('node.control.networkDiagnostics.actions.refresh') }}</v-btn>
+        </div>
       </div>
 
       <v-alert v-if="run" :type="run.status === 'failed' ? 'error' : run.status === 'succeeded' ? 'success' : 'info'" density="compact" variant="tonal">
@@ -356,8 +392,13 @@ defineExpose({ refresh: loadHistory })
 
 <style scoped>
 .node-network-diagnostics__body { display: grid; gap: 14px; }
-.node-network-diagnostics__form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; align-items: start; }
-.node-network-diagnostics__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.node-network-diagnostics__form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.node-network-diagnostics__field { min-width: 0; }
+.node-network-diagnostics__field--kind { flex: 0 1 160px; min-width: 132px; }
+.node-network-diagnostics__field--target { flex: 1 1 200px; min-width: 160px; }
+.node-network-diagnostics__field--port { flex: 0 1 104px; min-width: 90px; }
+.node-network-diagnostics__field--timeout { flex: 0 1 124px; min-width: 104px; }
+.node-network-diagnostics__actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; gap: 8px; }
 .netdiag-cards { display: grid; gap: 12px; }
 .netdiag-metric-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
 .netdiag-metric-card { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 8px; border: 1px solid rgba(var(--v-border-color), 0.14); background: rgba(var(--v-theme-surface), 0.65); min-width: 0; }
@@ -365,6 +406,16 @@ defineExpose({ refresh: loadHistory })
 .netdiag-metric-card__value { font-size: 13px; overflow-wrap: anywhere; }
 
 @media (max-width: 640px) {
-  .node-network-diagnostics__form { grid-template-columns: 1fr; }
+  .node-network-diagnostics__field--kind,
+  .node-network-diagnostics__field--port,
+  .node-network-diagnostics__field--timeout {
+    flex: 1 1 calc(50% - 4px);
+    min-width: 130px;
+  }
+
+  .node-network-diagnostics__field--target,
+  .node-network-diagnostics__actions {
+    flex: 1 1 100%;
+  }
 }
 </style>

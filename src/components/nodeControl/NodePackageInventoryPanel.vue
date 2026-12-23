@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { displayBrowserDateTime } from '@/shared/time/datetime'
 import message from '@/scripts/utils/message'
 import {
   collectNodePackageInventoryApi,
@@ -34,13 +35,19 @@ const viewingHistorical = computed(() => (
 ))
 const historySelectOptions = computed(() => history.value.map((item) => ({
   title: t('node.control.packageInventory.historyOption', {
-    collectedAt: item.collected_at,
+    collectedAt: displayBrowserDateTime(item.collected_at, item.collected_at || '--'),
     currentSuffix: item.is_current ? t('node.control.packageInventory.latestSuffix') : '',
     packages: item.package_count,
     changes: item.change_count,
   }),
   value: item.snapshot_id,
 })))
+
+const formattedCollectedAt = computed(() => (
+  snapshot.value?.collected_at
+    ? displayBrowserDateTime(snapshot.value.collected_at, snapshot.value.collected_at)
+    : ''
+))
 
 const sourceFilterOptions = computed(() => {
   const uniqueSources = [...new Set((snapshot.value?.packages || []).map((item) => String(item.source || '')).filter(Boolean))].sort()
@@ -179,18 +186,21 @@ defineExpose({ refresh, viewHistory })
         density="compact"
       >
         <div class="d-flex align-center justify-space-between flex-wrap ga-2">
-          <span>{{ $t('node.control.packageInventory.historicalBanner', { snapshot: snapshot?.collected_at || selectedSnapshotId }) }}</span>
+          <span>{{ $t('node.control.packageInventory.historicalBanner', { snapshot: formattedCollectedAt || selectedSnapshotId }) }}</span>
           <v-btn size="x-small" color="warning" variant="flat" @click="refresh">{{ $t('node.control.packageInventory.actions.returnToLatest') }}</v-btn>
         </div>
       </v-alert>
 
       <v-alert v-if="!online" density="compact" type="warning" variant="tonal">{{ $t('node.control.packageInventory.messages.offline') }}</v-alert>
-      <v-alert v-else-if="snapshot?.status === 'none'" density="compact" type="info" variant="tonal">{{ $t('node.control.packageInventory.messages.empty') }}</v-alert>
+      <div v-else-if="snapshot?.status === 'none'" class="node-package-inventory__empty" data-testid="package-inventory-empty-state">
+        <v-icon icon="mdi-package-variant-closed" size="20" class="text-medium-emphasis" />
+        <span>{{ $t('node.control.packageInventory.messages.empty') }}</span>
+      </div>
       <template v-else>
         <div class="d-flex flex-wrap ga-3 node-package-inventory__meta">
           <span>
             {{ snapshot?.platform }} / {{ snapshot?.package_manager }}
-            <span v-if="snapshot?.collected_at">{{ $t('node.control.packageInventory.meta.collectedAt', { time: snapshot.collected_at }) }}</span>
+            <span v-if="formattedCollectedAt">{{ $t('node.control.packageInventory.meta.collectedAt', { time: formattedCollectedAt }) }}</span>
             <span v-if="snapshot?.reboot_required">{{ $t('node.control.packageInventory.meta.rebootRequired') }}</span>
           </span>
           <span v-if="history.length">{{ $t('node.control.packageInventory.meta.historySummary', { count: history.length, maintenanceChanges: maintenanceRelatedChanges }) }}</span>
@@ -269,4 +279,15 @@ defineExpose({ refresh, viewHistory })
 .node-package-inventory__meta { color: rgba(var(--v-theme-on-surface), .62); font-size: 12px; }
 .node-package-inventory__table { max-height: 360px; overflow: auto; }
 .node-package-inventory__changes { padding: 0; }
+.node-package-inventory__empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 20px 16px;
+  border-radius: 8px;
+  border: 1px dashed rgba(var(--v-border-color), 0.18);
+  color: rgba(var(--v-theme-on-surface), 0.62);
+  font-size: 13px;
+}
 </style>

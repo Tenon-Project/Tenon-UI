@@ -24,6 +24,7 @@ const terminalRef = ref<HTMLElement | null>(null)
 const resend = ref<string>('')
 const terminal_login = ref<boolean>(false)
 const connecting = ref<boolean>(false)
+const lastError = ref<string>('')
 const usernameOverride = ref<string>('')
 const fontSize = ref<number>(14)
 const isFullscreen = ref<boolean>(false)
@@ -122,6 +123,34 @@ function ready() {
   document.addEventListener('keydown', documentKeydownHandler)
 }
 
+function extractErrorReason(payload: unknown): string {
+  if (typeof payload === 'string') return payload.trim()
+  if (!payload || typeof payload !== 'object') return ''
+  const record = payload as Record<string, unknown>
+  const respData = (record.response as { data?: unknown } | undefined)?.data
+  if (respData && typeof respData === 'object') {
+    const nested = extractErrorReason(respData)
+    if (nested) return nested
+  }
+  for (const key of ['reason', 'message', 'error', 'detail']) {
+    const val = record[key]
+    if (typeof val === 'string' && val.trim()) return val.trim()
+  }
+  return ''
+}
+
+function failPendingConnection(reason?: string) {
+  const errText = (reason || '').trim() || t('node.control.terminal.loginFailed')
+  terminalSessionPhase = 'idle'
+  terminalCloseSent = false
+  connecting.value = false
+  terminal_login.value = false
+  lastError.value = errText
+  stopElapsedTimer()
+  disposeTerminalTransport()
+  message.showError(null, errText)
+}
+
 function disposeTerminalTransport() {
   connectGeneration += 1
   if (terminalClient) {
@@ -146,6 +175,7 @@ function handleTerminalMessage(action: string, data: unknown) {
       terminalCloseSent = false
       connecting.value = false
       terminal_login.value = true
+      lastError.value = ''
       startElapsedTimer()
       ready()
       void nextTick(() => {
@@ -154,13 +184,7 @@ function handleTerminalMessage(action: string, data: unknown) {
       })
       break
     case 'terminal:login_failed': {
-      terminalSessionPhase = 'idle'
-      terminalCloseSent = false
-      connecting.value = false
-      terminal_login.value = false
-      stopElapsedTimer()
-      disposeTerminalTransport()
-      message.showError(null, t('node.control.terminal.loginFailed'))
+      failPendingConnection(extractErrorReason(data))
       break
     }
     case 'terminal:close': {
@@ -236,6 +260,7 @@ function startTerminalConnection(loginPayload: Record<string, unknown> = {}) {
   lastLoginData = osUser ? { os_user: osUser } : {}
   terminalSessionPhase = 'opening'
   terminalCloseSent = false
+  lastError.value = ''
   connecting.value = true
 
   const cols = typeof terminal?.cols === 'number' && terminal.cols > 0 ? terminal.cols : 80
@@ -250,8 +275,7 @@ function startTerminalConnection(loginPayload: Record<string, unknown> = {}) {
       rows,
     },
     {
-      autoReconnect: true,
-      maxReconnectAttempts: 3,
+      autoReconnect: false,
       onopen: (wsClient) => {
         if (generation !== connectGeneration || terminalCloseSent) {
           wsClient.close()
@@ -277,6 +301,24 @@ function startTerminalConnection(loginPayload: Record<string, unknown> = {}) {
           // Ignore malformed JSON frames
         }
       },
+      onerror: () => {
+        if (generation !== connectGeneration || terminalCloseSent) return
+        if (terminalSessionPhase === 'opening' && !terminal_login.value) {
+          failPendingConnection()
+        }
+      },
+      onclose: () => {
+        if (generation !== connectGeneration || terminalCloseSent) return
+        if (terminalSessionPhase === 'opening' && !terminal_login.value) {
+          failPendingConnection()
+          return
+        }
+        terminalSessionPhase = 'closed'
+        connecting.value = false
+        terminal_login.value = false
+        stopElapsedTimer()
+        disposeTerminalTransport()
+      },
     },
   ).then((wsClient) => {
     if (generation !== connectGeneration || terminalCloseSent) {
@@ -284,13 +326,9 @@ function startTerminalConnection(loginPayload: Record<string, unknown> = {}) {
       return
     }
     terminalClient = wsClient
-  }).catch(() => {
+  }).catch((err: unknown) => {
     if (generation !== connectGeneration) return
-    terminalSessionPhase = 'idle'
-    connecting.value = false
-    terminal_login.value = false
-    stopElapsedTimer()
-    message.showError(null, t('node.control.terminal.loginFailed'))
+    failPendingConnection(extractErrorReason(err))
   })
   return true
 }
@@ -503,6 +541,16 @@ usePanelRefresh(() => {
             </div>
           </div>
 
+          <div
+            v-if="lastError"
+            class="terminal-launch__error"
+            role="alert"
+            data-testid="terminal-error"
+          >
+            <v-icon icon="mdi-alert-circle-outline" size="18" class="flex-shrink-0" />
+            <span>{{ lastError }}</span>
+          </div>
+
           <v-text-field
             v-if="!isWindows"
             v-model="usernameOverride"
@@ -615,5 +663,18 @@ usePanelRefresh(() => {
 .terminal-launch__card {
   width: min(460px, 100%);
   border-radius: 12px;
+}
+
+.terminal-launch__error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(var(--v-theme-error), 0.1);
+  color: rgb(var(--v-theme-error));
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 </style>

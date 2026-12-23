@@ -13,7 +13,8 @@ import NodeInventoryPanel from './NodeInventoryPanel.vue'
 
 const stubs = {
   VCard: { template: '<section><slot /></section>' }, VCardTitle: { template: '<h3><slot /></h3>' },
-  VCardText: { template: '<div><slot /></div>' }, VAlert: { template: '<div><slot /></div>' },
+  VCardText: { template: '<div><slot /></div>' }, VAlert: { template: '<div class="v-alert-stub"><slot /></div>' },
+  VIcon: true,
   VList: { template: '<div><slot /></div>' }, VListItem: { template: '<div><slot /><slot name="append" /></div>' },
   VChip: { template: '<span><slot /></span>' },
   VSelect: { props: ['modelValue', 'items'], template: '<select :value="modelValue"><slot /></select>' },
@@ -160,5 +161,18 @@ describe('NodeInventoryPanel', () => {
     await (wrapper.vm as unknown as { viewHistory: (snapshotId: string) => Promise<void> }).viewHistory('snapshot-old')
     expect(api.getNodeInventoryHistorySnapshotApi).toHaveBeenCalledWith('node-1', 'snapshot-old')
     expect(wrapper.text()).toContain('6.7')
+  })
+
+  it('formats collected_at timestamps and renders calm empty state without v-alert when no snapshot exists', async () => {
+    const wrapper = mount(NodeInventoryPanel, { props: { nodeUuid: 'node-1', online: true }, global: { plugins: [testI18n], stubs, directives } })
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('2026-07-16T00:00:00Z')
+    wrapper.unmount()
+
+    api.getNodeInventoryApi.mockResolvedValue({ data: { data: { status: 'none' } } })
+    const emptyWrapper = mount(NodeInventoryPanel, { props: { nodeUuid: 'node-1', online: true }, global: { plugins: [testI18n], stubs, directives } })
+    await flushPromises()
+    expect(emptyWrapper.find('[data-testid="inventory-empty-state"]').exists()).toBe(true)
+    expect(emptyWrapper.find('.v-alert-stub').exists()).toBe(false)
   })
 })

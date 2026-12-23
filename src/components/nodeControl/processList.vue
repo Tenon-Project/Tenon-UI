@@ -41,34 +41,24 @@ const initialLoaded = ref(false)
 /** 最近一次拉取失败的本地化错误文案；成功时清空。 */
 const fetchError = ref<string | null>(null)
 const search = ref<string>("")
-const paused = ref(false)
 let poller: PollingClient | null = null
 let initialFetch: AbortController | null = null
 let latestRequestId = 0
 
 const headers = computed(() => [
-  { key: "pid", title: "PID" },
-  { key: "name", title: t('node.control.process.fields.name') },
-  { key: "status", title: t('node.control.process.fields.status') },
-  { key: "username", title: t('node.control.process.fields.user') },
-  { key: "cpu_percent", title: t('node.control.process.fields.cpu') },
-  { key: "memory_usage", title: t('node.control.process.fields.memory') },
-  { title: t('node.control.process.fields.actions'), key: 'actions', sortable: false },
+  { key: "pid", title: "PID", width: 84, minWidth: 76 },
+  { key: "name", title: t('node.control.process.fields.name'), width: 240, minWidth: 200 },
+  { key: "status", title: t('node.control.process.fields.status'), width: 108, minWidth: 96 },
+  { key: "username", title: t('node.control.process.fields.user'), width: 120, minWidth: 100 },
+  { key: "cpu_percent", title: t('node.control.process.fields.cpu'), width: 108, minWidth: 96, align: 'end' as const },
+  { key: "memory_usage", title: t('node.control.process.fields.memory'), width: 120, minWidth: 108, align: 'end' as const },
+  { title: t('node.control.process.fields.actions'), key: 'actions', sortable: false, width: 196, minWidth: 188, align: 'end' as const },
 ])
 
 function formatMemoryValue(val: unknown): string {
   const num = Number(val)
   if (!Number.isFinite(num) || num < 0) return '--'
   return format.formatBytes(num)
-}
-
-function togglePause() {
-  paused.value = !paused.value
-  if (paused.value) {
-    stopPolling()
-  } else {
-    activateProcessStream()
-  }
 }
 
 function applyProcessList(data: unknown) {
@@ -161,7 +151,7 @@ function stopPolling() {
 }
 
 function streamCanStayActive() {
-  return !paused.value && Boolean(props.node_uuid) && props.online && (typeof document === 'undefined' || document.visibilityState !== 'hidden')
+  return Boolean(props.node_uuid) && props.online && (typeof document === 'undefined' || document.visibilityState !== 'hidden')
 }
 
 function activateProcessStream() {
@@ -235,7 +225,7 @@ watch(() => [props.online, props.node_uuid], ([val]) => {
   <v-sheet :min-height="300" width="100%">
     <node-offline-overlay :flag="!online"/>
     <div class="table" v-if="online">
-      <div class="d-flex align-center flex-wrap ga-2 mb-2">
+      <div class="process-toolbar mb-2">
         <v-text-field
           v-model="search"
           :label="$t('node.control.process.search')"
@@ -247,25 +237,7 @@ watch(() => [props.online, props.node_uuid], ([val]) => {
           clearable
           class="flex-grow-1"
         />
-        <v-chip size="small" variant="tonal" color="primary">{{ process_list.length }}</v-chip>
-        <v-btn
-          size="small"
-          variant="tonal"
-          :color="paused ? 'warning' : 'default'"
-          :prepend-icon="paused ? 'mdi-play' : 'mdi-pause'"
-          @click="togglePause"
-        >
-          {{ paused ? $t('node.control.process.actions.resume') : $t('node.control.process.actions.pause') }}
-        </v-btn>
-        <v-btn
-          size="small"
-          variant="tonal"
-          color="primary"
-          icon="mdi-refresh"
-          :loading="loading"
-          :title="$t('common.actions.refresh')"
-          @click="fetchProcessList(undefined, { fresh: true })"
-        />
+        <v-chip size="small" variant="tonal" color="primary" class="process-numeric">{{ process_list.length }}</v-chip>
       </div>
 
       <!-- 拉取失败（如节点侧未开启该功能）时一次性提示，不重复弹层；
@@ -280,45 +252,112 @@ watch(() => [props.online, props.node_uuid], ([val]) => {
         {{ fetchError }}
       </v-alert>
 
-      <v-data-table-virtual
-        :headers="headers"
-        :items="process_list"
-        :search="search"
-        :loading="loading && !initialLoaded"
-        :no-data-text="$t('node.control.process.empty')"
-        :loading-text="$t('node.control.process.loading')"
-        height="clamp(20rem, 62vh, 46rem)"
-      >
-        <template v-slot:loading>
-          <v-skeleton-loader type="table-row@10"></v-skeleton-loader>
-        </template>
+      <div class="process-table-shell">
+        <v-data-table-virtual
+          :headers="headers"
+          :items="process_list"
+          :search="search"
+          :loading="loading && !initialLoaded"
+          :no-data-text="$t('node.control.process.empty')"
+          :loading-text="$t('node.control.process.loading')"
+          height="clamp(20rem, 62vh, 46rem)"
+          class="process-table"
+        >
+          <template v-slot:loading>
+            <v-skeleton-loader type="table-row@10"></v-skeleton-loader>
+          </template>
 
-        <template v-slot:item.status="{ value }">
-          <v-chip size="x-small" variant="tonal" :color="get_status_color(value)">
-            {{ value }}
-          </v-chip>
-        </template>
+          <template v-slot:item.pid="{ value }">
+            <span class="process-numeric text-body-2">{{ value }}</span>
+          </template>
 
-        <template v-slot:item.cpu_percent="{ value }">
-          <span class="text-body-2">{{ typeof value === 'number' ? `${value.toFixed(1)}%` : value }}</span>
-        </template>
+          <template v-slot:item.name="{ item }">
+            <span class="process-name" :title="item.name">{{ item.name }}</span>
+          </template>
 
-        <template v-slot:item.memory_usage="{ value }">
-          <span class="text-body-2">{{ formatMemoryValue(value) }}</span>
-        </template>
+          <template v-slot:item.status="{ value }">
+            <v-chip size="x-small" variant="tonal" :color="get_status_color(value)">
+              {{ value }}
+            </v-chip>
+          </template>
 
-        <template v-slot:item.actions="{ item }">
-          <div class="action-btn">
-            <v-btn size="small" color="warning" variant="text" @click="kill(item)">{{ $t('node.control.process.kill') }}</v-btn>
-            <v-btn size="small" color="red" variant="text" @click="kill(item, true)">{{ $t('node.control.process.killTree') }}</v-btn>
-          </div>
+          <template v-slot:item.username="{ value }">
+            <span class="process-user" :title="String(value ?? '')">{{ value }}</span>
+          </template>
 
-        </template>
-      </v-data-table-virtual>
+          <template v-slot:item.cpu_percent="{ value }">
+            <span class="process-numeric text-body-2">{{ typeof value === 'number' ? `${value.toFixed(1)}%` : value }}</span>
+          </template>
+
+          <template v-slot:item.memory_usage="{ value }">
+            <span class="process-numeric text-body-2">{{ formatMemoryValue(value) }}</span>
+          </template>
+
+          <template v-slot:item.actions="{ item }">
+            <div class="process-actions">
+              <v-btn size="small" color="warning" variant="text" @click="kill(item)">{{ $t('node.control.process.kill') }}</v-btn>
+              <v-btn size="small" color="red" variant="text" @click="kill(item, true)">{{ $t('node.control.process.killTree') }}</v-btn>
+            </div>
+          </template>
+        </v-data-table-virtual>
+      </div>
     </div>
   </v-sheet>
 </template>
 
 <style scoped>
+.process-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 
+.process-table-shell {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.process-table :deep(.v-table__wrapper) {
+  overflow-x: auto;
+}
+
+.process-table :deep(table) {
+  min-width: 920px;
+}
+
+.process-table :deep(th),
+.process-table :deep(td) {
+  white-space: nowrap;
+}
+
+.process-name {
+  display: block;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.process-user {
+  display: block;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.process-numeric {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.process-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
 </style>

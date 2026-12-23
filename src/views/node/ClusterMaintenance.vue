@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { useRoute } from 'vue-router'
 import message from '@/scripts/utils/message'
 import { hasPermission } from '@/shared/session/user'
+import { displayBrowserDateTime } from '@/shared/time/datetime'
 import nodeManager from '@/shared/api/node_manager'
 import nodeGroup from '@/shared/api/node_group'
 import { createDockerMaintenancePreviewApi, createPackageCacheMaintenancePreviewApi, getDockerMaintenancePreviewApi, getPackageCacheMaintenancePreviewApi, type NodeMaintenancePreview } from '@/shared/api/node_manager'
@@ -876,13 +877,13 @@ onBeforeUnmount(() => {
         <v-expansion-panel v-for="run in runs" :key="run.run_id">
           <v-expansion-panel-title>{{ run.status }} · {{ run.target_snapshot.length }} 个节点 · {{ run.action_snapshot.operation }}</v-expansion-panel-title>
           <v-expansion-panel-text>
-            <div class="cluster-maintenance__run-meta">截止：{{ run.deadline_at }}<span v-if="run.failure_reason">；{{ run.failure_reason }}</span></div>
+            <div class="cluster-maintenance__run-meta">截止：{{ displayBrowserDateTime(run.deadline_at, '-') }}<span v-if="run.failure_reason">；{{ run.failure_reason }}</span></div>
             <div class="d-flex flex-wrap ga-2 mb-2">
               <v-btn size="small" variant="text" :loading="timelineLoading[run.run_id] || false" @click="loadTimeline(run.run_id)">审计时间线</v-btn>
               <v-btn v-if="canExecuteRuns && !['completed', 'partially_completed', 'failed', 'cancelled'].includes(run.status)" size="small" color="warning" variant="tonal" @click="cancel(run)">取消</v-btn>
             </div>
             <v-list v-if="timelines[run.run_id]" density="compact" class="cluster-maintenance__timeline">
-              <v-list-item v-for="entry in timelines[run.run_id]" :key="entry.audit_id" :title="entry.phase || entry.content" :subtitle="`${entry.status} · ${entry.time}`" />
+              <v-list-item v-for="entry in timelines[run.run_id]" :key="entry.audit_id" :title="entry.phase || entry.content" :subtitle="`${entry.status} · ${displayBrowserDateTime(entry.time, '-')}`" />
             </v-list>
             <v-list density="compact">
               <v-list-item v-for="batch in run.batches" :key="batch.batch_id">

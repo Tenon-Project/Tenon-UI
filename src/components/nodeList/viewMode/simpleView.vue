@@ -4,6 +4,7 @@ import { defineComponent } from 'vue'
 import NodeBaseInfo from "@/components/nodeList/viewMode/simpleView/nodeBaseInfo.vue";
 import AgentUpgradeConfirmDialog from "@/components/nodeControl/AgentUpgradeConfirmDialog.vue";
 import { hasPermission } from "@/shared/session/user";
+import { formatAgentVersion, stripAgentVersionPrefix } from '@/shared/utils/agentVersion'
 
 export default defineComponent({
   name: "simpleView",
@@ -21,6 +22,8 @@ export default defineComponent({
   }),
   methods: {
     hasPermission,
+    formatAgentVersion,
+    stripAgentVersionPrefix,
     openUpgradeConfirm(item) {
       this.upgradeTarget = {
         uuid: item.uuid,
@@ -106,7 +109,7 @@ export default defineComponent({
             </div>
             <span class="machine-subtitle d-flex align-center flex-wrap ga-1">
               <span>{{ item.baseData.hostname || $t('common.fields.unknown') }}</span>
-              <v-chip v-if="item.agent_version" size="x-small" variant="outlined">v{{ item.agent_version }}</v-chip>
+              <v-chip v-if="formatAgentVersion(item.agent_version)" size="x-small" variant="outlined">{{ formatAgentVersion(item.agent_version) }}</v-chip>
               <v-chip
                 v-if="item.upgrade_available"
                 size="x-small"
@@ -116,7 +119,7 @@ export default defineComponent({
                 data-testid="node-upgrade-chip"
                 @click.stop="openUpgradeConfirm(item)"
               >
-                {{ item.latest_agent_version ? $t('node.list.version.upgradeAvailable', { version: item.latest_agent_version }) : $t('node.list.version.upgradeBadge') }}
+                {{ stripAgentVersionPrefix(item.latest_agent_version) ? $t('node.list.version.upgradeAvailable', { version: stripAgentVersionPrefix(item.latest_agent_version) }) : $t('node.list.version.upgradeBadge') }}
               </v-chip>
               <v-chip
                 v-if="item.delete_state === 'uninstalling'"

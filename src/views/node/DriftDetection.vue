@@ -208,6 +208,9 @@
               <template #item.status="{ item }">
                 <v-chip :color="runStatusColor(item.status)" size="small" variant="tonal">{{ item.status }}</v-chip>
               </template>
+              <template #item.started_at="{ item }">
+                <span class="text-caption text-medium-emphasis">{{ displayBrowserDateTime(item.started_at, '-') }}</span>
+              </template>
               <template #item.actions="{ item }">
                 <div class="table-actions">
                   <v-btn
@@ -489,7 +492,7 @@
               <tr v-for="node in runDetail.node_statuses || []" :key="node.node_uuid">
                 <td>{{ node.node_name }}</td>
                 <td>{{ node.status }}</td>
-                <td>{{ node.received_at || '-' }}</td>
+                <td>{{ displayBrowserDateTime(node.received_at, '-') }}</td>
               </tr>
             </tbody>
           </v-table>
@@ -537,6 +540,7 @@ import { showRequestError } from '@/scripts/utils/apiError'
 import CodeEditor from '@/components/editor/CodeEditor.vue'
 import AppTableState from '@/components/common/AppTableState.vue'
 import { hasPermission } from '@/shared/session/user'
+import { displayBrowserDateTime } from '@/shared/time/datetime'
 import { driftApi } from '@/shared/api/drift'
 import node_manager from '@/shared/api/node_manager'
 import { useClusterWorkspaceContext } from '@/modules/groups/workspace/context'

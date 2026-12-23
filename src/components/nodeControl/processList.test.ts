@@ -100,6 +100,9 @@ describe('processList', () => {
     expect(apiMocks.getNodeProcessesApi).toHaveBeenCalledTimes(1)
     expect(apiMocks.getNodeProcessesApi.mock.calls[0][0]).toBe('node-1')
     expect(apiMocks.getNodeProcessesApi.mock.calls[0][1]).toEqual({})
+    expect(wrapper.find('.process-table-shell').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('node.control.process.actions.pause')
+    expect(wrapper.findAll('button').map((b) => b.text())).not.toContain('common.actions.refresh')
 
     const killButton = wrapper.findAll('button')
       .find(button => button.text() === 'node.control.process.kill')

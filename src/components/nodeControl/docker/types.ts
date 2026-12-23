@@ -66,6 +66,10 @@ export interface ComposeProject extends DockerPayload {
   container_count?: number
   running_count?: number
   updated_at?: number
+  managed?: boolean
+  config_files?: string | string[]
+  working_dir?: string
+  status?: string
 }
 
 export interface RegistryImage extends DockerPayload {

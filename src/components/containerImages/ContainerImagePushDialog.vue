@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { displayBrowserDateTime } from '@/shared/time/datetime'
 
 defineOptions({
   name: 'ContainerImagePushDialog',
@@ -373,7 +374,7 @@ watch(() => props.modelValue, async (visible) => {
               <dd>
                 {{ pushSession.username || '-' }}
                 <span v-if="pushSession.expires_at">
-                  / {{ t('containerImages.fields.expiresAt') }}：{{ pushSession.expires_at }}
+                  / {{ t('containerImages.fields.expiresAt') }}：{{ displayBrowserDateTime(pushSession.expires_at, pushSession.expires_at) }}
                 </span>
               </dd>
             </div>
@@ -446,7 +447,7 @@ watch(() => props.modelValue, async (visible) => {
                 </td>
                 <td>{{ session.status || '-' }}</td>
                 <td>{{ session.username || '-' }}</td>
-                <td>{{ session.expires_at || '-' }}</td>
+                <td>{{ displayBrowserDateTime(session.expires_at, '-') }}</td>
                 <td>
                   <v-btn
                     v-if="session.status === 'active'"

@@ -299,123 +299,126 @@ defineExpose({ pause: closeStream })
     </v-card-title>
 
     <v-card-text class="node-system-logs__body">
-      <v-alert density="compact" type="info" variant="tonal">
-        {{ $t('node.control.systemLogs.hint') }}
-      </v-alert>
-
-      <!-- Single Unified Filter Bar -->
+      <!-- Single Unified Responsive Filter & Action Bar -->
       <div class="node-system-logs__form" data-testid="system-log-unified-bar">
         <v-select
           v-model="source"
+          class="node-system-logs__field node-system-logs__field--source"
           density="compact"
           variant="outlined"
-          hide-details="auto"
+          hide-details
           :label="$t('node.control.systemLogs.fields.source')"
           :items="sourceOptions"
         />
         <v-text-field
           v-if="requiresService"
           v-model="serviceId"
+          class="node-system-logs__field node-system-logs__field--service"
           density="compact"
           variant="outlined"
-          hide-details="auto"
+          hide-details
           :label="$t('node.control.systemLogs.fields.serviceId')"
           maxlength="128"
         />
         <v-select
           v-if="mode === 'history'"
           v-model="severity"
+          class="node-system-logs__field node-system-logs__field--severity"
           density="compact"
           variant="outlined"
-          hide-details="auto"
+          hide-details
           :label="$t('node.control.systemLogs.fields.severity')"
           :items="severityOptions"
         />
         <v-select
           v-if="mode === 'history'"
           v-model="sinceMinutes"
+          class="node-system-logs__field node-system-logs__field--range"
           density="compact"
           variant="outlined"
-          hide-details="auto"
+          hide-details
           :label="$t('node.control.systemLogs.fields.sinceMinutes')"
           :items="sinceMinutesOptions"
         />
         <v-select
           v-else
           v-model="maxSeconds"
+          class="node-system-logs__field node-system-logs__field--range"
           density="compact"
           variant="outlined"
-          hide-details="auto"
+          hide-details
           :label="$t('node.control.systemLogs.fields.maxSeconds')"
           :items="maxSecondsOptions"
         />
         <v-text-field
           v-model="contains"
+          class="node-system-logs__field node-system-logs__field--keyword"
           density="compact"
           variant="outlined"
-          hide-details="auto"
+          hide-details
           :label="$t('node.control.systemLogs.fields.contains')"
           maxlength="128"
         />
-      </div>
-
-      <div class="node-system-logs__actions">
-        <template v-if="mode === 'history'">
-          <v-btn
-            data-testid="system-log-query"
-            size="small"
-            color="primary"
-            prepend-icon="mdi-magnify"
-            :disabled="!canSubmitHistory"
-            :loading="loading"
-            @click="submitHistory"
-          >
-            {{ $t('node.control.systemLogs.actions.query') }}
-          </v-btn>
-          <v-btn v-if="query" size="small" variant="tonal" prepend-icon="mdi-refresh" :loading="loading" @click="refreshHistory">
-            {{ $t('node.control.systemLogs.actions.refresh') }}
-          </v-btn>
-          <v-btn
-            v-if="query?.status === 'succeeded'"
-            v-permission="'node.logs.export'"
-            data-testid="system-log-download"
-            size="small"
-            variant="tonal"
-            prepend-icon="mdi-download"
-            :loading="downloading"
-            @click="downloadHistory"
-          >
-            {{ $t('node.control.systemLogs.actions.export') }}
-          </v-btn>
-        </template>
-        <template v-else>
-          <v-btn
-            data-testid="system-log-follow-start"
-            size="small"
-            color="primary"
-            prepend-icon="mdi-play-outline"
-            :disabled="!canStartFollow"
-            :loading="followLoading"
-            @click="startFollow"
-          >
-            {{ $t('node.control.systemLogs.actions.startFollow') }}
-          </v-btn>
-          <v-btn
-            v-if="followActive"
-            data-testid="system-log-follow-stop"
-            size="small"
-            color="error"
-            variant="tonal"
-            prepend-icon="mdi-stop-circle-outline"
-            :loading="followLoading"
-            @click="stopFollow"
-          >
-            {{ $t('node.control.systemLogs.actions.stopFollow') }}
-          </v-btn>
-          <v-chip v-if="follow" size="x-small" variant="tonal" :color="followActive ? 'info' : 'default'">
-            {{ follow.status }} / {{ streamStatus }}
-          </v-chip>
-        </template>
+        <div class="node-system-logs__actions">
+          <template v-if="mode === 'history'">
+            <v-btn
+              data-testid="system-log-query"
+              height="40"
+              color="primary"
+              variant="flat"
+              prepend-icon="mdi-magnify"
+              :disabled="!canSubmitHistory"
+              :loading="loading"
+              @click="submitHistory"
+            >
+              {{ $t('node.control.systemLogs.actions.query') }}
+            </v-btn>
+            <v-btn v-if="query" height="40" variant="tonal" prepend-icon="mdi-refresh" :loading="loading" @click="refreshHistory">
+              {{ $t('node.control.systemLogs.actions.refresh') }}
+            </v-btn>
+            <v-btn
+              v-if="query?.status === 'succeeded'"
+              v-permission="'node.logs.export'"
+              data-testid="system-log-download"
+              height="40"
+              variant="tonal"
+              prepend-icon="mdi-download"
+              :loading="downloading"
+              @click="downloadHistory"
+            >
+              {{ $t('node.control.systemLogs.actions.export') }}
+            </v-btn>
+          </template>
+          <template v-else>
+            <v-btn
+              data-testid="system-log-follow-start"
+              height="40"
+              color="primary"
+              variant="flat"
+              prepend-icon="mdi-play-outline"
+              :disabled="!canStartFollow"
+              :loading="followLoading"
+              @click="startFollow"
+            >
+              {{ $t('node.control.systemLogs.actions.startFollow') }}
+            </v-btn>
+            <v-btn
+              v-if="followActive"
+              data-testid="system-log-follow-stop"
+              height="40"
+              color="error"
+              variant="tonal"
+              prepend-icon="mdi-stop-circle-outline"
+              :loading="followLoading"
+              @click="stopFollow"
+            >
+              {{ $t('node.control.systemLogs.actions.stopFollow') }}
+            </v-btn>
+            <v-chip v-if="follow" size="small" variant="tonal" :color="followActive ? 'info' : 'default'">
+              {{ follow.status }} / {{ streamStatus }}
+            </v-chip>
+          </template>
+        </div>
       </div>
 
       <v-alert v-if="mode === 'history' && query?.error_message" type="error" density="compact" variant="tonal">
@@ -478,8 +481,40 @@ defineExpose({ pause: closeStream })
 
 <style scoped>
 .node-system-logs__body { display: grid; gap: 12px; }
-.node-system-logs__form { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; align-items: start; }
-.node-system-logs__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.node-system-logs__form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.node-system-logs__field { min-width: 0; }
+.node-system-logs__field--source { flex: 0 1 136px; min-width: 118px; }
+.node-system-logs__field--service { flex: 0 1 160px; min-width: 132px; }
+.node-system-logs__field--severity { flex: 0 1 124px; min-width: 108px; }
+.node-system-logs__field--range { flex: 0 1 156px; min-width: 146px; }
+.node-system-logs__field--keyword { flex: 1 1 170px; min-width: 140px; }
+.node-system-logs__actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .node-system-logs__field--source,
+  .node-system-logs__field--service,
+  .node-system-logs__field--severity,
+  .node-system-logs__field--range {
+    flex: 1 1 calc(50% - 4px);
+    min-width: 130px;
+  }
+
+  .node-system-logs__field--keyword,
+  .node-system-logs__actions {
+    flex: 1 1 100%;
+  }
+}
 
 .log-terminal {
   border-radius: 8px;

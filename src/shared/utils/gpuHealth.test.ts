@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { GpuTopology } from '@/shared/api/node_manager'
 import {
   buildGraphLayout,
+  buildTopologyDiagram,
   eccDeltaLabel,
   edgeDashed,
   edgeLinkCount,
@@ -161,5 +162,93 @@ describe('gpu health presentation utils', () => {
     expect(layout.nodes).toHaveLength(8)
     expect(layout.edges).toHaveLength(28)
     expect(layout.edges.every((edge) => edge.tier === 'nvlink')).toBe(true)
+  })
+
+  it('groups dual-NUMA PHB+SYS topology into domain buses instead of a full mesh', () => {
+    const labels = ['GPU0', 'GPU1', 'GPU2', 'GPU3', 'GPU4']
+    const links: GpuTopology['links'] = [
+      { source: 0, target: 1, kind: 'PHB' },
+      { source: 0, target: 2, kind: 'PHB' },
+      { source: 1, target: 2, kind: 'PHB' },
+      { source: 3, target: 4, kind: 'PHB' },
+      { source: 0, target: 3, kind: 'SYS' },
+      { source: 0, target: 4, kind: 'SYS' },
+      { source: 1, target: 3, kind: 'SYS' },
+      { source: 1, target: 4, kind: 'SYS' },
+      { source: 2, target: 3, kind: 'SYS' },
+      { source: 2, target: 4, kind: 'SYS' },
+    ]
+    const diagram = buildTopologyDiagram(topology(labels, links), ['ok', 'ok', 'ok', 'ok', 'ok'])
+
+    expect(diagram.mode).toBe('grouped')
+    expect(diagram.hasDirectLinks).toBe(false)
+    expect(diagram.presentTiers).toEqual(['pcie', 'system'])
+    expect(diagram.domains).toHaveLength(2)
+    expect(diagram.domains[0].label).toBe('GPU0–GPU2')
+    expect(diagram.domains[0].hasHostBridge).toBe(true)
+    expect(diagram.domains[0].hostBridgeKind).toBe('PHB')
+    expect(diagram.domains[0].directEdges).toHaveLength(0)
+    expect(diagram.domains[0].bridgeDrops).toHaveLength(3)
+    expect(diagram.domains[1].label).toBe('GPU3–GPU4')
+    expect(diagram.domains[1].hasHostBridge).toBe(true)
+    expect(diagram.domains[1].directEdges).toHaveLength(0)
+    expect(diagram.domains[1].bridgeDrops).toHaveLength(2)
+    expect(diagram.systemLinks).toHaveLength(1)
+    expect(diagram.systemLinks[0].kind).toBe('SYS')
+    expect(diagram.systemLinks[0].y1).toBe(diagram.systemLinks[0].y2)
+    expect(diagram.systemBus).toBeNull()
+  })
+
+  it('keeps pure NVLink mesh in circular mesh mode', () => {
+    const labels = Array.from({ length: 8 }, (_, index) => `GPU${index}`)
+    const links: GpuTopology['links'] = []
+    for (let source = 0; source < labels.length; source += 1) {
+      for (let target = source + 1; target < labels.length; target += 1) {
+        links.push({ source, target, kind: 'NV18', link_count: 18 })
+      }
+    }
+    const diagram = buildTopologyDiagram(topology(labels, links))
+    expect(diagram.mode).toBe('mesh')
+    expect(diagram.hasDirectLinks).toBe(true)
+    expect(diagram.presentTiers).toEqual(['nvlink'])
+    expect(diagram.directEdges).toHaveLength(28)
+  })
+
+  it('preserves direct PIX/NVLink edges inside PHB host-bridge domains', () => {
+    const labels = ['GPU0', 'GPU1', 'GPU2', 'GPU3']
+    const links: GpuTopology['links'] = [
+      { source: 0, target: 1, kind: 'PIX' },
+      { source: 2, target: 3, kind: 'PIX' },
+      { source: 0, target: 2, kind: 'PHB' },
+      { source: 0, target: 3, kind: 'PHB' },
+      { source: 1, target: 2, kind: 'PHB' },
+      { source: 1, target: 3, kind: 'PHB' },
+    ]
+    const diagram = buildTopologyDiagram(topology(labels, links))
+
+    expect(diagram.mode).toBe('grouped')
+    expect(diagram.hasDirectLinks).toBe(true)
+    expect(diagram.domains).toHaveLength(1)
+    expect(diagram.domains[0].hasHostBridge).toBe(true)
+    expect(diagram.domains[0].directEdges).toHaveLength(2)
+    expect(diagram.domains[0].bridgeDrops).toHaveLength(2)
+    expect(diagram.presentTiers).toEqual(['pcie-high', 'pcie'])
+  })
+
+  it('connects three or more SYS-separated domains via a shared system bus', () => {
+    const labels = ['GPU0', 'GPU1', 'GPU2']
+    const links: GpuTopology['links'] = [
+      { source: 0, target: 1, kind: 'SYS' },
+      { source: 0, target: 2, kind: 'SYS' },
+      { source: 1, target: 2, kind: 'SYS' },
+    ]
+    const diagram = buildTopologyDiagram(topology(labels, links))
+
+    expect(diagram.mode).toBe('grouped')
+    expect(diagram.domains).toHaveLength(3)
+    expect(diagram.systemLinks).toHaveLength(0)
+    expect(diagram.systemBus).not.toBeNull()
+    expect(diagram.systemBus?.kind).toBe('SYS')
+    expect(diagram.systemBus?.drops).toHaveLength(3)
   })
 })

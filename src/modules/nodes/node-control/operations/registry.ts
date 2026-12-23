@@ -70,7 +70,8 @@ export const NODE_OPERATION_SPECS: readonly NodeOperationSpec[] = Object.freeze(
   operation({ id: 'containers', group: 'operate', labelKey: 'node.control.tabs.docker', icon: 'mdi-docker', availability: 'online', requiredPermissions: ['node.docker.read', 'node.docker.write'], requiredSafeFlags: ['docker_manager'], componentName: 'DockerPanel', load: () => import('../panels/DockerPanel.vue') }),
   operation({ id: 'install', group: 'maintain', labelKey: 'node.control.tabs.install', icon: 'mdi-cloud-download-outline', availability: 'always', requiredPermissions: ['node.edit', 'node.maintenance.manage'], componentName: 'InstallPanel', load: () => import('../panels/InstallPanel.vue') }),
   operation({ id: 'system-maintenance', group: 'maintain', labelKey: 'node.control.tabs.systemMaintenance', icon: 'mdi-update', availability: 'always', requiredPermissions: ['node.maintenance.read', 'node.maintenance.execute', 'node.maintenance.manage'], componentName: 'SystemMaintenancePanel', load: () => import('../panels/SystemMaintenancePanel.vue') }),
-  operation({ id: 'system-management', group: 'maintain', labelKey: 'node.control.tabs.systemManagement', icon: 'mdi-security-network', availability: 'always', requiredPermissions: ['node.service.read', 'node.firewall.read'], componentName: 'SystemManagementPanel', load: () => import('../panels/SystemManagementPanel.vue') }),
+  operation({ id: 'services', group: 'maintain', labelKey: 'node.control.tabs.services', icon: 'mdi-cog-outline', availability: 'always', requiredPermissions: ['node.service.read'], componentName: 'ServicesPanel', load: () => import('../panels/ServicesPanel.vue') }),
+  operation({ id: 'firewall', group: 'maintain', labelKey: 'node.control.tabs.firewall', icon: 'mdi-shield-lock-outline', availability: 'always', requiredPermissions: ['node.firewall.read'], componentName: 'FirewallPanel', load: () => import('../panels/FirewallPanel.vue') }),
   operation({ id: 'assets-security', group: 'maintain', labelKey: 'node.control.tabs.assetsSecurity', icon: 'mdi-shield-search', availability: 'always', requiredPermissions: ['node.inventory.read', 'node.patch.read', 'node.vulnerability.read'], componentName: 'AssetsSecurityPanel', load: () => import('../panels/AssetsSecurityPanel.vue') }),
   operation({ id: 'access-control', group: 'maintain', labelKey: 'node.control.tabs.accessControl', icon: 'mdi-shield-account-outline', availability: 'always', requiredPermissions: ['node.access.manage'], componentName: 'AccessControlPanel', load: () => import('../panels/AccessControlPanel.vue') }),
   operation({ id: 'system-users', group: 'maintain', labelKey: 'node.control.tabs.systemUsers', icon: 'mdi-account-group-outline', availability: 'online', requiredPermissions: ['node.system_user.view', 'node.system_user.manage'], componentName: 'SystemUsersPanel', load: () => import('../panels/SystemUsersPanel.vue') }),
@@ -129,7 +130,8 @@ const LEGACY_OPERATION_IDS: Readonly<Record<string, string>> = Object.freeze({
   Rules: 'alarm-rules',
   Install: 'install',
   SystemMaintenance: 'system-maintenance',
-  SystemManagement: 'system-management',
+  SystemManagement: 'services',
+  'system-management': 'services',
 })
 
 type NodeOperationQuery = Record<string, unknown>

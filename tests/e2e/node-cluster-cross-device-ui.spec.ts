@@ -339,7 +339,7 @@ async function selectNodeOperation(page: Page, operationId: 'terminal' | 'files'
 async function assertAllNodePanelsReachable(page: Page, navigation: 'desktop' | 'select'): Promise<void> {
   const operations = [
     'overview', 'performance', 'events', 'alarm-rules', 'processes', 'terminal',
-    'files', 'remote-desktop', 'containers', 'install', 'system-maintenance', 'system-management',
+    'files', 'remote-desktop', 'containers', 'install', 'system-maintenance', 'services', 'firewall',
   ] as const
   for (const operationId of operations) {
     if (navigation === 'desktop') await page.locator(`[data-operation-id="${operationId}"]`).click()

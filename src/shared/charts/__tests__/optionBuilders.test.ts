@@ -197,6 +197,24 @@ describe('buildLineOption', () => {
     expect(legend.itemWidth).toBe(12)
     expect(legend.itemHeight).toBe(8)
   })
+
+  it('disables animation by default and enables smooth update animation when animate is true', () => {
+    const staticOption = buildLineOption({
+      labels: ['12:00:00'],
+      series: [{ label: 'CPU', data: [10] }],
+    })
+    expect(staticOption.animation).toBe(false)
+
+    const liveOption = buildLineOption({
+      labels: ['12:00:00'],
+      series: [{ label: 'CPU', data: [10] }],
+      animate: true,
+    })
+    expect(liveOption.animation).toBe(true)
+    expect(liveOption.animationDuration).toBe(300)
+    expect(liveOption.animationDurationUpdate).toBe(300)
+    expect(liveOption.animationEasingUpdate).toBe('linear')
+  })
 })
 
 describe('buildLineOption themeDriven', () => {

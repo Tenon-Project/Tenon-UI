@@ -184,6 +184,7 @@ const dockerSession = useDockerSession({
 })
 
 const containersLoading = computed(() => dockerSession.busyFor('container', 'list'))
+const composeLoading = computed(() => dockerSession.busyFor('compose', 'list'))
 const imagesPruning = computed(() => dockerSession.busyFor('image', 'prune'))
 const networksPruning = computed(() => dockerSession.busyFor('network', 'prune'))
 const volumesPruning = computed(() => dockerSession.busyFor('volume', 'prune'))
@@ -932,6 +933,7 @@ watch(detailOpen, (value) => {
         <v-window-item value="compose">
           <docker-compose-tab
             :projects="composeProjects"
+            :loading="composeLoading"
             :pruning="composePruning"
             :load-failure="listFailures.compose"
             @create="openComposeDialog()"

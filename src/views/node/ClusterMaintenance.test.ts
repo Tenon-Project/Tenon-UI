@@ -392,6 +392,36 @@ describe('ClusterMaintenance', () => {
     expect(vm.timelines['run-1']).toEqual([expect.objectContaining({ phase: 'waiting_approval' })])
   })
 
+  it('formats maintenance deadlines and audit timeline times', async () => {
+    const rawDeadline = '2026-07-16T09:00:00Z'
+    api.listClusterMaintenanceRunsApi.mockResolvedValue({
+      data: {
+        data: [{
+          run_id: 'run-1',
+          status: 'running',
+          action_type: 'system_maintenance',
+          action_snapshot: { operation: 'install_system_updates' },
+          target_snapshot: [{ node_uuid: 'node-1' }],
+          batch_policy: {},
+          failure_reason: '',
+          deadline_at: rawDeadline,
+          created_at: rawDeadline,
+          batches: [],
+        }],
+      },
+    })
+    const wrapper = mount(ClusterMaintenance, { global: { stubs } })
+    await flushPromises()
+    const vm = wrapper.vm as unknown as { loadTimeline: (runId: string) => Promise<void>; timelines: Record<string, any[]> }
+    api.getClusterMaintenanceRunTimelineApi.mockResolvedValue({
+      data: { data: [{ audit_id: 1, phase: 'running', status: 'running', content: '执行中', time: rawDeadline }] },
+    })
+    await vm.loadTimeline('run-1')
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain(rawDeadline)
+  })
+
   it('does not load or expose rolling-maintenance controls without the corresponding permissions', async () => {
     session.hasPermission.mockReturnValue(false)
     const wrapper = mount(ClusterMaintenance, { global: { stubs } })

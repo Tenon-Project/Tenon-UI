@@ -94,6 +94,7 @@ describe('NodeDiagnosticPackage', () => {
     })
     await flushPromises()
 
+    expect(wrapper.text()).not.toContain('node.control.diagnostics.packages.hint')
     expect(wrapper.text()).toContain('node.control.diagnostics.packages.columns.time')
     expect(wrapper.text()).toContain('node.control.diagnostics.packages.templates.docker')
     expect(wrapper.text()).toContain('node.control.diagnostics.packages.statuses.succeeded')

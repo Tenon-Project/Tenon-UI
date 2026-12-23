@@ -18,7 +18,8 @@ import NodePackageInventoryPanel from './NodePackageInventoryPanel.vue'
 
 const stubs = {
   VCard: { template: '<section><slot /></section>' }, VCardTitle: { template: '<h3><slot /></h3>' },
-  VCardText: { template: '<div><slot /></div>' }, VAlert: { template: '<div><slot /></div>' },
+  VCardText: { template: '<div><slot /></div>' }, VAlert: { template: '<div class="v-alert-stub"><slot /></div>' },
+  VIcon: true,
   VList: { template: '<div><slot /></div>' }, VListItem: { template: '<div><slot /><slot name="append" /></div>' },
   VChip: { template: '<span><slot /></span>' }, VTable: { template: '<table><slot /></table>' },
   VTextField: { template: '<input />' }, VPagination: { template: '<nav />' },
@@ -70,5 +71,22 @@ describe('NodePackageInventoryPanel', () => {
     await wrapper.find('[data-testid="package-inventory-collect"]').trigger('click')
     await flushPromises()
     expect(api.collectNodePackageInventoryApi).toHaveBeenCalledWith('node-1', expect.any(String))
+  })
+
+  it('formats collected_at timestamps and renders calm empty state without v-alert when no snapshot exists', async () => {
+    api.getNodePackageInventoryApi.mockResolvedValueOnce({ data: { data: {
+      snapshot_id: 'current', platform: 'linux', package_manager: 'apt-get', collected_at: '2026-07-16T00:00:00Z',
+      packages: [{ name: 'bash', version: '5.3', source: 'apt-get' }], changes: [],
+    } } })
+    const wrapper = mount(NodePackageInventoryPanel, { props: { nodeUuid: 'node-1', online: true }, global: { plugins: [testI18n], stubs, directives: { permission: {} } } })
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('2026-07-16T00:00:00Z')
+    wrapper.unmount()
+
+    api.getNodePackageInventoryApi.mockResolvedValueOnce({ data: { data: { status: 'none' } } })
+    const emptyWrapper = mount(NodePackageInventoryPanel, { props: { nodeUuid: 'node-1', online: true }, global: { plugins: [testI18n], stubs, directives: { permission: {} } } })
+    await flushPromises()
+    expect(emptyWrapper.find('[data-testid="package-inventory-empty-state"]').exists()).toBe(true)
+    expect(emptyWrapper.find('.v-alert-stub').exists()).toBe(false)
   })
 })

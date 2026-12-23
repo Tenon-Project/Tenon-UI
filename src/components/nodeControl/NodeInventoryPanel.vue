@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { displayBrowserDateTime } from '@/shared/time/datetime'
 import message from '@/scripts/utils/message'
 import {
   collectNodeInventoryApi,
@@ -31,12 +32,18 @@ const viewingHistorical = computed(() => (
 ))
 const historySelectOptions = computed(() => history.value.map((item) => ({
   title: t('node.control.inventory.historyOption', {
-    collectedAt: item.collected_at,
+    collectedAt: displayBrowserDateTime(item.collected_at, item.collected_at || '--'),
     currentSuffix: item.is_current ? t('node.control.inventory.latestSuffix') : '',
     count: item.change_count,
   }),
   value: item.snapshot_id,
 })))
+
+const formattedCollectedAt = computed(() => (
+  snapshot.value?.collected_at
+    ? displayBrowserDateTime(snapshot.value.collected_at, snapshot.value.collected_at)
+    : ''
+))
 
 function formatBytes(value: unknown) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return ''
@@ -240,7 +247,7 @@ defineExpose({ refresh: refreshAll, viewHistory })
         density="compact"
       >
         <div class="d-flex align-center justify-space-between flex-wrap ga-2">
-          <span>{{ $t('node.control.inventory.historicalBanner', { snapshot: snapshot?.collected_at || selectedSnapshotId }) }}</span>
+          <span>{{ $t('node.control.inventory.historicalBanner', { snapshot: formattedCollectedAt || selectedSnapshotId }) }}</span>
           <v-btn size="x-small" color="warning" variant="flat" data-testid="inventory-return-latest" @click="returnToLatest">
             {{ $t('node.control.inventory.actions.returnToLatest') }}
           </v-btn>
@@ -248,10 +255,13 @@ defineExpose({ refresh: refreshAll, viewHistory })
       </v-alert>
 
       <v-alert v-if="!online" density="compact" type="warning" variant="tonal">{{ $t('node.control.inventory.messages.offline') }}</v-alert>
-      <v-alert v-else-if="snapshot?.status === 'none'" density="compact" type="info" variant="tonal">{{ $t('node.control.inventory.messages.empty') }}</v-alert>
+      <div v-else-if="snapshot?.status === 'none'" class="node-inventory-panel__empty" data-testid="inventory-empty-state">
+        <v-icon icon="mdi-server-outline" size="20" class="text-medium-emphasis" />
+        <span>{{ $t('node.control.inventory.messages.empty') }}</span>
+      </div>
       <template v-else>
         <div class="d-flex flex-wrap ga-3 node-inventory-panel__meta">
-          <span v-if="snapshot?.collected_at">{{ $t('node.control.inventory.meta.collectedAt', { time: snapshot.collected_at }) }}</span>
+          <span v-if="formattedCollectedAt">{{ $t('node.control.inventory.meta.collectedAt', { time: formattedCollectedAt }) }}</span>
           <span v-if="history.length">{{ $t('node.control.inventory.meta.historySummary', { count: history.length, maintenanceChanges: maintenanceRelatedChanges }) }}</span>
         </div>
         <div v-if="inventoryRows.length" class="node-inventory-panel__grid">
@@ -278,4 +288,15 @@ defineExpose({ refresh: refreshAll, viewHistory })
 .node-inventory-panel__grid span { color: rgba(var(--v-theme-on-surface), .62); }
 .node-inventory-panel__grid strong { overflow-wrap: anywhere; }
 .node-inventory-panel__changes { border-top: 1px solid rgba(var(--v-theme-on-surface), .12); }
+.node-inventory-panel__empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 20px 16px;
+  border-radius: 8px;
+  border: 1px dashed rgba(var(--v-border-color), 0.18);
+  color: rgba(var(--v-theme-on-surface), 0.62);
+  font-size: 13px;
+}
 </style>

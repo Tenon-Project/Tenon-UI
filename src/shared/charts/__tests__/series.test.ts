@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { supportsTimeAxis, toTimePairs, trimWindow } from '../series'
+import { formatChartTimeLabel, parseChartTimestampMs, supportsTimeAxis, toTimePairs, trimWindow } from '../series'
 
 describe('trimWindow', () => {
   it('keeps the newest points and trims labels together with the series', () => {
@@ -86,5 +86,26 @@ describe('supportsTimeAxis', () => {
 
   it('rejects an empty list', () => {
     expect(supportsTimeAxis([])).toBe(false)
+  })
+})
+
+describe('formatChartTimeLabel', () => {
+  it('formats nanosecond ISO timestamps as local HH:mm:ss', () => {
+    const label = formatChartTimeLabel('2026-12-21T05:03:14.914139606Z')
+    expect(label).toMatch(/^\d{2}:\d{2}:\d{2}$/)
+    expect(label).not.toContain('T')
+    expect(label).not.toContain('Z')
+  })
+
+  it('handles epoch seconds, epoch milliseconds, and pre-formatted HH:mm:ss', () => {
+    expect(formatChartTimeLabel(1766293394)).toMatch(/^\d{2}:\d{2}:\d{2}$/)
+    expect(formatChartTimeLabel(1766293394000)).toMatch(/^\d{2}:\d{2}:\d{2}$/)
+    expect(formatChartTimeLabel('13:05:09')).toBe('13:05:09')
+    expect(formatChartTimeLabel('')).toBe('')
+    expect(formatChartTimeLabel(null)).toBe('')
+  })
+
+  it('parses nanosecond ISO timestamps into finite epoch milliseconds', () => {
+    expect(parseChartTimestampMs('2026-12-21T05:03:14.914139606Z')).toBe(Date.parse('2026-12-21T05:03:14.914Z'))
   })
 })
