@@ -45,6 +45,7 @@ export const agentModule = defineModule({
         permission: canAny('agent.use','agent.manage', 'agent.skill.manage', 'agent.mcp.manage'),
         settingsEmbed: {
           section: 'host',
+          group: 'editor_assist',
           order: 85,
           permission: ['agent.manage', 'agent.skill.manage', 'agent.mcp.manage'],
           component: () => import('../../views/agent/AIConfig.vue'),

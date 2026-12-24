@@ -22,6 +22,7 @@ export const mcpModule = defineModule({
         settingsEmbed: {
           order: 80,
           section: 'host',
+          group: 'login_security',
           titleKey: 'mcp.openapiKey.pageTitle',
           // 可见性权限门：无 manageOpenApi 的会话隐藏该导航项
           //（深链整页另有 meta.permission 路由守卫 403 兜底）。

@@ -9,6 +9,8 @@
 import { defineComponent, h, type PropType } from 'vue'
 
 import CodeEditor from '@/components/editor/CodeEditor.vue'
+import { detectLanguageFromPath } from '@/shared/editor/languages'
+import { loadMonaco } from '@/shared/editor/monaco'
 
 /** 插件可用的编辑器语言白名单，与宿主编辑器支持的语言保持一致。 */
 const PLUGIN_EDITOR_LANGUAGES = [
@@ -50,6 +52,42 @@ export function normalizePluginEditorLanguage(value: string): PluginEditorLangua
   return (PLUGIN_EDITOR_LANGUAGES as readonly string[]).includes(value)
     ? (value as PluginEditorLanguage)
     : 'plaintext'
+}
+
+/** 使用宿主已有的文件名规则识别受支持的编辑器语言。 */
+export function detectPluginEditorLanguage(path: string): PluginEditorLanguage {
+  return normalizePluginEditorLanguage(detectLanguageFromPath(path))
+}
+
+type PreviewTokenKind = 'plain' | 'keyword' | 'builtin' | 'string' | 'comment' | 'number' | 'key' | 'decorator' | 'heading'
+interface PreviewToken { text: string; kind: PreviewTokenKind }
+
+function previewTokenKind(type: string): PreviewTokenKind {
+  const category = type.split('.')[0]
+  if (category === 'keyword' || category === 'operator') return 'keyword'
+  if (category === 'type' || category === 'predefined') return 'builtin'
+  if (category === 'string' || category === 'regexp') return 'string'
+  if (category === 'comment') return 'comment'
+  if (category === 'number') return 'number'
+  if (category === 'attribute' || category === 'tag' || category === 'key') return 'key'
+  if (category === 'annotation' || category === 'metatag') return 'decorator'
+  return 'plain'
+}
+
+/** 返回有界的文本 token，而非可执行 HTML；插件复用宿主 Monaco 词法。 */
+export async function tokenizePluginCodeLines(lines: readonly string[], language: string): Promise<PreviewToken[][] | null> {
+  const id = normalizePluginEditorLanguage(language)
+  if (id === 'plaintext' || lines.length > 2000 || lines.some(line => line.length > 1000)) return null
+  const { monaco } = await loadMonaco()
+  // colorize 公开 API 等待按需语言注册。只请求空文本，不使用其 HTML。
+  await monaco.editor.colorize('', id, {})
+  const rows = monaco.editor.tokenize(lines.join('\n'), id)
+  if (rows.length !== lines.length) return null
+  return rows.map((tokens, index) => {
+    const line = lines[index]
+    if (!tokens.length) return [{ text: line, kind: 'plain' }]
+    return tokens.map((token, i) => ({ text: line.slice(token.offset, tokens[i+1]?.offset ?? line.length), kind: previewTokenKind(token.type) }))
+  })
 }
 
 /** 编辑器组件的公共 props 定义。 */

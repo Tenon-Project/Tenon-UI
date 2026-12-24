@@ -131,9 +131,9 @@ const stubs = {
   'v-progress-circular': { template: '<div />' },
   'v-switch': { template: '<input type="checkbox" />' },
   'v-select': {
-    props: ['items', 'modelValue'],
+    props: ['items', 'modelValue', 'itemTitle', 'itemValue'],
     emits: ['update:modelValue'],
-    template: '<div class="v-select-stub"><select @change="$emit(\'update:modelValue\', $event.target.value)"><option v-for="item in items" :key="item.value" :value="item.value" :selected="item.value === modelValue">{{ item.title }}</option></select><slot name="append" /></div>',
+    template: '<div class="v-select-stub"><select @change="$emit(\'update:modelValue\', $event.target.value)"><option v-for="item in items" :key="item[itemValue || \'value\']" :value="item[itemValue || \'value\']" :selected="item[itemValue || \'value\'] === modelValue">{{ item[itemTitle || \'title\'] }}</option></select><slot name="append" /></div>',
   },
   'v-autocomplete': {
     props: ['items'],
@@ -1401,9 +1401,10 @@ describe('setting_layout', () => {
     expect(navTexts.some((text: string) => text.includes('登录与安全'))).toBe(true)
     expect(navTexts.some((text: string) => text.includes('站点名称'))).toBe(false)
     expect(navTexts.some((text: string) => text.includes('账户保护'))).toBe(false)
-    expect(navTexts.some((text: string) => text.includes('示例 Agent 插件'))).toBe(true)
+    expect(navTexts.some((text: string) => text.includes('示例 Agent 插件'))).toBe(false)
     expect(navTexts.some((text: string) => text.includes('Agent 示例配置'))).toBe(false)
-    expect(navTexts.some((text: string) => text.includes('SCM 示例配置'))).toBe(true)
+    expect(navTexts.some((text: string) => text.includes('SCM 示例配置'))).toBe(false)
+    expect(navTexts.filter((text: string) => text === 'settings.nav.plugin')).toHaveLength(1)
     expect(navTexts.some((text: string) => text.includes('禁用配置'))).toBe(false)
     // 导航统一无图标风格
     expect(navItems.every((node: any) => !node.find('span').exists())).toBe(true)
@@ -1419,18 +1420,17 @@ describe('setting_layout', () => {
     const blockTitles = wrapper.findAll('.setting-block__title')
     expect(blockTitles.map((node: any) => node.text())).toEqual(['账户保护', '二次验证', '登录验证码', '第三方登录'])
 
-    // 插件 schema 段独立成导航项，选中后渲染其字段
-    const pluginSectionItem = navItems.find((node: any) => node.text().includes('示例 Agent 插件'))
-    if (!pluginSectionItem) throw new Error('未找到插件设置段')
-    await pluginSectionItem.trigger('click')
-    await nextTick()
+    // 插件 schema 与自定义配置合并到唯一插件导航，选择器保留有效各项。
+    const pluginGroupItem = navItems.find((node: any) => node.text() === 'settings.nav.plugin')
+    if (!pluginGroupItem) throw new Error('未找到插件分组')
+    await pluginGroupItem.trigger('click')
+    await settle()
     expect(wrapper.text()).toContain('默认连接器')
-
     expect(wrapper.find('[pluginid="sample-agent"]').exists() || wrapper.text().includes('sample-agent')).toBe(true)
-    const agentConfigItem = navItems.find((node: any) => node.text().includes('SCM 示例配置'))
-    if (!agentConfigItem) throw new Error('未找到插件配置入口')
-    await agentConfigItem.trigger('click')
-    await nextTick()
+    expect(wrapper.text()).toContain('SCM 示例配置')
+    expect(wrapper.text()).not.toContain('禁用配置')
+    await wrapper.get('.settings-group-nav select').setValue('plugin:sample-scm')
+    await settle()
     const configHeadings = wrapper.findAll('.settings-section-heading__title')
     expect(configHeadings.some((node: any) => node.text() === 'SCM 示例配置')).toBe(true)
     expect(wrapper.findAll('.setting-field').length).toBe(0)
@@ -1449,7 +1449,7 @@ describe('setting_layout', () => {
     mocks.hasPermission.mockImplementation(code => code === held)
     const wrapper = mountLayout()
     await settle()
-    expect(wrapper.findAll('.setting-sidebar__item').some(node => node.text().includes('routes.agentSettings'))).toBe(held === 'agent.skill.manage')
+    expect(wrapper.findAll('.setting-sidebar__item').some(node => node.text() === 'settings.nav.plugin')).toBe(held === 'agent.skill.manage')
     wrapper.unmount()
   })
 
@@ -1460,7 +1460,7 @@ describe('setting_layout', () => {
     mocks.hasPermission.mockReturnValue(true)
     const yes = mountLayout()
     await settle()
-    expect(yes.findAll('.setting-sidebar__item').some((node: any) => node.text().includes('mcp.openapiKey.pageTitle'))).toBe(true)
+    expect(yes.findAll('.setting-sidebar__item').some((node: any) => node.text() === 'settings.nav.plugin')).toBe(true)
     expect(mocks.hasPermission).toHaveBeenCalledWith('manageOpenApi')
     yes.unmount()
 
@@ -1468,7 +1468,7 @@ describe('setting_layout', () => {
     mocks.hasPermission.mockReturnValue(false)
     const no = mountLayout()
     await settle()
-    expect(no.findAll('.setting-sidebar__item').some((node: any) => node.text().includes('mcp.openapiKey.pageTitle'))).toBe(false)
+    expect(no.findAll('.setting-sidebar__item').some((node: any) => node.text() === 'settings.nav.plugin')).toBe(false)
     no.unmount()
   })
 
@@ -1478,7 +1478,7 @@ describe('setting_layout', () => {
     mocks.hasPermission.mockReturnValue(false)
     const wrapper = mountLayout()
     await settle()
-    const visible = wrapper.findAll('.setting-sidebar__item').some((node: any) => node.text().includes('workspaceRuntime.title'))
+    const visible = wrapper.findAll('.setting-sidebar__item').some((node: any) => node.text() === 'settings.nav.plugin')
     expect(visible).toBe(true)
     expect(mocks.hasPermission).not.toHaveBeenCalled()
   })
@@ -1538,9 +1538,9 @@ describe('setting_layout', () => {
 
     const navTexts = wrapper.findAll('.setting-sidebar__item').map((node: any) => node.text())
     expect(navTexts.some((text: string) => text.includes('workspaceRuntime.title'))).toBe(true)
-    expect(navTexts.some((text: string) => text.includes('plugin.embedOnly'))).toBe(true)
+    expect(navTexts.some((text: string) => text === 'settings.nav.plugin')).toBe(true)
     // host embed（75）应排在基础设置（10）之后、plugin_configs 嵌入项（99）之前
-    expect(navTexts.indexOf('workspaceRuntime.title')).toBeLessThan(navTexts.indexOf('plugin.embedOnly'))
+    expect(navTexts.indexOf('workspaceRuntime.title')).toBeLessThan(navTexts.indexOf('settings.nav.plugin'))
     // 领域已集成的适配器插件不得在插件配置中重复列出 config_entry
     expect(navTexts.some((text: string) => text.includes('传统图形验证码配置'))).toBe(false)
     // 必填设置字段标题显示红色 *
@@ -1630,4 +1630,32 @@ describe('setting_layout', () => {
     await settle()
     expect(wrapper.find('.setting-sidebar__empty').exists()).toBe(true)
   })
+
+  it.each([true,false])('keeps one approval group and resolves the guarded form permission=%s', async allowed => {
+    mocks.getSettingApi.mockResolvedValue({ data: {
+      approval: { operating_mode:'standard' }, guard: { receipt_ttl_seconds:120 },
+    } })
+    mocks.getSettingSchemaApi.mockResolvedValue({ data: {
+      sections: {
+        approval: { operating_mode: { data_type:'str',default_value:'standard',ui:{label:'旧版审批模式'} } },
+        guard: { receipt_ttl_seconds: { data_type:'int',default_value:120,ui:{label:'回执有效期'} } },
+      },
+      navigation:[{key:'approval',title:'审批与确认',order:40,sections:[{key:'approval',title:'审批模式'},{key:'guard',title:'审批与确认'}]}],
+    } })
+    mocks.embedRoutes = [{ path:'/guard/settings',components:{default:()=>Promise.resolve({render:()=>null})},
+      meta:{settingsEmbed:{order:40,section:'host',group:'approval',preferred:true,titleKey:'routes.guardSettings',permission:'guard.policy.manage'}} }]
+    mocks.hasPermission.mockImplementation(code=>allowed && code==='guard.policy.manage')
+    const wrapper=mountLayout();await settle()
+    expect(wrapper.findAll('.setting-sidebar__item').map(item=>item.text())).toEqual(['审批与确认'])
+    const vm=wrapper.vm as any
+    // Search old visible fields: permissioned users reach the nonduplicate Guard form.
+    vm.sidebarSearch='回执有效期';await settle()
+    const result=wrapper.findAll('.setting-sidebar__result').find(item=>item.text().includes('回执有效期'))
+    expect(result).toBeDefined()
+    await result!.trigger('click');await settle()
+    expect(vm.activeSection).toBe(allowed?'embed:/guard/settings':'approval')
+    if (!allowed) expect(wrapper.text()).toContain('回执有效期')
+    wrapper.unmount()
+  })
+
 })

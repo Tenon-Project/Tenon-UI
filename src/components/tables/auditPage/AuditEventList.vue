@@ -421,7 +421,8 @@ onMounted(async () => {
 
     <v-progress-linear v-if="loading" indeterminate color="primary" class="mb-3" />
 
-    <v-table v-if="!loading && items.length" class="audit-events__table">
+    <div class="sm-list-table--page-frame">
+    <v-table v-if="!loading && items.length" class="audit-events__table sm-page-table__body">
       <thead>
         <tr>
           <th>{{ t('audit.fields.time') }}</th>
@@ -468,7 +469,7 @@ onMounted(async () => {
       </tbody>
     </v-table>
 
-    <div v-if="!loading && !items.length && !errorMessage" class="audit-events__empty">
+    <div v-if="!loading && !items.length && !errorMessage" class="audit-events__empty sm-page-table__body">
       <v-icon size="48" color="grey">mdi-shield-search-outline</v-icon>
       <p>{{ t('audit.empty.noEvents') }}</p>
     </div>
@@ -477,6 +478,8 @@ onMounted(async () => {
       <v-btn :loading="loadingMore" variant="text" @click="loadMore">
         {{ t('audit.actions.loadMore') }}
       </v-btn>
+    </div>
+
     </div>
 
     <AuditEventDetailPanel v-model="detailVisible" :item="selectedEvent" />

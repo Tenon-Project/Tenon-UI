@@ -64,7 +64,7 @@ const pluginMenuItems = ref<PluginMenuItem[]>([])
 let pluginMenuUpdateHandler: (() => void) | null = null
 
 const sectionMeta: Record<string, { title?: () => string; order: number }> = {
-  main: { order: 10 },
+  main: { title: () => t("navigation.sections.main"), order: 10 },
   training: { title: () => t("navigation.sections.training"), order: 20 },
   operations: { title: () => t("navigation.operations.title"), order: 30 },
   system: { title: () => t("navigation.system.title"), order: 40 },

@@ -288,6 +288,7 @@ export interface GuardRuntimeSettings {
   challenge_ttl_seconds: number
   offline_ticket_ttl_seconds: number
   cooldown_default_seconds: number
+  personal_approval_force_mfa: boolean
   agent_risk_bump: boolean
   grant_suggest_threshold: number
   nudge_interval_minutes: number

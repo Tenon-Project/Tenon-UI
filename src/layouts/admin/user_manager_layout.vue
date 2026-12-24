@@ -271,7 +271,8 @@ onBeforeUnmount(() => {
           v-model="search">
         </v-text-field>
       </div>
-      <user-List :user-list="userListData" @action="editUser" @update="getUserList()"/>
+      <div class="sm-list-table--page-frame">
+        <div class="sm-page-table__body"><user-List :user-list="userListData" @action="editUser" @update="getUserList()"/></div>
       <v-pagination
         v-model="currentPage"
         v-if="maxPage > 1"
@@ -281,11 +282,12 @@ onBeforeUnmount(() => {
         next-icon="mdi:mdi-menu-right"
         rounded="circle"
       ></v-pagination>
+      </div>
     </v-tabs-window-item>
 
     <v-tabs-window-item value="passwordReset">
-      <div class="password-reset-panel">
-        <v-table v-if="passwordResetRequests.length > 0">
+      <div class="password-reset-panel sm-list-table--page-frame">
+        <v-table v-if="passwordResetRequests.length > 0" class="sm-page-table__body">
           <thead>
           <tr>
             <th class="text-left">{{ $t('passwordReset.admin.fields.email') }}</th>
@@ -332,7 +334,7 @@ onBeforeUnmount(() => {
           </tr>
           </tbody>
         </v-table>
-        <div v-else-if="!passwordResetLoading" class="pa-4 text-center text-medium-emphasis">
+        <div v-else-if="!passwordResetLoading" class="sm-page-table__body pa-4 text-center text-medium-emphasis">
           {{ $t('passwordReset.admin.empty') }}
         </div>
         <v-pagination

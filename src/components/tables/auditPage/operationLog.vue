@@ -431,6 +431,8 @@ export default defineComponent({
       @option:click="handleFilterChange"
     />
   </section>
+  <div class="sm-list-table--page-frame">
+    <div class="sm-page-table__body">
   <v-table class="audit-log-table" density="compact" v-if="table.length > 0">
     <thead>
     <tr>
@@ -501,6 +503,7 @@ export default defineComponent({
     </tbody>
   </v-table>
   <not-data v-else/>
+    </div>
   <v-pagination
     v-model="currentPage"
     v-if="maxPage > 1"
@@ -510,6 +513,7 @@ export default defineComponent({
     next-icon="mdi:mdi-menu-right"
     rounded="circle"
   ></v-pagination>
+  </div>
   <AuditDetailDialog
     v-model="detailVisible"
     :item="detailItem"

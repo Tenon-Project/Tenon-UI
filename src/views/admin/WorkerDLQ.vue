@@ -68,7 +68,7 @@
         item-value="task_id"
         mobile-breakpoint="md"
         density="comfortable"
-        class="worker-dlq-table"
+        class="worker-dlq-table sm-list-table--page"
       >
         <template #thead="{ columns, items: visibleRows }">
           <AppTableState

@@ -91,7 +91,7 @@ const routes: RouteRecordRaw[] = [
     meta: {
       titleKey: "routes.containerImages",
       permission: "container_image.manage",
-      menu: { id: 'admin.containerImages', icon: 'mdi-docker', order: 96, section: 'system' }
+      menu: { id: 'admin.containerImages', icon: 'mdi-docker', order: 60, section: 'system' }
     }
   },
   {
@@ -104,7 +104,7 @@ const routes: RouteRecordRaw[] = [
     meta: {
       titleKey: "routes.packageProxy",
       permission: "package_proxy.read",
-      menu: { id: 'admin.packageProxy', icon: 'mdi-package-variant-closed', order: 97, section: 'system' }
+      menu: { id: 'admin.packageProxy', icon: 'mdi-package-variant-closed', order: 61, section: 'system' }
     }
   },
   {

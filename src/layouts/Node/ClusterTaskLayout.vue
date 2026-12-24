@@ -9,6 +9,8 @@
     :options="options"
   >
   </ToolsSelectBar>
+  <div class="sm-list-table--page-frame">
+    <div class="sm-page-table__body">
   <ClusterTaskList
     @on-show="onShowDetailDialog"
     @change-enable="onChangeEnable"
@@ -17,6 +19,7 @@
     @on-show-diff="onShowDiffDialog"
     @open-guard="onOpenGuard"
     :list="list"/>
+    </div>
   <v-pagination
     v-model="params.page"
     v-if="params.maxPage > 1"
@@ -26,6 +29,7 @@
     next-icon="mdi:mdi-menu-right"
     rounded="circle"
   />
+  </div>
   <cluster-task-dialog
     ref="addDialogRef"
     :groupList="groupList"

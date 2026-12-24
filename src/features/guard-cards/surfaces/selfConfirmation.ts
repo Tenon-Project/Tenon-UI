@@ -9,6 +9,7 @@ interface Request {
   id: string
   scope: string
   controller: AbortController
+  onFailure?: (reason: string) => void
   resolve: (result: SelfConfirmationResult) => void
 }
 
@@ -33,11 +34,11 @@ function isCurrent(current: Request): boolean {
 }
 
 /** Only the server's self/async eligibility flag permits a local confirmation. */
-export function openSelfConfirmation(id: string): Promise<SelfConfirmationResult> {
+export function openSelfConfirmation(id: string, onFailure?: (reason: string) => void): Promise<SelfConfirmationResult> {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
     || request || !hasPermission('guard.center.access') || !currentUserSnapshot().id) return Promise.resolve('pending')
   return new Promise(resolve => {
-    const current: Request = { id, scope: scope(), controller: new AbortController(), resolve }
+    const current: Request = { id, scope: scope(), controller: new AbortController(), onFailure, resolve }
     request = current
     void (async () => {
       try {
@@ -89,7 +90,11 @@ export async function selfConfirmationAccepted(id: string): Promise<void> {
       if (!isCurrent(current)) break
       const item = items.find(row => row.id === id)
       if (item?.status === 'succeeded') return finish(current, 'succeeded')
-      if (item && ['failed', 'expired', 'invalidated'].includes(item.status)) return finish(current, 'failed')
+      if (item && ['failed', 'expired', 'invalidated'].includes(item.status)) {
+        const reason = item.result?.message
+        if (typeof reason === 'string' && reason.trim()) current.onFailure?.(reason.trim().slice(0, 500))
+        return finish(current, 'failed')
+      }
       if (item?.status === 'cancelled') return finish(current, 'cancelled')
       await delay(current.controller.signal)
     }

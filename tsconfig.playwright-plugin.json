@@ -1,0 +1,35 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@/*": [
+        "./src/*"
+      ],
+      "@tenon/plugin-sdk": [
+        "./src/shared/plugin-sdk/plugin-sdk.ts"
+      ],
+      "@tenon/plugin-ui": [
+        "./src/shared/plugin-sdk/plugin-ui.ts"
+      ],
+      "vue": [
+        "./node_modules/vue/dist/vue.d.ts"
+      ],
+      "vue-i18n": [
+        "./node_modules/vue-i18n/dist/vue-i18n.d.ts"
+      ],
+      "@vuetify-components": [
+        "./node_modules/vuetify/lib/components/index.d.ts"
+      ],
+      "@monaco-internal/*": [
+        "./node_modules/monaco-editor/esm/vs/*"
+      ],
+      "@playwright/test": [
+        "./node_modules/@playwright/test/index.js"
+      ],
+      "@noble/post-quantum/*": [
+        "./node_modules/@noble/post-quantum/*"
+      ]
+    }
+  }
+}

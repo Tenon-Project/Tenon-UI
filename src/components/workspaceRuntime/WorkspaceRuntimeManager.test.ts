@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
   issueEnrollment: vi.fn(),
   confirm: vi.fn(),
   revokeHost: vi.fn(),
+  permission: vi.fn((_code: string) => true),
+  slots: vi.fn(),
 }))
 
 vi.mock('vue-i18n', async (importOriginal) => ({
@@ -34,6 +36,9 @@ vi.mock('@/shared/api/workspace_runtime', () => ({
     createRuntimePoolApi: vi.fn(), updateRuntimePoolApi: vi.fn(), setRuntimePoolDrainApi: vi.fn(),
 }))
 
+vi.mock('@/shared/session/user', () => ({ hasPermission: (code: string) => mocks.permission(code) }))
+vi.mock('@/shared/plugin-sdk/hostSlotApi', () => ({ fetchSlotContributions: () => mocks.slots() }))
+vi.mock('@/shared/plugin-sdk/HostSlot.vue', () => ({ default: { template: '<div data-testid="environment-slot">环境镜像组件</div>' } }))
 import WorkspaceRuntimeManager from './WorkspaceRuntimeManager.vue'
 
 const host = {
@@ -67,6 +72,8 @@ const host = {
 const stubs = {
   'v-btn': { template: '<button @click="$emit(\'click\')"><slot /></button>' },
   'v-btn-toggle': { template: '<div><slot /></div>' },
+  'v-tabs': { template: '<div><slot /></div>' },
+  'v-tab': { template: '<button><slot /></button>' },
   'v-alert': { template: '<div role="alert"><slot /></div>' },
   'v-dialog': { props: ['modelValue'], template: '<div v-if="modelValue"><slot /></div>' },
   'v-card': { template: '<section><slot /></section>' },
@@ -92,6 +99,8 @@ async function mountManager() {
 
 describe('WorkspaceRuntimeManager', () => {
   beforeEach(() => {
+    mocks.permission.mockReturnValue(true)
+    mocks.slots.mockResolvedValue([])
     mocks.listHosts.mockResolvedValue({ data: [host] })
     mocks.listPools.mockResolvedValue({ data: [{ id: 'pool-id', name: 'runtime-pool-a' }] })
     mocks.listTargets.mockResolvedValue({ data: { nodes: [], node_groups: [] } })
@@ -130,5 +139,31 @@ describe('WorkspaceRuntimeManager', () => {
       'error',
     )
     expect(mocks.revokeHost).toHaveBeenCalledWith('host-id', 'Runtime Host revoked by administrator')
+  })
+})
+
+
+describe('workspace runtime plugin contribution permissions', () => {
+  beforeEach(() => { vi.clearAllMocks() })
+  const contribution = { plugin_id: 'sample-workspace', slot_id: 'settings.workspace-runtime.environment-images',
+    component_path: 'Environment.vue', component_path_url: '/api/plugins/sample-workspace/static/Environment.vue',
+    required_permissions: ['sample.environment.manage'], props_schema: {}, slot_priority: 50 }
+  it('shows the environment only to an authorized caller, without querying host APIs', async () => {
+    mocks.permission.mockImplementation(code => code === 'sample.environment.manage')
+    mocks.slots.mockResolvedValue([contribution])
+    const wrapper = await mountManager()
+    expect(wrapper.text()).toContain('workspaceRuntime.tabs.images')
+    expect(wrapper.find('[data-testid="environment-slot"]').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('workspaceRuntime.tabs.hosts')
+    expect(mocks.listHosts).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+  it('hides unauthorized or disabled contributions while retaining host inventory', async () => {
+    mocks.permission.mockImplementation(code => code === 'runtime.manage')
+    mocks.slots.mockResolvedValue([contribution])
+    const wrapper = await mountManager()
+    expect(wrapper.text()).not.toContain('workspaceRuntime.tabs.images')
+    expect(wrapper.text()).toContain('workspaceRuntime.tabs.hosts')
+    wrapper.unmount()
   })
 })

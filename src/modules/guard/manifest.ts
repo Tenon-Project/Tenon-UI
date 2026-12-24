@@ -33,6 +33,8 @@ export const guardModule = defineModule({
         settingsEmbed: {
           order: 70,
           section: 'host',
+          group: 'approval',
+          preferred: true,
           titleKey: 'routes.guardSettings',
           permission: 'guard.policy.manage',
           component: () => import('../../views/guard/GuardSettingsEmbed.vue'),

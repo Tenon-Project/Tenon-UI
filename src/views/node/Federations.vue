@@ -22,6 +22,7 @@
     <section class="sm-panel">
       <div class="sm-panel__body">
         <v-data-table
+          class="sm-list-table--page"
           :headers="headers"
           :items="federations"
           hide-no-data

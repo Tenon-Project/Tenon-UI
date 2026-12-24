@@ -93,6 +93,77 @@
   overflow-x: auto;
 }
 
+/* Primary page lists reserve a real scrolling body with pagination pinned below it.
+   Compact embedded tables intentionally keep their natural height. */
+.sm-list-table--page,
+.sm-list-table--page-frame {
+  display: flex;
+  flex-direction: column;
+  block-size: var(--sm-page-table-height, max(280px, calc(100dvh - 280px)));
+  min-block-size: 0;
+}
+
+.sm-list-table--page > .v-table__wrapper {
+  flex: 1 1 0;
+  min-block-size: 0;
+  max-block-size: none;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+
+.sm-list-table--page > .v-table__wrapper > table > thead > tr > th,
+.sm-page-table__body.v-table > .v-table__wrapper > table > thead > tr > th,
+.sm-page-table__body > .v-table > .v-table__wrapper > table > thead > tr > th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+}
+
+/* Native table wrappers use the same scroll region without a Vuetify wrapper. */
+.sm-list-table--page:has(> table) {
+  display: block;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+.sm-list-table--page > table > thead > tr > th,
+.sm-page-table__body > table > thead > tr > th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+}
+
+.sm-list-table--page > .v-data-table-footer {
+  flex: 0 0 auto;
+}
+
+.sm-list-table--page-frame > .sm-page-table__body {
+  flex: 1 1 0;
+  min-block-size: 0;
+  overflow: auto;
+  align-content: start;
+}
+
+.sm-page-table__body.v-table,
+.sm-page-table__body > .v-table,
+.sm-page-table__body > .v-card > .v-table {
+  display: flex;
+  flex-direction: column;
+  block-size: 100%;
+  min-block-size: 0;
+}
+
+.sm-page-table__body.v-table > .v-table__wrapper,
+.sm-page-table__body > .v-table > .v-table__wrapper,
+.sm-page-table__body > .v-card > .v-table > .v-table__wrapper {
+  flex: 1 1 0;
+  overflow: auto;
+  min-block-size: 0;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+
 .sm-list-table th {
   white-space: nowrap;
 }
@@ -127,6 +198,7 @@
     z-index: 1;
   }
   .sm-list-table--pinned-actions .v-table__wrapper > table > thead > tr > th:last-child {
+    z-index: 3;
     background: var(--sm-table-header-background, rgb(var(--v-theme-surface)));
   }
   .sm-list-table--pinned-actions .v-table__wrapper > table > tbody > tr > td:last-child {

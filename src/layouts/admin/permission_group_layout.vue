@@ -165,7 +165,8 @@ watch(search, (val) => {
           />
         </div>
 
-        <v-card variant="outlined" :loading="loading">
+        <div class="sm-list-table--page-frame">
+        <v-card variant="outlined" :loading="loading" class="sm-page-table__body">
           <v-table class="permission-groups-table" density="comfortable">
             <thead>
               <tr>
@@ -243,6 +244,7 @@ watch(search, (val) => {
           :total-visible="6"
           class="mt-3"
         />
+        </div>
       </v-window-item>
 
       <v-window-item v-if="!isSimpleMode" value="tracks">

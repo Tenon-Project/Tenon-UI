@@ -103,6 +103,7 @@ const runtimeSettings = {
   challenge_ttl_seconds: 600,
   offline_ticket_ttl_seconds: 900,
   cooldown_default_seconds: 5,
+  personal_approval_force_mfa: false,
   agent_risk_bump: true,
   grant_suggest_threshold: 3,
   nudge_interval_minutes: 60,
@@ -197,6 +198,67 @@ test('审批设置加载并保存运行期参数', async ({ page }) => {
 
   await page.goto('/guard/settings')
   await expect(page.getByText('运行期参数')).toBeVisible()
+  const toggle = page.locator('[data-test="personal-approval-force-mfa"]')
+  const checkbox = toggle.getByRole("checkbox")
+  await expect(toggle).toBeVisible()
+  await expect(checkbox).not.toBeChecked()
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 900 })
+    await toggle.scrollIntoViewIfNeeded()
+    await expect(toggle).toBeVisible()
+    const fields = await page.locator('.guard-settings__runtime-grid .v-text-field .v-field').evaluateAll(elements =>
+      elements.map(element => {
+        const box = element.getBoundingClientRect()
+        return { height: box.height, bottom: box.bottom }
+      }),
+    )
+    expect(fields).toHaveLength(5)
+    expect(fields[0].height).toBeCloseTo(48, 0)
+    for (const field of fields) expect(field.height).toBeCloseTo(fields[0].height, 0)
+    const geometry = await toggle.evaluate(el => {
+      const b = el.getBoundingClientRect()
+      const label = el.querySelector(".v-label")?.getBoundingClientRect()
+      const hint = el.querySelector(".v-messages")?.getBoundingClientRect()
+      return { left: b.left, right: b.right, top: b.top, viewport: innerWidth, label: label && { left: label.left, right: label.right }, hint: hint && { left: hint.left, right: hint.right } }
+    })
+    console.log(JSON.stringify({ width, geometry, fields }))
+    expect(geometry.top).toBeGreaterThan(Math.max(...fields.map(field => field.bottom)))
+    expect(geometry.left).toBeGreaterThanOrEqual(0)
+    expect(geometry.right).toBeLessThanOrEqual(width + 1)
+    expect(geometry.label?.right ?? width+10).toBeLessThanOrEqual(width+1)
+    expect(geometry.hint?.right ?? width+10).toBeLessThanOrEqual(width+1)
+    const risk = page.locator('.guard-settings__risk-grid')
+    await risk.scrollIntoViewIfNeeded()
+    const riskGeometry = await risk.evaluate(container => {
+      const select = container.querySelector('.v-select .v-field')!
+      const switches = [...container.querySelectorAll('.v-switch')].map(el =>
+        ({ thumb: el.querySelector('.v-switch__thumb')!, label: el.querySelector('.v-label')! })),
+      rect = (el: Element) => {
+        const b = el.getBoundingClientRect()
+        return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, centerY: (b.top + b.bottom) / 2, height: b.height }
+      }
+      return { select: rect(select), switches: switches.map(x => ({ thumb: rect(x.thumb), label: rect(x.label) })) }
+    })
+    console.log(JSON.stringify({ width, riskGeometry }))
+    expect(riskGeometry.switches).toHaveLength(2)
+    if (width > 320) {
+      for (const { thumb, label } of riskGeometry.switches) {
+        expect(Math.abs(thumb.centerY - riskGeometry.select.centerY)).toBeLessThanOrEqual(1)
+        expect(Math.abs(label.centerY - riskGeometry.select.centerY)).toBeLessThanOrEqual(1)
+      }
+    } else {
+      for (const { thumb, label } of riskGeometry.switches) {
+        expect(thumb.left).toBeGreaterThanOrEqual(0)
+        expect(label.right).toBeLessThanOrEqual(width + 1)
+      }
+      expect(riskGeometry.switches[0].thumb.top).toBeGreaterThan(riskGeometry.select.bottom)
+      expect(riskGeometry.switches[1].thumb.top).toBeGreaterThan(riskGeometry.switches[0].label.bottom)
+    }
+    await page.screenshot({ path: test.info().outputPath(`personal-approval-risk-alignment-${width}.png`) })
+  }
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await checkbox.check()
+  await expect(checkbox).toBeChecked()
   const receiptTtl = page.getByLabel('回执有效期（秒）')
   await expect(receiptTtl).toHaveValue('300')
   await receiptTtl.fill('600')
@@ -207,6 +269,7 @@ test('审批设置加载并保存运行期参数', async ({ page }) => {
   await dialog.getByRole('button', { name: '确定' }).click()
   await expect.poll(() => saved?.receipt_ttl_seconds).toBe(600)
   expect(saved?.step_up_code).toBe('123456')
+  expect(saved?.personal_approval_force_mfa).toBe(true)
 })
 
 test('AI 语义评估的供应商与模型使用联动下拉并随保存提交', async ({ page }) => {

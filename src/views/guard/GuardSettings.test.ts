@@ -118,6 +118,7 @@ function runtimeSettings(overrides: Record<string, unknown> = {}) {
     challenge_ttl_seconds: 600,
     offline_ticket_ttl_seconds: 900,
     cooldown_default_seconds: 10,
+    personal_approval_force_mfa: false,
     agent_risk_bump: false,
     grant_suggest_threshold: 3,
     nudge_interval_minutes: 30,
@@ -232,6 +233,24 @@ describe('GuardSettings AI semantic assessment', () => {
     expect(api.guardUpdateRuntimeSettings).toHaveBeenCalledWith(expect.objectContaining({
       shell_ai_connector: 'deepseek',
       shell_ai_model: 'deepseek-chat',
+      step_up_code: '123456',
+    }))
+  })
+
+  it('shows the personal approval MFA switch off by default and saves it with step-up', async () => {
+    const wrapper = mountSettings()
+    await flushPromises()
+    const toggle = wrapper.find('[data-test="personal-approval-force-mfa"]')
+    expect((toggle.element as HTMLInputElement).checked).toBe(false)
+    await toggle.setValue(true)
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    await findInputByLabel(wrapper, '二次验证码').setValue('123456')
+    const confirmButton = wrapper.find('.v-dialog').findAll('button').find((button) => button.text() === '确定')
+    await confirmButton!.trigger('click')
+    await flushPromises()
+    expect(api.guardUpdateRuntimeSettings).toHaveBeenCalledWith(expect.objectContaining({
+      personal_approval_force_mfa: true,
       step_up_code: '123456',
     }))
   })

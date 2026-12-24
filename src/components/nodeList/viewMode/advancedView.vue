@@ -120,7 +120,7 @@ export default defineComponent({
       <v-btn size="small" variant="text" @click="select = []">{{ $t('node.list.bulk.clear') }}</v-btn>
     </div>
   </div>
-  <v-table class="node-table">
+  <v-table class="node-table sm-list-table--page">
     <thead>
     <tr>
       <th class="node-table__check"></th>

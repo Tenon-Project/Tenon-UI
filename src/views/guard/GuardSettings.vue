@@ -58,7 +58,7 @@
         <v-card-title>{{ t('guard.settings.runtimeTitle') }}</v-card-title>
         <v-card-text>
           <v-form ref="formRef" @submit.prevent="save">
-            <div class="guard-settings__grid">
+            <div class="guard-settings__grid guard-settings__runtime-grid">
               <v-text-field
                 v-model.number="form.receipt_ttl_seconds"
                 type="number"
@@ -107,6 +107,16 @@
                 :label="t('guard.settings.grantSuggest')"
                 variant="outlined"
               />
+              <v-switch
+                v-if="settings.preset === 'personal'"
+                v-model="form.personal_approval_force_mfa"
+                :label="t('guard.settings.personalApprovalForceMfa')"
+                :hint="t('guard.settings.personalApprovalForceMfaHint')"
+                color="primary"
+                persistent-hint
+                data-test="personal-approval-force-mfa"
+                class="guard-settings__runtime-mfa"
+              />
               <template v-if="settings.preset !== 'personal'">
                 <v-text-field
                   v-model.number="form.nudge_interval_minutes"
@@ -132,7 +142,7 @@
 
             <v-divider class="my-4" />
             <div class="text-subtitle-1 mb-2">{{ t('guard.settings.shellTitle') }}</div>
-            <div class="guard-settings__grid">
+            <div class="guard-settings__grid guard-settings__risk-grid">
               <v-select
                 v-model="form.shell_danger_command_mode"
                 :items="shellModeItems"
@@ -511,6 +521,7 @@ const settings = reactive<GuardRuntimeSettings>({
   challenge_ttl_seconds: 600,
   offline_ticket_ttl_seconds: 900,
   cooldown_default_seconds: 10,
+  personal_approval_force_mfa: false,
   agent_risk_bump: false,
   grant_suggest_threshold: 3,
   nudge_interval_minutes: 30,
@@ -846,6 +857,18 @@ onMounted(load)
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 16px;
+}
+.guard-settings__runtime-grid {
+  align-items: start;
+}
+.guard-settings__runtime-mfa {
+  grid-column: 1 / -1;
+}
+.guard-settings__risk-grid {
+  align-items: start;
+}
+.guard-settings__risk-grid :deep(.v-switch .v-selection-control) {
+  min-height: 48px;
 }
 .guard-settings__select {
   min-width: 220px;

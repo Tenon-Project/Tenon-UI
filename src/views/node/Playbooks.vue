@@ -48,6 +48,7 @@
         <v-window v-model="activeTab" class="playbook-window">
           <v-window-item value="templates">
             <v-data-table
+              class="sm-list-table--page"
               :headers="templateHeaders"
               :items="templates"
               hide-no-data
@@ -95,6 +96,7 @@
 
           <v-window-item value="playbooks">
             <v-data-table
+              class="sm-list-table--page"
               :headers="playbookHeaders"
               :items="playbooks"
               hide-no-data

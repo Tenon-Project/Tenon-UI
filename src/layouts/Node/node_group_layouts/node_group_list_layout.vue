@@ -114,6 +114,8 @@ watch(currentPage, (val: number) => {
     @action:search="args => {search=args}"
     :search="search"
   />
+  <div class="sm-list-table--page-frame">
+    <div class="sm-page-table__body">
   <node_group_list
     :value="groupListData"
     :can-edit="canEdit"
@@ -121,6 +123,7 @@ watch(currentPage, (val: number) => {
     @action:show_info="id => openDetail(id)"
     @action:edit="id => { if (canEdit) { editGroupState.id = id; editGroupState.flag = true } }"
   />
+    </div>
   <v-pagination
     v-if="maxPage > 1"
     v-model="currentPage"
@@ -130,6 +133,7 @@ watch(currentPage, (val: number) => {
     density="comfortable"
     class="group-list-pagination"
   />
+  </div>
   <div class="dialogs">
     <create-group
       v-if="canEdit"

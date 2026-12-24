@@ -14,7 +14,7 @@ export const workersModule = defineModule({
       meta: {
         titleKey: 'routes.workerDLQ',
         permission: 'plugin.manage',
-        menu: { id: 'admin.workerDLQ', icon: 'mdi-alert-octagon-outline', order: 94, section: 'system' },
+        menu: { id: 'admin.workerDLQ', icon: 'mdi-alert-octagon-outline', order: 81, section: 'system' },
       },
     },
   ],

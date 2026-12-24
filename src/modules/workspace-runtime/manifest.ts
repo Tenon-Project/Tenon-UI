@@ -16,6 +16,9 @@ export const workspaceRuntimeModule = defineModule({
       settingsEmbed: {
         order: 75,
         section: 'host',
+          group: 'runtime_resources',
+          preferred: true,
+          contributionSlot: 'settings.workspace-runtime.environment-images',
         titleKey: 'workspaceRuntime.title',
         permission: 'runtime.manage',
         component: () => import('../../components/workspaceRuntime/WorkspaceRuntimeManager.vue'),

@@ -25,6 +25,7 @@
       <v-window-item v-for="item in tabs" :key="item.value" :value="item.value">
         <template v-if="item.value === 'grants'">
           <v-data-table-server
+            class="sm-list-table--page"
             :headers="grantHeaders"
             :items="grants"
             :items-length="grants.length"
@@ -70,6 +71,7 @@
 
         <template v-else-if="item.value === 'confirmations'">
           <v-data-table-server
+            class="sm-list-table--page"
             :headers="confirmationHeaders"
             :items="confirmations"
             :items-length="confirmations.length"
@@ -135,6 +137,7 @@
             </v-btn>
           </div>
           <v-data-table-server
+            class="sm-list-table--page"
             v-model:page="page"
             v-model:items-per-page="pageSize"
             v-model="selectedRequests"

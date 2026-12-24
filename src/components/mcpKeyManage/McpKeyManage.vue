@@ -532,10 +532,10 @@ onMounted(() => {
             </v-btn>
         </v-alert>
 
-        <template v-else>
+        <div v-else class="sm-list-table--page-frame">
             <v-data-table-server
                 v-model:expanded="expanded"
-                class="mcp-key-manage__table"
+                class="mcp-key-manage__table sm-page-table__body"
                 density="comfortable"
                 :headers="headers"
                 :items="items"
@@ -660,7 +660,7 @@ onMounted(() => {
                     @update:model-value="loadList()"
                 />
             </div>
-        </template>
+        </div>
 
         <v-dialog v-model="createOpen" max-width="680" persistent>
             <v-card>

@@ -50,13 +50,18 @@ const EXTENSION_LANGUAGE_MAP: Readonly<Record<string, EditorLanguage>> = Object.
   psd1: 'powershell',
   json: 'json',
   jsonc: 'json',
+  jsonl: 'json',
   yaml: 'yaml',
   yml: 'yaml',
   py: 'python',
+  pyi: 'python',
   js: 'javascript',
+  jsx: 'javascript',
   mjs: 'javascript',
   cjs: 'javascript',
   ts: 'typescript',
+  mts: 'typescript',
+  cts: 'typescript',
   tsx: 'typescript',
   md: 'markdown',
   markdown: 'markdown',
@@ -123,6 +128,7 @@ export function detectLanguageFromPath(path: string): EditorLanguage {
 
   const byFilename = FILENAME_LANGUAGE_MAP[filename]
   if (byFilename) return byFilename
+  if (filename.startsWith('dockerfile.')) return 'dockerfile'
 
   const dotIndex = filename.lastIndexOf('.')
   if (dotIndex <= 0 || dotIndex === filename.length - 1) {

@@ -1,6 +1,37 @@
 import { defineConfig, devices } from '@playwright/test'
+import { existsSync, readdirSync } from 'node:fs'
+import { basename, join, resolve } from 'node:path'
+
+function pluginE2eProjects() {
+  const repo = resolve(__dirname, '..')
+  const roots = [join(repo, 'src/plugins'), join(repo, 'plugins')]
+  const dirs: string[] = []
+  const discover = (parent: string, depth: number) => {
+    if (!existsSync(parent)) return
+    for (const entry of readdirSync(parent, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name.startsWith('.')) continue
+      const candidate = join(parent, entry.name)
+      if (existsSync(join(candidate, 'plugin.yaml'))) {
+        const testDir = join(candidate, 'tests/e2e')
+        if (existsSync(testDir) && readdirSync(testDir).some(name => name.endsWith('.spec.ts'))) {
+          dirs.push(testDir)
+        }
+        continue
+      }
+      if (depth > 0) discover(candidate, depth - 1)
+    }
+  }
+  roots.forEach(root => discover(root, 1))
+  return dirs.sort().map(testDir => ({
+    name: `chromium:${basename(resolve(testDir, '../..'))}`,
+    testDir,
+    testMatch: '**/*.spec.ts',
+    use: { ...devices['Desktop Chrome'] },
+  }))
+}
 
 export default defineConfig({
+  tsconfig: resolve(__dirname, 'tsconfig.playwright-plugin.json'),
   testMatch: [
     'tests/e2e/**/*.spec.ts',
     'tests/security/plugin-runtime.spec.ts',
@@ -33,5 +64,6 @@ export default defineConfig({
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
     },
+    ...pluginE2eProjects(),
   ],
 })

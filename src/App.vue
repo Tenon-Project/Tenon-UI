@@ -41,7 +41,7 @@
 </template>
 
 <script setup lang="ts">
-import {computed, onBeforeUnmount, ref, watch} from "vue";
+import {computed, onBeforeUnmount, onMounted, ref, watch} from "vue";
 import {useRoute, useRouter} from "vue-router";
 import LayoutsHeader from "@/layouts/default/Header.vue";
 import AuthLayout from "@/layouts/AuthLayout.vue";
@@ -53,6 +53,14 @@ import AgentChatDock from "@/views/agent/AgentChatDock.vue";
 import {hasPermission} from "@/shared/session/user";
 import {useAgentPreferences} from "@/views/agent/composables/useAgentPreferences";
 import { MOTION_DURATION } from "@/shared/motion/tokens";
+import { observePageTables } from "@/shared/layout/pageTables";
+
+let stopPageTables: (() => void) | undefined
+onMounted(() => {
+  const main = document.querySelector<HTMLElement>('.app-main')
+  if (main) stopPageTables = observePageTables(main)
+})
+onBeforeUnmount(() => stopPageTables?.())
 
 const route = useRoute()
 const router = useRouter()

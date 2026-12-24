@@ -329,7 +329,7 @@ export const PluginSchemaForm = defineComponent({
   },
 })
 
-export { PluginCodeEditor, PluginJsonEditor, PluginYamlEditor } from './pluginCodeEditor'
+export { PluginCodeEditor, PluginJsonEditor, PluginYamlEditor, detectPluginEditorLanguage, tokenizePluginCodeLines } from './pluginCodeEditor'
 
 export const PluginTaskProgress = defineComponent({
   name: 'PluginTaskProgress',

@@ -14,7 +14,7 @@ export const schedulerModule = defineModule({
       meta: {
         titleKey: 'routes.schedulerJobs',
         permission: 'plugin.manage',
-        menu: { id: 'admin.schedulerJobs', icon: 'mdi-calendar-clock', order: 95, section: 'system' },
+        menu: { id: 'admin.schedulerJobs', icon: 'mdi-calendar-clock', order: 80, section: 'system' },
       },
     },
   ],

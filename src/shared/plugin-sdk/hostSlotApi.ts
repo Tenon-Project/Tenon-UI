@@ -7,12 +7,14 @@ export interface HostSlotContribution {
   component_path: string
   component_path_url: string
   frontend_version?: string
+  frontend_dependencies?: string[]
   required_permissions: string[]
   props_schema: Record<string, unknown>
   slot_priority: number
 }
 
 export const RESERVED_HOST_SLOT_IDS = [
+  'settings.workspace-runtime.environment-images',
   'node.detail.tabs',
   'dashboard.sections',
   'group.detail.tabs',

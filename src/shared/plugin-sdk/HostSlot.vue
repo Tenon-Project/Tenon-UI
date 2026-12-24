@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { markRaw, onMounted, ref, watch } from 'vue'
+import { markRaw, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { hasPermission } from '@/shared/session/user'
 import { loadPluginVueComponent } from '@/scripts/plugins/runtimeLoader'
 import { fetchSlotContributions, isReservedHostSlotId, type HostSlotContribution } from './hostSlotApi'
 
@@ -12,34 +13,59 @@ interface LoadedContribution {
 const props = withDefaults(defineProps<{
   slotId: string
   props?: Record<string, unknown>
+  contributions?: HostSlotContribution[]
+  guardNavigation?: boolean
 }>(), {
   props: () => ({}),
 })
 
-const loaded = ref<LoadedContribution[]>([])
+const loaded = shallowRef<LoadedContribution[]>([])
+const leaveGuards = new Map<string, () => Promise<boolean>>()
+let requestVersion = 0
+function registerLeaveGuard(key: string, guard: (() => Promise<boolean>) | null) {
+  if (guard) leaveGuards.set(key, guard)
+  else leaveGuards.delete(key)
+}
+async function canLeaveSection() {
+  for (const guard of leaveGuards.values()) {
+    if (!await guard()) return false
+  }
+  return true
+}
+function componentProps(item: LoadedContribution) {
+  return props.guardNavigation
+    ? { ...props.props, registerCanLeave: (guard: (() => Promise<boolean>) | null) => registerLeaveGuard(item.key, guard) }
+    : props.props
+}
+
 const loading = ref(false)
 const failed = ref<{ pluginId: string; componentPath: string; message: string }[]>([])
 
 async function loadSlot() {
+  const version = ++requestVersion
   loaded.value = []
   failed.value = []
   if (!props.slotId || !isReservedHostSlotId(props.slotId)) return
 
   loading.value = true
   try {
-    const contributions = await fetchSlotContributions(props.slotId)
+    const contributions = props.contributions ?? await fetchSlotContributions(props.slotId)
+    if (version !== requestVersion) return
     const next: LoadedContribution[] = []
     for (const contribution of contributions) {
+      if (contribution.slot_id !== props.slotId || !contribution.required_permissions.every(permission => hasPermission(permission))) continue
       try {
         const component = markRaw(
           await loadPluginVueComponent(contribution.plugin_id, contribution.component_path, contribution),
         )
+        if (version !== requestVersion) return
         next.push({
           contribution,
           component,
           key: `${contribution.plugin_id}::${contribution.component_path}`,
         })
       } catch (error: any) {
+        if (version !== requestVersion) return
         failed.value.push({
           pluginId: contribution.plugin_id,
           componentPath: contribution.component_path,
@@ -47,18 +73,16 @@ async function loadSlot() {
         })
       }
     }
-    loaded.value = next
+    if (version === requestVersion) loaded.value = next
   } finally {
-    loading.value = false
+    if (version === requestVersion) loading.value = false
   }
 }
 
 onMounted(loadSlot)
-watch(() => props.slotId, loadSlot)
-
-defineExpose({
-  reload: loadSlot,
-})
+watch(() => [props.slotId, props.contributions], loadSlot)
+onBeforeUnmount(() => { requestVersion++; leaveGuards.clear() })
+defineExpose({ reload: loadSlot, canLeaveSection })
 </script>
 
 <template>
@@ -67,9 +91,11 @@ defineExpose({
       v-for="item in loaded"
       :key="item.key"
       :is="item.component"
-      v-bind="props.props"
+      v-bind="componentProps(item)"
     />
-    <slot v-if="loaded.length === 0 && !loading" name="empty" />
+    <slot v-if="loading" name="loading" />
+    <slot v-else-if="failed.length" name="error" />
+    <slot v-else-if="loaded.length === 0" name="empty" />
   </div>
 </template>
 

@@ -1383,7 +1383,8 @@ watch(() => buildForm.value.build_context_version_id, (versionId) => {
           </v-tooltip>
         </div>
 
-        <div class="container-images-table">
+        <div class="sm-list-table--page-frame">
+        <div class="container-images-table sm-page-table__body">
           <v-table class="sm-list-table">
             <thead>
             <tr>
@@ -1555,6 +1556,7 @@ watch(() => buildForm.value.build_context_version_id, (versionId) => {
           :total-visible="6"
           rounded="circle"
         />
+        </div>
       </div>
     </section>
       </v-window-item>
@@ -1573,7 +1575,7 @@ watch(() => buildForm.value.build_context_version_id, (versionId) => {
             </div>
 
             <div class="container-images-table">
-              <v-table class="sm-list-table">
+              <v-table class="sm-list-table sm-list-table--page">
                 <thead>
                 <tr>
                   <th class="text-left">{{ t('containerImages.registryAccount.name') }}</th>

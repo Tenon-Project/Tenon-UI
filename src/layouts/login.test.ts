@@ -616,6 +616,8 @@ describe('login layout', () => {
     const authManifest = readFileSync('src/modules/auth/manifest.ts', 'utf8')
     expect(styles).toContain('.v-application.v-theme--dark .auth-page')
     expect(styles).not.toContain(':deep(.v-theme--dark)')
+    expect(styles).not.toContain('.auth-field :deep(')
+    expect(styles).toContain('.auth-field .v-field--focused')
     expect(styles).not.toContain('backdrop-filter')
     expect(authManifest).toMatch(/name:\s*'login'[\s\S]*?hide_app_bar:\s*true/)
     expect(authManifest).toMatch(/name:\s*'forgotPassword'[\s\S]*?hide_app_bar:\s*true/)

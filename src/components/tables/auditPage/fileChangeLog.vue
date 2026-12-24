@@ -114,6 +114,8 @@ export default defineComponent({
     @search:input="handleFilterChange"
     @option:click="handleFilterChange"
   />
+  <div class="sm-list-table--page-frame">
+    <div class="sm-page-table__body">
   <v-table class="sm-list-table" density="compact" v-if="table.length > 0">
     <thead>
     <tr>
@@ -150,6 +152,7 @@ export default defineComponent({
     </tbody>
   </v-table>
   <not-data v-else/>
+    </div>
   <v-pagination
     v-model="currentPage"
     v-if="maxPage > 1"
@@ -159,6 +162,7 @@ export default defineComponent({
     next-icon="mdi:mdi-menu-right"
     rounded="circle"
   ></v-pagination>
+  </div>
 </template>
 
 <style scoped>

@@ -23,7 +23,7 @@ const optionLabel = (group: string, value: string) => {
 </script>
 
 <template>
-  <v-data-table :headers="headers" :items="rows" :loading="loading" item-value="id" density="comfortable" class="runtime-table">
+  <v-data-table :headers="headers" :items="rows" :loading="loading" item-value="id" density="comfortable" class="runtime-table sm-list-table--page">
     <template #item.target_kind="{ item }"><v-chip size="small" variant="tonal">{{ optionLabel('target', item.target_kind) }}</v-chip></template>
     <template #item.security_mode="{ item }"><v-chip size="small" :color="item.security_mode === 'hostile_multi_tenant' ? 'warning' : 'info'" variant="tonal">{{ optionLabel('security', item.security_mode) }}</v-chip></template>
     <template #item.storage_mode="{ item }"><v-chip size="small" variant="tonal">{{ optionLabel('storage', item.storage_mode) }}</v-chip></template>

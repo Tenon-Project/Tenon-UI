@@ -44,6 +44,7 @@
         <v-window v-model="activeTab" class="drift-window">
           <v-window-item value="profiles">
             <v-data-table
+              class="sm-list-table--page"
               :headers="profileHeaders"
               :items="profiles"
               hide-no-data
@@ -116,6 +117,7 @@
               {{ $t('drift.warnings.orphanedProfiles') }}
             </v-alert>
             <v-data-table
+              class="sm-list-table--page"
               :headers="orphanedProfileHeaders"
               :items="orphanedProfiles"
               hide-no-data
@@ -187,6 +189,7 @@
 
           <v-window-item value="runs">
             <v-data-table
+              class="sm-list-table--page"
               :headers="runHeaders"
               :items="runs"
               hide-no-data

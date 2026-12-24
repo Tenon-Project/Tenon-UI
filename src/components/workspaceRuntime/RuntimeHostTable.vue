@@ -30,7 +30,7 @@ const cpuCores = (value: number) => t('workspaceRuntime.fields.cpuUnit', { value
 </script>
 
 <template>
-  <v-data-table :headers="headers" :items="rows" :loading="loading" item-value="id" density="comfortable" class="runtime-table">
+  <v-data-table :headers="headers" :items="rows" :loading="loading" item-value="id" density="comfortable" class="runtime-table sm-list-table--page">
     <template #item.host_kind="{ item }">
       <div class="runtime-table__kind">
         <v-chip size="small" variant="tonal">{{ optionLabel('hostKind', item.host_kind) }}</v-chip>

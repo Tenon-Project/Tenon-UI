@@ -83,7 +83,7 @@
       hide-no-data
       item-value="job_id"
       density="comfortable"
-      class="scheduler-jobs-table"
+      class="scheduler-jobs-table sm-list-table--page"
     >
       <template #thead="{ columns, items: visibleRows }">
         <AppTableState

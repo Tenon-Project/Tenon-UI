@@ -2,6 +2,9 @@
 import { ref, computed, nextTick, onBeforeMount, watch, onBeforeUnmount, shallowRef, defineAsyncComponent } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { fetchSlotContributions, type HostSlotContribution } from '@/shared/plugin-sdk/hostSlotApi'
+import bus from 'vue3-eventbus'
+import busConstant from '@/scripts/constant/bus_constant'
 import { hasPermission } from "@/shared/session/user"
 import message from "@/scripts/utils/message.js"
 import dialogs from "@/scripts/utils/dialogs"
@@ -344,9 +347,28 @@ interface SettingsEmbedSection {
   view: ReturnType<typeof defineAsyncComponent>
   /** 可选可见性权限码：声明后仅持有该权限的会话可见本导航项。 */
   permission?: string | string[]
+  group?: string
+  preferred?: boolean
+  contributionSlot?: string
 }
 
 const allEmbedSections = shallowRef<SettingsEmbedSection[]>([])
+const slotContributions = shallowRef<Record<string, HostSlotContribution[]>>({})
+let slotRequestVersion = 0
+async function refreshEmbedSlots() {
+  const version = ++slotRequestVersion
+  const slots = [...new Set(allEmbedSections.value.map(section => section.contributionSlot).filter(Boolean))] as string[]
+  const entries = await Promise.all(slots.map(async slot => [slot, await fetchSlotContributions(slot)] as const))
+  if (version === slotRequestVersion) slotContributions.value = Object.fromEntries(entries)
+}
+function visibleEmbedContributions(section: SettingsEmbedSection) {
+  return (slotContributions.value[section.contributionSlot || ''] || []).filter(
+    contribution => contribution.required_permissions.every(permission => hasPermission(permission)),
+  )
+}
+function embedProps(section: SettingsEmbedSection) {
+  return section.contributionSlot ? { slotContributions: visibleEmbedContributions(section) } : {}
+}
 
 /**
  * 扫描路由表，收集声明了 meta.settingsEmbed 的嵌入分区，
@@ -374,6 +396,9 @@ function collectEmbedSections(): void {
       titleKey,
       order: Number.isFinite(Number(embed.order)) ? Number(embed.order) : 900,
       section: String(embed.section || 'other'),
+      group: typeof embed.group === 'string' ? embed.group : undefined,
+      preferred: embed.preferred === true,
+      contributionSlot: typeof embed.contributionSlot === 'string' ? embed.contributionSlot : undefined,
       view: defineAsyncComponent(resolver as () => Promise<never>),
       permission: Array.isArray(embed.permission)
         ? embed.permission.filter((code): code is string => typeof code === 'string' && !!code.trim())
@@ -381,14 +406,16 @@ function collectEmbedSections(): void {
     })
   }
   allEmbedSections.value = collected.sort((a, b) => a.order - b.order)
+  void refreshEmbedSlots()
 }
 
 /** 当前会话可见的嵌入分区（中性权限过滤，宿主不感知具体模块）。 */
 const embedSections = computed<SettingsEmbedSection[]>(() =>
   allEmbedSections.value.filter((section) =>
-    Array.isArray(section.permission)
+    (Array.isArray(section.permission)
       ? section.permission.some(code => hasPermission(code))
-      : !section.permission || hasPermission(section.permission)),
+      : !section.permission || hasPermission(section.permission))
+      || visibleEmbedContributions(section).length > 0),
 )
 
 /** 声明非插件分区的内嵌功能归入上方核心设置导航。 */
@@ -409,18 +436,21 @@ interface HostSidebarItem {
 
 /** 核心区侧栏条目 = 宿主设置分组 + 核心内嵌分区，按 order 统一排序。 */
 const hostNavItems = computed<HostSidebarItem[]>(() => {
-  const items: HostSidebarItem[] = [
-    ...hostNavGroups.value.map(group => ({
-      key: group.key,
-      order: group.order,
-      label: navTitle(group),
-    })),
-    ...hostEmbedSections.value.map(embed => ({
-      key: embed.key,
-      order: embed.order,
-      label: embedTitle(embed),
-    })),
-  ]
+  const items: HostSidebarItem[] = hostNavGroups.value
+    .filter(group => group.key !== 'screen' || !hostNavGroups.value.some(item => item.key === 'node_ops'))
+    .map(group => ({ key: group.key, order: group.order, label: navTitle(group) }))
+  for (const embed of hostEmbedSections.value) {
+    if (embed.group) {
+      if (!items.some(item => item.key === embed.group)) {
+        items.push({ key: embed.group, order: embed.order, label: embedTitle(embed) })
+      }
+    } else {
+      items.push({ key: embed.key, order: embed.order, label: embedTitle(embed) })
+    }
+  }
+  if (hasPluginNavItems.value && !items.some(item => item.key === 'plugin')) {
+    items.push({ key: 'plugin', order: 90, label: t('settings.nav.plugin') })
+  }
   return items.sort((a, b) => a.order - b.order)
 })
 
@@ -497,9 +527,9 @@ const sidebarSearchResults = computed<SidebarSearchResult[]>(() => {
           context: `${groupLabel} · ${sectionLabel}`,
           hint,
           icon: sidebarIconForKey(section.key),
-          targetSection: group.key,
-          sectionKey: section.key,
-          fieldKey: compositeKey,
+          targetSection: section.key === 'guard' && approvalEmbed.value ? approvalEmbed.value.key : group.key,
+          sectionKey: section.key === 'guard' && approvalEmbed.value ? '' : section.key,
+          fieldKey: section.key === 'guard' && approvalEmbed.value ? '' : compositeKey,
         })
       }
     }
@@ -716,6 +746,82 @@ const activePluginConfig = computed<SettingsPluginConfigEntry | null>(() =>
   pluginConfigEntries.value.find(entry => entry.key === activeSection.value) || null
 )
 
+const approvalEmbed = computed(() => hostEmbedSections.value.find(section => section.group === 'approval'))
+function sectionNavigationGroup(section: string | null): string {
+  if (!section) return ''
+  if (section === 'screen' && hostNavGroups.value.some(group => group.key === 'node_ops')) return 'node_ops'
+  if (section.startsWith('plugin.') || section.startsWith('plugin:') || pluginEmbedSections.value.some(embed => embed.key === section)) return 'plugin'
+  return hostEmbedSections.value.find(embed => embed.key === section)?.group || section
+}
+const activeNavigationGroup = computed(() => sectionNavigationGroup(activeSection.value))
+const settingNavList = shallowRef<{ $el?: HTMLElement } | HTMLElement | null>(null)
+async function revealActiveSettingGroup() {
+  await nextTick()
+  if (typeof window === 'undefined' || window.innerWidth > 960) return
+  const instance = settingNavList.value
+  const list = instance instanceof HTMLElement ? instance : instance?.$el
+  const selected = list?.querySelector<HTMLElement>('.v-list-item--active')
+  if (!list || !selected) return
+  const listBox = list.getBoundingClientRect()
+  const box = selected.getBoundingClientRect()
+  // Scroll only the horizontal list, not the settings page.
+  if (box.left < listBox.left || box.right > listBox.right) {
+    list.scrollLeft += (box.left + box.right - listBox.left - listBox.right) / 2
+  }
+}
+watch(activeNavigationGroup, revealActiveSettingGroup)
+
+interface GroupOption { key: string; label: string; preferred?: boolean }
+function optionsForGroup(group: string): GroupOption[] {
+  const options: GroupOption[] = []
+  const base = hostNavGroups.value.find(item => item.key === group)
+  if (base) {
+    const label = group === 'approval' && approvalEmbed.value ? t('settings.nav.legacyApproval')
+      : group === 'runtime_resources' ? t('settings.nav.storageDisks')
+      : group === 'editor_assist' ? t('settings.nav.editorAssistSection')
+      : group === 'node_ops' ? t('settings.nav.nodeMonitoring')
+      : group === 'plugin' ? t('settings.nav.pluginRuntime')
+      : navTitle(base)
+    options.push({ key: base.key, label })
+  }
+  if (group === 'node_ops' && hostNavGroups.value.some(item => item.key === 'screen')) {
+    options.push({ key: 'screen', label: t('settings.nav.screen') })
+  }
+  for (const embed of hostEmbedSections.value.filter(item => item.group === group)) {
+    options.push({ key: embed.key, label: embedTitle(embed), preferred: embed.preferred })
+  }
+  if (group === 'plugin') {
+    options.push(...pluginSettingSections.value.map(section => ({ key: section.key, label: navTitle(section) })))
+    options.push(...pluginEmbedSections.value.map(embed => ({ key: embed.key, label: embedTitle(embed) })))
+    options.push(...visiblePluginConfigEntries.value.map(entry => ({ key: entry.key, label: navTitle(entry) })))
+  }
+  return options
+}
+const activeGroupOptions = computed(() => optionsForGroup(activeNavigationGroup.value))
+function selectGroupOption(key: unknown) {
+  // Vuetify may emit a stale selected item during a group change while
+  // tab children are re-registered. Never treat that as navigation.
+  if (typeof key !== 'string' || !activeGroupOptions.value.some(option => option.key === key)) return
+  void requestSectionChange(key)
+}
+
+watch([embedSections, pluginConfigEntries], () => {
+  const key = activeSection.value
+  if (!key) return
+  const removedEmbed = key.startsWith('embed:') && !embedSections.value.some(section => section.key === key)
+  const removedConfig = key.startsWith('plugin:') && !pluginConfigEntries.value.some(entry => entry.key === key)
+  if (removedEmbed || removedConfig) {
+    activeSection.value = hostNavGroups.value[0]?.key || null
+  }
+})
+
+async function requestNavigationGroup(group: string) {
+  const options = optionsForGroup(group)
+  if (activeNavigationGroup.value === group) return
+  await requestSectionChange(options.find(item => item.preferred)?.key || options[0]?.key || group)
+}
+
+
 /** 预加载插件语言包：领域分组内的适配器与插件配置入口都依赖插件语言包翻译标题。 */
 function preloadPluginSectionI18n(): void {
   const items = [
@@ -774,7 +880,7 @@ const activeRenderSections = computed<RenderSection[]>(() => {
   const group = navGroups.value.find(item => item.key === current)
   if (group) {
     return group.sections
-      .filter(section => Boolean(schema.value?.[section.key]))
+      .filter(section => Boolean(schema.value?.[section.key]) && !(section.key === 'guard' && approvalEmbed.value))
       .map(section => ({ key: section.key, title: section.title, titleKey: section.titleKey }))
   }
   // 插件设置段以段键直选（作为"插件配置"组的组内条目），按段自身渲染
@@ -1681,7 +1787,17 @@ async function runSettingAction(action: ResolvedSettingAction) {
   }
 }
 
-onBeforeMount(() => { loadData(); loadPluginConfigs(); collectEmbedSections() })
+function onPluginsChanged() { loadPluginConfigs(); void refreshEmbedSlots() }
+onBeforeMount(() => {
+  loadData(); loadPluginConfigs(); collectEmbedSections()
+  bus.on(busConstant.UPDATE_PLUGIN_MENU, onPluginsChanged)
+  window.addEventListener('resize', revealActiveSettingGroup)
+})
+onBeforeUnmount(() => {
+  slotRequestVersion++
+  bus.off(busConstant.UPDATE_PLUGIN_MENU, onPluginsChanged)
+  window.removeEventListener('resize', revealActiveSettingGroup)
+})
 
 /** 把表单恢复到最近一次保存的快照，用于确认丢弃未保存修改。 */
 function restoreSavedSettings() {
@@ -1785,7 +1901,7 @@ onBeforeUnmount(() => {
           class="setting-sidebar__search-input"
         />
       </div>
-      <v-list nav bg-color="transparent" class="setting-sidebar__list" density="compact">
+      <v-list ref="settingNavList" nav bg-color="transparent" class="setting-sidebar__list" density="compact">
         <template v-if="normalizedSidebarSearch">
           <v-list-item
             v-for="result in sidebarSearchResults"
@@ -1818,74 +1934,40 @@ onBeforeUnmount(() => {
           <v-list-item
             v-for="item in hostNavItems"
             :key="item.key"
-            :active="activeSection === item.key"
+            :active="activeNavigationGroup === item.key"
             :value="item.key"
             :prepend-icon="sidebarIconForKey(item.key)"
-            @click="requestSectionChange(item.key)"
+            @click="requestNavigationGroup(item.key)"
             color="primary"
             rounded="lg"
             class="setting-sidebar__item"
           >
             <v-list-item-title class="text-body-2 font-weight-medium">{{ item.label }}</v-list-item-title>
           </v-list-item>
-          <template v-if="hasPluginNavItems">
-            <v-divider class="my-2 opacity-30 setting-sidebar__group-divider" />
-            <v-list-subheader class="text-caption text-medium-emphasis setting-sidebar__group-label">
-              {{ t('settings.pluginConfigs.groupTitle') }}
-            </v-list-subheader>
-            <v-list-item
-              v-for="section in pluginSettingSections"
-              :key="section.key"
-              :active="activeSection === section.key"
-              :value="section.key"
-              prepend-icon="mdi-puzzle-outline"
-              @click="requestSectionChange(section.key)"
-              color="primary"
-              rounded="lg"
-              class="setting-sidebar__item"
-            >
-              <v-list-item-title class="text-body-2 font-weight-medium">{{ navTitle(section) }}</v-list-item-title>
-            </v-list-item>
-            <!-- 显式归属 plugin_configs 的内嵌分区 -->
-            <v-list-item
-              v-for="embed in pluginEmbedSections"
-              :key="embed.key"
-              :active="activeSection === embed.key"
-              :value="embed.key"
-              prepend-icon="mdi-puzzle-outline"
-              @click="requestSectionChange(embed.key)"
-              color="primary"
-              rounded="lg"
-              class="setting-sidebar__item setting-sidebar__plugin-item"
-            >
-              <v-list-item-title class="text-body-2 font-weight-medium">{{ embedTitle(embed) }}</v-list-item-title>
-            </v-list-item>
-            <v-list-item
-              v-for="pluginConfig in visiblePluginConfigEntries"
-              :key="pluginConfig.key"
-              :value="pluginConfig.key"
-              :active="activeSection === pluginConfig.key"
-              prepend-icon="mdi-puzzle-outline"
-              @click="requestSectionChange(pluginConfig.key)"
-              color="primary"
-              rounded="lg"
-              class="setting-sidebar__item"
-            >
-              <v-list-item-title class="text-body-2 font-weight-medium">{{ navTitle(pluginConfig) }}</v-list-item-title>
-            </v-list-item>
-          </template>
+
         </template>
       </v-list>
     </v-sheet>
 
     <div ref="settingContentRef" class="setting-content">
+      <div v-if="activeGroupOptions.length > 1" class="settings-group-nav mx-auto w-100">
+        <v-select v-if="activeNavigationGroup === 'plugin'"
+          :model-value="activeSection" :items="activeGroupOptions" item-title="label" item-value="key"
+          :label="t('settings.nav.pluginConfigs')" variant="outlined" density="compact" hide-details
+          @update:model-value="selectGroupOption" />
+        <v-tabs v-else :key="activeNavigationGroup" :model-value="activeSection" :mandatory="false" color="primary" density="compact" show-arrows
+          :aria-label="hostNavItems.find(item => item.key === activeNavigationGroup)?.label || ''"
+          @update:model-value="selectGroupOption">
+          <v-tab v-for="option in activeGroupOptions" :key="option.key" :value="option.key">{{ option.label }}</v-tab>
+        </v-tabs>
+      </div>
       <!-- 内嵌分区：渲染由 meta.settingsEmbed 声明的专用内容组件 -->
       <div v-if="activeEmbedSection" class="settings-panel settings-panel--embed mx-auto w-100">
         <div class="settings-section-heading">
           <span class="settings-section-heading__title">{{ embedTitle(activeEmbedSection) }}</span>
         </div>
         <section class="setting-card setting-card--embed">
-          <component :is="activeEmbedSection.view" ref="embedView" />
+          <component :is="activeEmbedSection.view" ref="embedView" v-bind="embedProps(activeEmbedSection)" />
         </section>
       </div>
       <!-- 插件配置：渲染选中插件的 config_entry 组件 -->
@@ -2444,6 +2526,10 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.settings-group-nav { max-width: 1200px; min-width: 0; padding: 0 0 12px; }
+.settings-group-nav :deep(.v-tabs) { max-width: 100%; }
+.settings-group-nav :deep(.v-select) { max-width: 380px; }
+
 .setting-shell {
   display: flex;
   height: 100%;
