@@ -205,48 +205,19 @@
                 </v-chip>
               </header>
 
-              <div class="pp-group-card__meta">
-                <div class="pp-group-stat">
-                  <v-icon icon="mdi-server-network" size="16" class="pp-group-stat__icon" />
-                  <div class="pp-group-stat__content">
-                    <span class="pp-group-stat__primary">
-                      {{ $t('packageProxy.groups.mirrorCount', { count: group.mirror_count }) }}
-                    </span>
-                  </div>
+              <dl class="pp-group-card__meta">
+                <div v-for="entry in groupAddresses(group)" :key="entry.label" class="pp-group-address">
+                  <dt>{{ entry.label }}</dt>
+                  <dd>
+                    <span v-if="!entry.values.length">—</span>
+                    <code v-for="address in entry.values.slice(0, 3)" :key="address">{{ address }}</code>
+                    <details v-if="entry.values.length > 3">
+                      <summary>{{ t('packageProxy.groups.moreAddresses', { count: entry.values.length - 3 }) }}</summary>
+                      <code v-for="address in entry.values.slice(3)" :key="address">{{ address }}</code>
+                    </details>
+                  </dd>
                 </div>
-
-                <div class="pp-group-stat">
-                  <v-icon icon="mdi-link-variant" size="16" class="pp-group-stat__icon" />
-                  <div class="pp-group-stat__content">
-                    <span class="pp-group-stat__primary">
-                      {{ $t('packageProxy.groups.indexHostCount', { count: group.index_hosts.length }) }}
-                    </span>
-                    <span
-                      v-if="group.index_hosts.length"
-                      class="pp-group-stat__host"
-                      :title="group.index_hosts.join('\n')"
-                    >
-                      {{ group.index_hosts[0] }}
-                    </span>
-                  </div>
-                </div>
-
-                <div class="pp-group-stat">
-                  <v-icon icon="mdi-cloud-download-outline" size="16" class="pp-group-stat__icon" />
-                  <div class="pp-group-stat__content">
-                    <span class="pp-group-stat__primary">
-                      {{ $t('packageProxy.groups.fileHostCount', { count: group.file_hosts.length }) }}
-                    </span>
-                    <span
-                      v-if="group.file_hosts.length"
-                      class="pp-group-stat__host"
-                      :title="group.file_hosts.join('\n')"
-                    >
-                      {{ group.file_hosts[0] }}
-                    </span>
-                  </div>
-                </div>
-              </div>
+              </dl>
 
               <footer class="pp-group-card__footer">
                 <v-btn
@@ -371,14 +342,14 @@
                 :label="t('packageProxy.search')"
                 prepend-inner-icon="mdi-magnify"
                 @click:clear="handleClearQuery"
-                @keyup.enter="loadFiles(1)"
+                @keyup.enter="searchFiles"
               />
               <v-btn
                 variant="tonal"
                 size="small"
                 prepend-icon="mdi-magnify"
                 :loading="filesLoading"
-                @click="loadFiles(1)"
+                @click="searchFiles"
               >
                 {{ $t('packageProxy.search') }}
               </v-btn>
@@ -431,7 +402,7 @@
                 icon="mdi-chevron-right"
                 variant="tonal"
                 size="x-small"
-                :disabled="files.length < 20 || filesLoading"
+                :disabled="!fileHasMore || filesLoading"
                 @click="loadFiles(filePage + 1)"
               />
             </div>
@@ -454,7 +425,7 @@
               variant="tonal"
               size="small"
               prepend-icon="mdi-fire"
-              @click="preheatDialog = true"
+              @click="openPreheat"
             >
               {{ $t('packageProxy.preheats.create') }}
             </v-btn>
@@ -477,13 +448,31 @@
               density="comfortable"
               class="pp-preheat-table elevation-0"
             >
+              <template #item.requirements="{ item }">
+                <div class="pp-preheat-summary">
+                  <strong>{{ requirementSummary(item) }}</strong>
+                  <small>{{ item.source_group || item.source_hosts?.join(', ') || t('packageProxy.preheats.autoSource') }}</small>
+                </div>
+              </template>
+              <template #item.target="{ item }"><span>{{ targetSummary(item) }}</span></template>
+              <template #item.progress="{ item }">
+                <div class="pp-preheat-summary">
+                  <span v-if="item.progress?.package">{{ item.progress.package }}</span>
+                  <span v-else-if="item.progress?.stage && !['cancel_requested', 'cancelled', 'succeeded'].includes(item.status)">{{ stageText(item) }}</span>
+                  <span v-else-if="!item.file_total && !item.failure_code">—</span>
+                  <small v-if="item.file_total">{{ t('packageProxy.preheats.fileProgress', { ready: item.file_ready || 0, total: item.file_total }) }}</small>
+                  <v-progress-linear v-if="!isTerminal(item.status)" :aria-label="stageText(item)" :model-value="progressPercent(item)" :indeterminate="!item.file_total && !item.progress?.total_bytes" color="primary" height="3" />
+                  <small v-if="!isTerminal(item.status) && item.progress?.stage === 'fetch_file' && item.progress.total_bytes">{{ formatBytes(transferBytes(item)) }} / {{ formatBytes(item.progress.total_bytes) }}</small>
+                  <small v-if="item.failure_code" class="text-error">{{ failureText(item.failure_code) }}</small>
+                </div>
+              </template>
               <template #item.status="{ item }">
                 <v-chip size="small" variant="tonal" :color="preheatStatusColor(item.status)">
                   {{ $t(`packageProxy.preheats.status.${item.status}`) }}
                 </v-chip>
               </template>
               <template #item.created_at="{ item }">
-                <span class="pp-tabular">{{ displayDateTime(item.created_at) }}</span>
+                <div class="pp-preheat-summary"><span class="pp-tabular">{{ displayDateTime(item.created_at) }}</span><small>{{ item.requested_by_display || item.requested_by }}</small></div>
               </template>
               <template #item.actions="{ item }">
                 <div class="pp-row-actions">
@@ -491,7 +480,8 @@
                     {{ t('packageProxy.details') }}
                   </v-btn>
                   <v-btn
-                    v-if="canPreheat && ['failed', 'partial'].includes(item.status)"
+                    v-if="canPreheat && canRetryPreheat(item)"
+                    :disabled="saving"
                     variant="text"
                     size="x-small"
                     color="primary"
@@ -500,13 +490,14 @@
                     {{ t('packageProxy.retry') }}
                   </v-btn>
                   <v-btn
-                    v-if="canPreheat && !isTerminal(item.status)"
+                    v-if="canPreheat && canCancelPreheat(item)"
+                    :disabled="saving"
                     size="x-small"
                     variant="text"
                     color="error"
                     @click="cancelPreheat(item.job_id)"
                   >
-                    {{ $t('common.actions.cancel') }}
+                    {{ t('packageProxy.preheats.cancel') }}
                   </v-btn>
                 </div>
               </template>
@@ -535,7 +526,7 @@
                 density="compact"
                 variant="outlined"
                 :label="$t('packageProxy.groups.fields.groupId')"
-                :disabled="!!editingGroup"
+                :readonly="!!editingGroup"
                 :rules="[v => !!v || $t('common.validation.required')]"
               />
               <v-text-field
@@ -547,20 +538,15 @@
               />
             </div>
             <v-textarea
-              v-model="groupFormModel.index"
-              rows="2"
+              v-model="groupFormModel.urls"
+              rows="3"
               density="compact"
               variant="outlined"
-              :label="t('packageProxy.indexHosts')"
-              placeholder="https://pypi.org"
-            />
-            <v-textarea
-              v-model="groupFormModel.files"
-              rows="2"
-              density="compact"
-              variant="outlined"
-              :label="t('packageProxy.fileHosts')"
-              placeholder="https://files.pythonhosted.org"
+              label="index-url"
+              :hint="t('packageProxy.groups.indexUrlHint')"
+              persistent-hint
+              placeholder="https://pypi.org/simple/"
+              :rules="[v => !!editingGroup || !!v?.trim() || $t('common.validation.required')]"
             />
             <div class="pp-switch-row">
               <v-switch
@@ -863,12 +849,12 @@
     </v-dialog>
 
     <!-- 预热任务详情对话框 -->
-    <v-dialog v-model="jobVisible" max-width="640">
+    <v-dialog v-model="jobVisible" max-width="820">
       <v-card class="pp-dialog-card">
         <v-card-title class="pp-dialog-header">
           <div class="pp-dialog-header__title">
             <v-icon icon="mdi-fire" size="20" color="primary" />
-            <span>{{ t('packageProxy.details') }}</span>
+            <span>{{ t('packageProxy.preheats.title') }} · {{ t('packageProxy.details') }}</span>
             <v-chip v-if="job" size="small" variant="tonal" :color="preheatStatusColor(job.status)">
               {{ t(`packageProxy.preheats.status.${job.status}`) }}
             </v-chip>
@@ -876,27 +862,65 @@
           <v-btn icon="mdi-close" variant="text" size="small" @click="jobVisible = false" />
         </v-card-title>
         <v-divider />
-        <v-card-text class="pp-dialog-body">
-          <v-progress-linear v-if="job && !isTerminal(job.status)" indeterminate color="primary" rounded="pill" class="mb-3" />
-          <v-alert v-if="job?.failure_reason" type="error" variant="tonal" density="compact" class="mb-3">
-            {{ job.failure_reason }}
+        <v-card-text v-if="job" class="pp-dialog-body">
+          <dl class="pp-preheat-meta">
+            <div><dt>{{ t('packageProxy.preheats.fields.target') }}</dt><dd>{{ targetSummary(job) }}</dd></div>
+            <div><dt>{{ t('packageProxy.preheats.fields.source') }}</dt><dd>{{ job.source_group || job.source_hosts?.join(', ') || t('packageProxy.preheats.autoSource') }}</dd></div>
+            <div><dt>{{ t('packageProxy.preheats.fields.requester') }}</dt><dd>{{ job.requested_by_display || job.requested_by || '—' }}</dd></div>
+            <div><dt>{{ t('packageProxy.preheats.fields.createdAt') }}</dt><dd>{{ displayDateTime(job.created_at) }}</dd></div>
+          </dl>
+          <h3 class="text-subtitle-2 mb-2">{{ t('packageProxy.preheats.fields.requirements') }}</h3>
+          <div v-if="job.requirements?.length" class="pp-preheat-requirements">
+            <code v-for="(req, index) in job.requirements" :key="index">{{ req.name }}{{ req.version }}{{ req.direct ? ` (${t('packageProxy.preheats.direct')})` : '' }}</code>
+          </div>
+          <p v-else class="text-medium-emphasis mb-3">{{ t('packageProxy.preheats.unknownRequirements') }}</p>
+          <div class="pp-preheat-progress">
+            <div class="d-flex align-center justify-space-between flex-wrap ga-2">
+              <strong v-if="job.progress?.stage && !['cancel_requested', 'cancelled', 'succeeded'].includes(job.status)">{{ stageText(job) }}</strong>
+              <span v-if="job.file_total">{{ t('packageProxy.preheats.fileProgress', { ready: job.file_ready || 0, total: job.file_total }) }}<span v-if="job.file_failed" class="text-error"> · {{ t('packageProxy.preheats.fileFailed', { count: job.file_failed }) }}</span></span>
+            </div>
+            <div v-if="job.progress?.package" class="text-body-2">{{ job.progress.package }} <span v-if="job.progress.filename">· {{ job.progress.filename }}</span></div>
+            <div v-if="job.progress?.source" class="text-caption text-medium-emphasis">{{ job.progress.source }}</div>
+            <v-progress-linear v-if="!isTerminal(job.status)" :aria-label="stageText(job)" :model-value="progressPercent(job)" :indeterminate="!job.file_total && !job.progress?.total_bytes" color="primary" class="my-2" height="5" />
+            <div v-if="!isTerminal(job.status) && job.status !== 'cancel_requested' && job.progress?.stage === 'fetch_file'" class="d-flex justify-space-between flex-wrap ga-2 text-caption">
+              <span v-if="job.progress.total_bytes">{{ formatBytes(transferBytes(job)) }} / {{ formatBytes(job.progress.total_bytes) }}</span>
+              <span v-else>{{ formatBytes(transferBytes(job)) }}</span>
+              <span v-if="transferRate(job)">{{ formatTransferRate(transferRate(job)!) }}<span v-if="transferEta(job)"> · {{ t('packageProxy.preheats.eta', { time: transferEta(job) }) }}</span></span>
+            </div>
+            <small v-if="jobLoadError" class="text-warning" role="status">{{ t('packageProxy.preheats.refreshFailed') }}</small>
+            <small v-if="job.status === 'cancel_requested'">{{ t('packageProxy.preheats.cancelHint') }}</small>
+          </div>
+          <v-alert v-if="job.failure_code || job.failure_reason" type="error" variant="tonal" density="compact" class="mb-3">
+            {{ failureText(job.failure_code || job.failure_reason || 'unknown') }}
+            <div v-if="job.failure_kind" class="text-caption mt-1">{{ t(`packageProxy.preheats.diagnostic.${job.failure_kind}`) }}</div>
+            <div v-if="job.failure_detail" class="text-caption mt-1 pp-preheat-failure-detail">{{ job.failure_detail }}</div>
+            <div v-if="job.failure_exit_code !== undefined && job.failure_exit_code !== null" class="text-caption mt-1">{{ t('packageProxy.preheats.exitCode', { code: job.failure_exit_code }) }}</div>
+            <div v-if="!job.progress?.stage" class="text-caption mt-1">{{ t('packageProxy.preheats.unknownFailureStage') }}</div>
           </v-alert>
-          <div v-if="job?.items?.length" class="pp-job-items">
-            <div v-for="row in job.items" :key="row.filename" class="pp-job-item">
-              <code class="pp-job-item__name">{{ row.filename }}</code>
-              <span class="pp-job-item__result">{{ row.failure_reason || row.result }}</span>
+          <h3 class="text-subtitle-2 mb-2">{{ t('packageProxy.preheats.filesTitle') }}</h3>
+          <div v-if="job.items?.length" class="pp-job-items">
+            <div v-for="row in job.items" :key="row.id || row.filename" class="pp-job-item">
+              <div class="pp-preheat-summary">
+                <strong>{{ row.canonical_name || row.filename }}</strong>
+                <code class="pp-job-item__name">{{ row.filename }}</code>
+                <small v-if="row.source || row.size_bytes">{{ row.source }} {{ row.size_bytes ? formatBytes(row.size_bytes) : '' }}</small>
+              </div>
+              <div class="pp-preheat-summary text-right">
+                <v-chip size="small" variant="tonal" :color="preheatStatusColor(row.result)">{{ t(`packageProxy.preheats.item.${row.result}`) }}</v-chip>
+                <small v-if="row.failure_code || row.failure_reason" class="text-error">{{ failureText(row.failure_code || row.failure_reason || 'unknown') }}</small>
+              </div>
             </div>
           </div>
-          <div v-else class="pp-empty pp-empty--compact">
-            <p class="pp-empty__text">{{ $t('packageProxy.preheats.itemsEmpty') }}</p>
-          </div>
+          <div v-else class="text-medium-emphasis text-body-2">{{ $t('packageProxy.preheats.itemsEmpty') }}</div>
+          <details class="text-caption mt-4"><summary>{{ t('packageProxy.preheats.technical') }}</summary><div class="pp-preheat-summary"><code>{{ job.job_id }}</code><code v-if="job.technical_code">{{ job.technical_code }}</code></div></details>
         </v-card-text>
+        <v-card-text v-else class="pp-dialog-body" role="status">{{ jobLoadError ? t('packageProxy.preheats.refreshFailed') : t('common.feedback.loading') }}</v-card-text>
         <v-divider />
         <v-card-actions class="pp-dialog-actions">
           <v-spacer />
-          <v-btn variant="text" @click="jobVisible = false">
-            {{ t('common.actions.close') }}
-          </v-btn>
+          <v-btn v-if="job && canPreheat && canCancelPreheat(job)" color="error" variant="text" :disabled="saving" @click="cancelPreheat(job.job_id)">{{ t('packageProxy.preheats.cancel') }}</v-btn>
+          <v-btn v-if="job && canPreheat && canRetryPreheat(job)" color="primary" variant="text" :disabled="saving" @click="retry(job.job_id)">{{ t('packageProxy.retry') }}</v-btn>
+          <v-btn variant="text" @click="jobVisible = false">{{ t('common.actions.close') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -952,13 +976,7 @@
               rows="5"
               :rules="[v => !!v.trim() || $t('common.validation.required')]"
             />
-            <v-text-field
-              v-model="preheatForm.idempotency_key"
-              density="compact"
-              variant="outlined"
-              :label="$t('packageProxy.preheats.fields.idempotencyKey')"
-              :rules="[v => !!v.trim() || $t('common.validation.required')]"
-            />
+
           </v-card-text>
           <v-divider />
           <v-card-actions class="pp-dialog-actions">
@@ -1004,7 +1022,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { PollingClient } from '@/shared/polling'
 import GuardConfirmDialog from '@/features/guard-cards/surfaces/GuardConfirmDialog.vue'
 import { useGuard } from '@/views/guard/composables/useGuard'
@@ -1014,6 +1032,7 @@ import { hasPermission } from '@/shared/session/user'
 import { displayBrowserDateTime } from '@/shared/time/datetime'
 import { showRequestError } from '@/scripts/utils/apiError'
 import message from '@/scripts/utils/message'
+import { fetchCacheFilePage } from './cacheFilePagination'
 
 interface SourceGroupRow {
   group_id: string
@@ -1024,6 +1043,7 @@ interface SourceGroupRow {
   index_hosts: string[]
   file_hosts: string[]
   mirror_count: number
+  mirror_urls?: string[]
 }
 
 interface MirrorRow {
@@ -1046,7 +1066,24 @@ interface PreheatRow {
   job_id: string
   status: string
   requested_by: string
+  requested_by_display?: string
   created_at: string
+  requirements?: { name: string; version: string; direct: boolean }[]
+  requirement_count?: number
+  target?: Record<string, string>
+  source_group?: string
+  source_hosts?: string[]
+  progress?: { stage: string; package: string; filename: string; source: string; downloaded_bytes: number; total_bytes: number; received_bytes?: number; download_bps?: number; sampled_at?: string; shared?: boolean }
+  file_total?: number
+  file_ready?: number
+  file_failed?: number
+  failure_code?: string
+  technical_code?: string
+  failure_detail?: string
+  failure_exit_code?: number
+  failure_kind?: 'missing_distribution' | 'dependency_conflict' | 'resolver_failed'
+  can_cancel?: boolean
+  can_retry?: boolean
 }
 
 interface UsageInfo {
@@ -1088,15 +1125,21 @@ const usageBarColor = computed(() => {
 })
 
 const preheatHeaders = computed(() => [
-  { title: t('packageProxy.preheats.fields.idempotencyKey'), key: 'requested_by' },
+  { title: t('packageProxy.preheats.fields.requirements'), key: 'requirements', sortable: false },
+  { title: t('packageProxy.preheats.fields.target'), key: 'target', sortable: false },
+  { title: t('packageProxy.preheats.fields.progress'), key: 'progress', sortable: false },
   { title: t('packageProxy.preheats.fields.status'), key: 'status' },
   { title: t('packageProxy.preheats.fields.createdAt'), key: 'created_at' },
   { title: t('common.fields.actions'), key: 'actions', sortable: false },
 ])
 
+function groupAddresses(group: SourceGroupRow) {
+  return [{ label: 'index-url', values: group.mirror_urls ?? [] }]
+}
+
 const groupDialog = ref(false)
 const editingGroup = ref<SourceGroupRow | null>(null)
-const groupFormModel = reactive({ group_id: '', name: '', index: '', files: '', enabled: true, is_default: false })
+const groupFormModel = reactive({ group_id: '', name: '', urls: '', enabled: true, is_default: false })
 
 const preheatDialog = ref(false)
 const preheatForm = reactive({ requirements_text: '', idempotency_key: '' })
@@ -1121,7 +1164,7 @@ function formatBytes(bytes: number): string {
 }
 
 function preheatStatusColor(status: string): string {
-  if (status === 'succeeded') return 'success'
+  if (status === 'succeeded' || status === 'skipped') return 'success'
   if (status === 'failed') return 'error'
   if (status === 'partial') return 'warning'
   if (status === 'cancelled') return 'grey'
@@ -1139,6 +1182,65 @@ function isTerminal(status: string): boolean {
   return ['succeeded', 'failed', 'cancelled', 'partial'].includes(status)
 }
 
+function requirementSummary(row: PreheatRow): string {
+  const items = row.requirements || []
+  if (!items.length) return t('packageProxy.preheats.unknownRequirements')
+  const first = items.slice(0, 2).map(req => `${req.name}${req.version || ''}`).join(', ')
+  const remainder = (row.requirement_count || items.length) - Math.min(2, items.length)
+  return remainder > 0 ? `${first} +${remainder}` : first
+}
+function targetSummary(row: PreheatRow): string {
+  const target = row.target || {}
+  return [target.platform, target.architecture, target.python_version ? `Python ${target.python_version}` : ''].filter(Boolean).join(' · ') || '—'
+}
+function stageText(row: PreheatRow): string {
+  if (['cancel_requested', 'cancelled', 'succeeded'].includes(row.status)) return t(`packageProxy.preheats.status.${row.status}`)
+  if (row.progress?.stage === 'fetch_file' && transferRate(row)) return t('packageProxy.preheats.downloadActive')
+  if (row.progress?.stage === 'fetch_file' && row.progress.shared) return t('packageProxy.preheats.waitingShared')
+  return row.progress?.stage ? t(`packageProxy.preheats.stage.${row.progress.stage}`) : t(`packageProxy.preheats.status.${row.status}`)
+}
+function progressPercent(row: PreheatRow): number {
+  if (row.progress?.stage === 'fetch_file' && row.progress.total_bytes) return Math.min(100, transferBytes(row) / row.progress.total_bytes * 100)
+  if (row.progress?.stage === 'read_cache') return 100
+  if (row.file_total) return Math.min(100, ((row.file_ready || 0) + (row.file_failed || 0)) / row.file_total * 100)
+  return 0
+}
+function transferBytes(row: PreheatRow): number {
+  return Math.min(row.progress?.total_bytes || Number.MAX_SAFE_INTEGER, Math.max(row.progress?.downloaded_bytes || 0, row.progress?.received_bytes || 0))
+}
+function transferRate(row: PreheatRow): number | undefined {
+  const progress = row.progress
+  const age = progress?.sampled_at ? sampleClock.value - Date.parse(progress.sampled_at) : Infinity
+  if (isTerminal(row.status) || row.status === 'cancel_requested' || progress?.stage !== 'fetch_file' || !Number.isFinite(age) || age > 3000 || age < -3000) return
+  if (Number.isFinite(progress.download_bps) && (progress.download_bps || 0) > 0) return progress.download_bps
+}
+function formatTransferRate(bytes: number): string {
+  const mib = 1024 * 1024
+  return bytes >= mib ? `${(bytes / mib).toFixed(1)} MiB/s` : `${(bytes / 1024).toFixed(1)} KiB/s`
+}
+function transferEta(row: PreheatRow): string | undefined {
+  const rate = transferRate(row)
+  if (!rate || !row.progress?.total_bytes || transferBytes(row) >= row.progress.total_bytes) return
+  const seconds = Math.ceil((row.progress.total_bytes - transferBytes(row)) / rate)
+  if (!Number.isFinite(seconds) || seconds < 1) return
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`
+}
+function failureText(code: string): string {
+  const known = ['timeout', 'capacity', 'worker_interrupted', 'dependency_resolution', 'source_unavailable', 'storage_unavailable', 'queue_unavailable', 'verification_failed', 'unknown']
+  return t(`packageProxy.preheats.errors.${known.includes(code) ? code : code.toLowerCase().includes('timeout') ? 'timeout' : 'unknown'}`)
+}
+function canCancelPreheat(row: PreheatRow): boolean {
+  return row.can_cancel ?? ['queued', 'resolving', 'downloading'].includes(row.status)
+}
+function canRetryPreheat(row: PreheatRow): boolean {
+  return row.can_retry ?? ['failed', 'partial'].includes(row.status)
+}
+function openPreheat() {
+  preheatForm.idempotency_key = typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('')
+  preheatDialog.value = true
+}
+
+
 async function loadPage(): Promise<void> {
   if (!canRead.value) return
   loading.value = true
@@ -1152,6 +1254,7 @@ async function loadPage(): Promise<void> {
     groups.value = (groupsResp.data ?? []) as SourceGroupRow[]
     preheats.value = (preheatsResp.data ?? []) as PreheatRow[]
     usage.value = (usageResp.data ?? null) as UsageInfo | null
+    if (cacheOpen.value) await loadFiles(requestedFilePage)
   } catch (error) {
     showRequestError(message, null, error, t('common.feedback.operationFailed'))
     errorMessage.value = t('packageProxy.loadFailed')
@@ -1163,8 +1266,7 @@ async function loadPage(): Promise<void> {
 function openGroupDialog(group?: SourceGroupRow): void {
   editingGroup.value = group ?? null
   groupFormModel.group_id = group?.group_id ?? ''
-  groupFormModel.index = group?.index_hosts.join('\n') ?? ''
-  groupFormModel.files = group?.file_hosts.join('\n') ?? ''
+  groupFormModel.urls = group?.mirror_urls?.join('\n') ?? ''
   groupFormModel.name = group?.name ?? ''
   groupFormModel.enabled = group?.enabled ?? true
   groupFormModel.is_default = group?.is_default ?? false
@@ -1174,11 +1276,13 @@ function openGroupDialog(group?: SourceGroupRow): void {
 async function submitGroup(): Promise<void> {
   saving.value = true
   try {
+    const urls = groupFormModel.urls.trim().split(/\s+/).filter(Boolean)
+    const same = (left: string[], right: string[]) => JSON.stringify([...new Set(left)].sort()) === JSON.stringify([...new Set(right)].sort())
     if (editingGroup.value) {
-      await packageProxyApi.updateGroup(editingGroup.value.group_id, {
-        expected_revision: editingGroup.value.policy_revision,
-        index_hosts: groupFormModel.index.trim().split(/\s+/).filter(Boolean),
-        file_hosts: groupFormModel.files.trim().split(/\s+/).filter(Boolean),
+      const original = editingGroup.value
+      await packageProxyApi.updateGroup(original.group_id, {
+        expected_revision: original.policy_revision,
+        ...(original.mirror_urls && !same(urls, original.mirror_urls) ? { index_urls: urls } : {}),
         name: groupFormModel.name,
         enabled: groupFormModel.enabled,
         is_default: groupFormModel.is_default,
@@ -1186,8 +1290,7 @@ async function submitGroup(): Promise<void> {
     } else {
       await packageProxyApi.createGroup({
         group_id: groupFormModel.group_id,
-        index_hosts: groupFormModel.index.trim().split(/\s+/).filter(Boolean),
-        file_hosts: groupFormModel.files.trim().split(/\s+/).filter(Boolean),
+        index_urls: urls,
         name: groupFormModel.name,
         enabled: groupFormModel.enabled,
         is_default: groupFormModel.is_default,
@@ -1250,6 +1353,7 @@ async function submitPreheat(): Promise<void> {
       idempotency_key: preheatForm.idempotency_key,
     })
     preheatDialog.value = false
+    preheatForm.requirements_text = ''
     message.showSuccess(null, t('packageProxy.preheats.created'))
     await loadPage()
   } catch (error) {
@@ -1259,13 +1363,22 @@ async function submitPreheat(): Promise<void> {
   }
 }
 
+async function refreshPreheat(jobId: string) {
+  if (jobVisible.value && selectedJob.value === jobId) restartJobUpdates()
+  await loadPage()
+}
 async function cancelPreheat(jobId: string): Promise<void> {
+  if (saving.value) return
+  saving.value = true
   try {
-    await packageProxyApi.preheatAction(jobId, 'cancel')
-    message.showSuccess(null, t('packageProxy.preheats.cancelRequested'))
-    await loadPage()
+    const { data } = await packageProxyApi.preheatAction(jobId, 'cancel')
+    if (data.accepted) message.showSuccess(null, t(data.status === 'cancelled' ? 'packageProxy.preheats.status.cancelled' : 'packageProxy.preheats.cancelRequested'))
+    else showRequestError(message, null, new Error(t('packageProxy.preheats.statusChanged')), t('packageProxy.preheats.statusChanged'))
+    await refreshPreheat(jobId)
   } catch (error) {
     showRequestError(message, null, error, t('common.feedback.operationFailed'))
+  } finally {
+    saving.value = false
   }
 }
 
@@ -1304,7 +1417,7 @@ async function confirmCleanup(): Promise<void> {
 }
 
 interface CacheFile { id: string; filename: string; size: number; locked: boolean }
-interface JobDetail { job_id: string; status: string; failure_reason: string; items: { filename: string; result: string; failure_reason: string }[] }
+interface JobDetail extends PreheatRow { failure_reason?: string; items: { id?: string; canonical_name?: string; filename: string; result: string; failure_reason?: string; failure_code?: string; source?: string; size_bytes?: number }[] }
 const canLock = computed(() => hasPermission('package_proxy.lock'))
 const target = reactive({ platform: 'linux', architecture: 'x86_64', python_version: '3.11' })
 const targetGlibcVersion = ref('')
@@ -1315,9 +1428,60 @@ const capacity = ref(0)
 const autoClean = ref(true)
 const files = ref<CacheFile[]>([])
 const filePage = ref(1)
+const fileHasMore = ref(false)
 const query = ref('')
+let appliedQuery = ''
+let requestedFilePage = 1
+let fileRequest: AbortController | undefined
 const job = ref<JobDetail>()
 const jobVisible = ref(false)
+const selectedJob = ref('')
+const jobLoadError = ref(false)
+const sampleClock = ref(Date.now())
+let sampleTimer: ReturnType<typeof setInterval> | undefined
+let jobTimer: ReturnType<typeof setTimeout> | undefined
+let jobRequest: AbortController | undefined
+let jobGeneration = 0
+function stopJobUpdates() {
+  jobGeneration++
+  if (jobTimer) clearTimeout(jobTimer)
+  jobTimer = undefined
+  jobRequest?.abort()
+  jobRequest = undefined
+  if (sampleTimer) clearInterval(sampleTimer)
+  sampleTimer = undefined
+}
+function restartJobUpdates() {
+  stopJobUpdates()
+  const id = selectedJob.value
+  if (!jobVisible.value || !id || document.hidden || !canRead.value) return
+  const generation = jobGeneration
+  sampleClock.value = Date.now()
+  sampleTimer = setInterval(() => { sampleClock.value = Date.now() }, 1000)
+  const tick = async () => {
+    if (generation !== jobGeneration || !jobVisible.value || document.hidden || !canRead.value) return
+    const controller = new AbortController()
+    jobRequest = controller
+    try {
+      const { data } = await packageProxyApi.getPreheatDetail(id, controller.signal)
+      if (controller.signal.aborted || generation !== jobGeneration || selectedJob.value !== id || data.job_id !== id) return
+      job.value = data
+      sampleClock.value = Date.now()
+      jobLoadError.value = false
+      if (isTerminal(data.status)) { if (sampleTimer) clearInterval(sampleTimer); sampleTimer = undefined; return }
+    } catch {
+      if (controller.signal.aborted || generation !== jobGeneration) return
+      jobLoadError.value = true
+    } finally { if (jobRequest === controller) jobRequest = undefined }
+    if (generation === jobGeneration && jobVisible.value && !document.hidden) jobTimer = setTimeout(tick, 1000)
+  }
+  void tick()
+}
+function onVisibility() {
+  if (document.hidden) stopJobUpdates()
+  else if (jobVisible.value && (!job.value || !isTerminal(job.value.status))) restartJobUpdates()
+}
+watch(jobVisible, visible => { if (!visible) stopJobUpdates() }, { flush: 'sync' })
 const cleanupDialog = ref(false)
 const rotationUrl = ref('')
 const account = ref('')
@@ -1374,45 +1538,71 @@ function preview() {
   })
 }
 function showJob(id: string) {
-  return action(async () => {
-    job.value = (await packageProxyApi.getPreheatDetail(id)).data
-    jobVisible.value = true
-  })
+  stopJobUpdates()
+  selectedJob.value = id
+  job.value = undefined
+  jobLoadError.value = false
+  jobVisible.value = true
+  restartJobUpdates()
 }
 function retry(id: string) {
-  return action(async () => { await packageProxyApi.preheatAction(id, 'retry'); await loadPage() })
+  return action(async () => { await packageProxyApi.preheatAction(id, 'retry'); await refreshPreheat(id) })
 }
-async function fetchFiles(page: number) {
-  files.value = (await packageProxyApi.artifacts(query.value || '', page)).data
-  filePage.value = page
-}
-async function loadFiles(page: number) {
-  if (filesLoading.value) return
+async function loadFiles(page: number, search = appliedQuery) {
+  fileRequest?.abort()
+  const controller = new AbortController()
+  fileRequest = controller
+  if (appliedQuery !== search) {
+    files.value = []
+    filePage.value = 1
+    fileHasMore.value = false
+  }
+  appliedQuery = search
+  requestedFilePage = Math.max(1, page)
   filesLoading.value = true
   try {
-    await fetchFiles(page)
+    const result = await fetchCacheFilePage<CacheFile>(requestedFilePage, async (page, size) => {
+      if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError')
+      const response = await packageProxyApi.artifacts(search, page, size, controller.signal)
+      return response.data
+    })
+    if (fileRequest !== controller || controller.signal.aborted || !cacheOpen.value) return
+    files.value = result.rows
+    filePage.value = requestedFilePage = result.page
+    fileHasMore.value = result.hasMore
   } catch (error) {
-    showRequestError(message, null, error, t('common.feedback.operationFailed'))
+    if (fileRequest === controller && !controller.signal.aborted) {
+      showRequestError(message, null, error, t('common.feedback.operationFailed'))
+    }
   } finally {
-    filesLoading.value = false
+    if (fileRequest === controller) {
+      fileRequest = undefined
+      filesLoading.value = false
+    }
   }
+}
+function searchFiles() {
+  void loadFiles(1, query.value.trim())
 }
 function handleClearQuery() {
   query.value = ''
-  void loadFiles(1)
+  searchFiles()
 }
 function toggleCachePanel() {
   cacheOpen.value = !cacheOpen.value
-  if (!cacheOpen.value) return
+  if (!cacheOpen.value) {
+    fileRequest?.abort()
+    return
+  }
   capacity.value = (usage.value?.max_cache_bytes ?? 0) / 1073741824
   autoClean.value = usage.value?.lru_eviction_enabled ?? true
-  void loadFiles(1)
+  searchFiles()
 }
 function toggleLock(file: CacheFile) {
   return action(async () => {
     if (file.locked) await packageProxyApi.unlockArtifact(file.id)
     else await packageProxyApi.lockArtifact(file.id)
-    await fetchFiles(filePage.value)
+    await loadFiles(requestedFilePage)
     usage.value = (await packageProxyApi.getUsage()).data
   })
 }
@@ -1420,6 +1610,7 @@ function savePolicy() {
   return action(async () => {
     await packageProxyApi.updatePolicy({ max_cache_bytes: Math.round(capacity.value * 1073741824), lru_eviction_enabled: autoClean.value })
     usage.value = (await packageProxyApi.getUsage()).data
+    if (cacheOpen.value) await loadFiles(requestedFilePage)
     message.showSuccess(null, t('common.feedback.success'))
   })
 }
@@ -1440,26 +1631,27 @@ const cleanupUpdates = new PollingClient(async signal => {
     showRequestError(message, null, new Error(t('common.feedback.operationFailed')), t('common.feedback.operationFailed'))
   }
   await loadPage()
-  if (cacheOpen.value) await loadFiles(filePage.value)
 }, { interval: 3000, enabled: () => !!cleanupTicket.value && !document.hidden && canCleanup.value && !saving.value })
 const updates = new PollingClient(async signal => {
-  const current = jobVisible.value ? job.value : undefined
   const rows = preheats.value
-  const [list, info] = await Promise.all([
-    packageProxyApi.listPreheats({}, signal),
-    current && !isTerminal(current.status) ? packageProxyApi.getPreheatDetail(current.job_id, signal) : undefined,
-  ])
+  const list = await packageProxyApi.listPreheats({}, signal)
   if (signal.aborted || !canRead.value || rows !== preheats.value || loading.value || saving.value) return
   preheats.value = list.data
-  if (info && jobVisible.value && job.value === current) job.value = info.data
+  sampleClock.value = Date.now()
 }, {
   interval: 5000,
   enabled: () => !document.hidden && canRead.value && !loading.value && !saving.value &&
-    (preheats.value.some(row => !isTerminal(row.status)) ||
-      Boolean(jobVisible.value && job.value && !isTerminal(job.value.status))),
+    preheats.value.some(row => !isTerminal(row.status)),
 })
-onMounted(() => { void loadPage(); updates.start(); cleanupUpdates.start() })
-onUnmounted(() => { updates.stop(); cleanupUpdates.stop(); cancelConfirm(); closeRotation() })
+const cacheUpdates = new PollingClient(async signal => {
+  const previous = usage.value
+  const { data } = await packageProxyApi.getUsage(signal)
+  if (signal.aborted || !cacheOpen.value || filesLoading.value || loading.value || saving.value || usage.value !== previous) return
+  usage.value = data
+  if (data.ready_files !== previous?.ready_files) await loadFiles(requestedFilePage)
+}, { interval: 15000, enabled: () => cacheOpen.value && canRead.value && !document.hidden && !filesLoading.value && !loading.value && !saving.value })
+onMounted(() => { void loadPage(); updates.start(); cleanupUpdates.start(); cacheUpdates.start(); document.addEventListener('visibilitychange', onVisibility) })
+onUnmounted(() => { stopJobUpdates(); document.removeEventListener('visibilitychange', onVisibility); updates.stop(); cleanupUpdates.stop(); cacheUpdates.stop(); fileRequest?.abort(); cancelConfirm(); closeRotation() })
 </script>
 
 <style scoped>
@@ -1709,57 +1901,42 @@ onUnmounted(() => { updates.stop(); cleanupUpdates.stop(); cancelConfirm(); clos
 
 .pp-group-card__meta {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
+  gap: 12px;
+  margin: 0;
   padding-block: 4px 16px;
   padding-inline: 18px;
 }
-
-@container group-card (inline-size > 540px) {
-  .pp-group-card__meta {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 14px;
-  }
-}
-
-.pp-group-stat {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding-block: 8px;
-  padding-inline: 10px;
-  border-radius: 8px;
-  background: rgba(var(--v-theme-surface), 0.65);
-  border: 1px solid rgba(var(--v-border-color), var(--sm-card-border-opacity, 0.08));
+.pp-group-address {
+  display: grid;
+  gap: 4px;
   min-inline-size: 0;
 }
-
-.pp-group-stat__icon {
-  color: rgba(var(--v-theme-on-surface), 0.56);
-  margin-block-start: 2px;
-  flex: 0 0 auto;
-}
-
-.pp-group-stat__content {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-inline-size: 0;
-}
-
-.pp-group-stat__primary {
+.pp-group-address dt {
+  color: rgba(var(--v-theme-on-surface), 0.72);
   font-size: 13px;
   font-weight: 600;
-  color: rgb(var(--v-theme-on-surface));
 }
-
-.pp-group-stat__host {
+.pp-group-address dd {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  min-inline-size: 0;
+}
+.pp-group-address code {
+  display: block;
   font-size: 12px;
-  color: rgba(var(--v-theme-on-surface), 0.58);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+}
+.pp-group-address summary {
+  color: rgb(var(--v-theme-primary));
+  font-size: 12px;
+  cursor: pointer;
+}
+@container group-card (inline-size > 540px) {
+  .pp-group-address {
+    grid-template-columns: minmax(0, 8rem) minmax(0, 1fr);
+    gap: 12px;
+  }
 }
 
 .pp-group-card__footer {
@@ -1980,6 +2157,15 @@ onUnmounted(() => { updates.stop(); cleanupUpdates.stop(); cancelConfirm(); clos
 .pp-preheat-table {
   background: transparent;
 }
+.pp-preheat-summary { display: flex; flex-direction: column; gap: 3px; min-width: 130px; max-width: min(320px, 65vw); white-space: normal; overflow-wrap: anywhere; }
+.pp-preheat-summary small { color: rgb(var(--v-theme-on-surface-variant)); }
+.pp-preheat-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 10px 16px; margin-bottom: 16px; }
+.pp-preheat-meta dt { font-size: 12px; color: rgb(var(--v-theme-on-surface-variant)); }
+.pp-preheat-meta dd { margin: 0; overflow-wrap: anywhere; }
+.pp-preheat-requirements { display: flex; flex-direction: column; gap: 3px; max-height: 180px; overflow: auto; padding: 10px; margin-bottom: 14px; background: rgba(var(--v-theme-surface-variant), .3); }
+.pp-preheat-progress { padding: 10px 0; margin-bottom: 12px; overflow-wrap: anywhere; }
+.pp-preheat-failure-detail { white-space: pre-line; overflow-wrap: anywhere; }
+
 
 .pp-preheat-table :deep(th),
 .pp-preheat-table :deep(td) {

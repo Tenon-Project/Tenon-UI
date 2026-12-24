@@ -13,7 +13,7 @@ async function visit(page: Page, permissions: string[]) {
     }))
     if (path.endsWith('/groups')) return route.fulfill(apiData([{
       group_id: 'public', name: 'Public', policy_revision: 2, enabled: true, is_default: true,
-      mirror_count: 1, index_hosts: ['https://pypi.org'], file_hosts: ['https://files.pythonhosted.org'],
+      mirror_count: 1, mirror_urls: ['https://pypi.org/simple/'], index_hosts: ['https://pypi.org'], file_hosts: ['https://files.pythonhosted.org'],
     }]))
     if (path.endsWith('/usage')) return route.fulfill(apiData({
       used_bytes: 100, ready_files: 1, locked_files: 0, max_cache_bytes: 0, lru_eviction_enabled: true,
@@ -36,13 +36,89 @@ test('只读用户可以查询缓存，不能修改源组或锁定文件', async
   await expect(page.getByRole('button', { name: '锁定', exact: true })).toHaveCount(0)
 })
 
-test('管理用户可以打开源组表单并配置索引与文件来源', async ({ page }) => {
+test('管理用户仅需配置 index-url，且提交不要求或覆写旧域名授权', async ({ page }) => {
   await visit(page, ['package_proxy.read', 'package_proxy.configure'])
+  await expect(page.getByText('https://pypi.org/simple/', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '新建源组' }).click()
-  const dialog = page.getByRole('dialog')
-  await dialog.getByRole('textbox', { name: /索引地址/ }).fill('https://pypi.org')
-  await dialog.getByRole('textbox', { name: /文件来源/ }).fill('https://files.pythonhosted.org')
-  await expect(dialog.getByRole('textbox', { name: /文件来源/ })).toHaveValue('https://files.pythonhosted.org')
+  let dialog = page.getByRole('dialog')
+  await dialog.getByRole('textbox', { name: '组标识' }).fill('training-cu126')
+  await dialog.getByRole('textbox', { name: '显示名称' }).fill('Training CUDA 12.6')
+  const urls = 'https://download.pytorch.org/whl/cu126\nhttps://pypi.org/simple/'
+  await dialog.getByRole('textbox', { name: 'index-url' }).fill(urls)
+  await expect(dialog.getByRole('textbox', { name: /文件来源|下载域名|包索引域名/ })).toHaveCount(0)
+  const created = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/package-proxy/groups'))
+  await dialog.getByRole('button', { name: '保存' }).click()
+  expect((await created).postDataJSON()).toEqual({
+    group_id: 'training-cu126', name: 'Training CUDA 12.6',
+    index_urls: urls.split('\n'), enabled: true, is_default: false,
+  })
+  await expect(dialog).toHaveCount(0)
+  await page.getByRole('button', { name: '编辑', exact: true }).click()
+  dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('textbox', { name: 'index-url' })).toHaveValue('https://pypi.org/simple/')
+  await expect(dialog.getByRole('textbox', { name: '组标识' })).toHaveAttribute('readonly', '');
+  await dialog.getByRole('textbox', { name: '显示名称' }).fill('Public packages')
+  const renamed = page.waitForRequest(req => req.method() === 'PUT' && req.url().endsWith('/groups/public'))
+  await dialog.getByRole('button', { name: '保存' }).click()
+  expect((await renamed).postDataJSON()).toEqual({ expected_revision: 2, name: 'Public packages', enabled: true, is_default: true })
+})
+
+test('缓存分页准确识别20条满页、搜索和清理后的最后有效页', async ({ page }) => {
+  await visit(page, ['package_proxy.read'])
+  let count = 120
+  await page.route('**/api/package-proxy/artifacts*', route => {
+    const query = new URL(route.request().url()).searchParams
+    const size = Number(query.get('page_size') || 20)
+    const number = Number(query.get('page') || 1)
+    const q = query.get('q') || ''
+    const rows = Array.from({ length: count }, (_, i) => ({
+      id: String(i + 1), filename: (i < 3 ? 'needle-' : 'demo-') + (i + 1) + '.whl', size: 100, locked: false,
+    })).filter(file => file.filename.includes(q))
+    return route.fulfill(apiData(rows.slice((number - 1) * size, number * size)))
+  })
+  await page.route('**/api/package-proxy/usage', route => route.fulfill(apiData({
+    used_bytes: count * 100, ready_files: count, locked_files: 0, max_cache_bytes: 0, lru_eviction_enabled: true,
+  })))
+  await page.getByRole('button', { name: '刷新', exact: true }).first().click()
+  await page.locator('.pp-cache-toggle').click()
+  const label = page.locator('.pp-pagination__label')
+  const next = page.locator('.pp-pagination button').nth(1)
+  const previous = page.locator('.pp-pagination button').first()
+  const files = page.locator('.pp-file-row')
+  await expect(files).toHaveCount(20)
+  for (let n = 2; n <= 6; n++) {
+    await next.click()
+    await expect(label).toHaveText(`第 ${n} 页`)
+    await expect(files).toHaveCount(20)
+  }
+  await expect(next).toBeDisabled()
+  count = 119
+  await page.getByRole('button', { name: '刷新', exact: true }).first().click()
+  await expect(files).toHaveCount(19)
+  await expect(next).toBeDisabled()
+  count = 61
+  await page.getByRole('button', { name: '刷新', exact: true }).first().click()
+  await expect(label).toHaveText('第 4 页')
+  await expect(files).toHaveCount(1)
+  await expect(next).toBeDisabled()
+  const search = page.locator('.pp-cache-search input')
+  await search.fill('needle')
+  await search.press('Enter')
+  await expect(label).toHaveText('第 1 页')
+  await expect(files).toHaveCount(3)
+  await expect(previous).toBeDisabled()
+  await expect(next).toBeDisabled()
+  await search.fill('')
+  await search.press('Enter')
+  await expect(files).toHaveCount(20)
+  await next.click()
+  await expect(label).toHaveText('第 2 页')
+  count = 0
+  await page.getByRole('button', { name: '刷新', exact: true }).first().click()
+  await expect(label).toHaveText('第 1 页')
+  await expect(files).toHaveCount(0)
+  await expect(previous).toBeDisabled()
+  await expect(next).toBeDisabled()
 })
 
 test('替换凭证携带版本，关闭后清空输入', async ({ page }) => {

@@ -91,13 +91,14 @@ function cleanupResult(ticket: string, signal: AbortSignal) {
   return axios.get('/api/package-proxy/cleanup', { params: { ticket }, signal })
 }
 
-function getUsage() {
-  return axios.get('/api/package-proxy/usage')
+function getUsage(signal?: AbortSignal) {
+  return axios.get('/api/package-proxy/usage', { signal })
 }
 
 const packageProxyApi = {
   match: (name: string) => axios.post('/api/package-proxy/match', { package: name }),
-  artifacts: (q: string, page: number) => axios.get('/api/package-proxy/artifacts', { params: { q, page, page_size: 20 } }),
+  artifacts: (q: string, page: number, pageSize = 20, signal?: AbortSignal) =>
+    axios.get('/api/package-proxy/artifacts', { params: { q, page, page_size: pageSize }, signal }),
   listGroups,
   createGroup,
   getGroupDetail,
