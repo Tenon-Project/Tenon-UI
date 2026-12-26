@@ -106,6 +106,7 @@ describe('frontend boundary regressions', () => {
     expect(directMonacoImporters.map((file) => file.replace(`${process.cwd()}/`, '')).sort()).toEqual([
       'src/shared/editor/monaco.ts',
       'src/shared/editor/monacoEntry.ts',
+      'src/shared/editor/monacoYamlWorker.ts',
       'src/types/vendor-shims.d.ts',
     ])
   })

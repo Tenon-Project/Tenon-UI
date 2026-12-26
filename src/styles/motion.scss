@@ -44,8 +44,7 @@
 
 .tenon-route-leave-active {
   position: absolute;
-  inset: 0;
-  width: 100%;
+  inset: 0 0 auto;
   pointer-events: none;
   transition: opacity var(--tenon-motion-duration-exit) var(--tenon-motion-ease-exit);
 }

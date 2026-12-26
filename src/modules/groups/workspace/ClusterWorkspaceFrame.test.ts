@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { reactive } from 'vue'
+import { nextTick, reactive, ref } from 'vue'
+import { WORKSPACE_ROUTE_LOADING } from '@/shared/layout/workspaceRouteLoading'
 
 const mocks = vi.hoisted(() => ({
   push: vi.fn(),
@@ -52,6 +53,7 @@ const stubs = {
     template: '<button :disabled="disabled" @click="$emit(\'click\')"><slot /></button>',
   },
   'v-progress-circular': { template: '<span data-testid="loading" />' },
+  'v-skeleton-loader': { template: '<div />' },
   'v-alert': { template: '<div role="alert"><slot /></div>' },
 }
 
@@ -84,6 +86,29 @@ describe('ClusterWorkspaceFrame', () => {
         ],
       },
     })
+  })
+
+  it('shows a local loading skeleton without unmounting the selected target and rail', async () => {
+    const loading = ref(false)
+    const wrapper = mount(ClusterWorkspaceFrame, { global: {
+      stubs, provide: { [WORKSPACE_ROUTE_LOADING as symbol]: loading }, mocks: { $t: (key: string) => key },
+    } })
+    await flushPromises()
+    const rail = wrapper.get('.cluster-workspace__rail').element
+    const mountedView = wrapper.get('[data-testid="workspace-view"]').element
+    loading.value = true
+    await nextTick()
+    expect(wrapper.get('[data-test="workspace-route-loading"]').exists()).toBe(true)
+    expect(wrapper.get('.cluster-workspace__content').attributes('aria-busy')).toBe('true')
+    expect(wrapper.get('.cluster-workspace__route-view').attributes('style')).toContain('display: none')
+    expect(wrapper.get('.cluster-workspace__rail').element).toBe(rail)
+    expect(wrapper.get('[data-testid="workspace-view"]').element).toBe(mountedView)
+    expect(wrapper.get('h1').text()).toBe('核心集群')
+    loading.value = false
+    await nextTick()
+    expect(wrapper.find('[data-test="workspace-route-loading"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="workspace-view"]').element).toBe(mountedView)
+    expect(mocks.getGroups).toHaveBeenCalledTimes(1)
   })
 
   it('restores the selected target from the URL and exposes one grouped capability rail', async () => {

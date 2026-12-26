@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, provide, ref, watch } from 'vue'
+import { computed, inject, onMounted, provide, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import nodeGroupApi from '@/shared/api/node_group'
 import { hasPermission } from '@/shared/session/user'
+import { WORKSPACE_ROUTE_LOADING } from '@/shared/layout/workspaceRouteLoading'
 
 import {
   CLUSTER_WORKSPACE_GROUPS,
@@ -23,6 +24,8 @@ const MAX_GROUP_PAGES = 100
 
 const route = useRoute()
 const router = useRouter()
+const childRouteLoading = inject(WORKSPACE_ROUTE_LOADING, ref(false))
+function finishChildLeave(_element: Element, done: () => void): void { done() }
 const groups = ref<ClusterWorkspaceGroupOption[]>([])
 const selectedGroupId = ref<number | null>(routeGroupId() ?? storedGroupId())
 const loadingGroups = ref(false)
@@ -307,8 +310,17 @@ onMounted(() => {
         </nav>
       </aside>
 
-      <main class="cluster-workspace__content">
-        <router-view />
+      <main class="cluster-workspace__content" :aria-busy="childRouteLoading">
+        <div v-if="childRouteLoading" class="workspace-route-loading" data-test="workspace-route-loading" role="status" :aria-label="$t('app.loading.ariaLabel')">
+          <v-skeleton-loader type="heading, divider, article, table-row@3" />
+        </div>
+        <div v-show="!childRouteLoading" class="cluster-workspace__route-view">
+          <router-view v-slot="{ Component, route: activeRoute }">
+            <Transition name="tenon-route" @leave="finishChildLeave">
+              <component :is="Component" :key="activeRoute.path" />
+            </Transition>
+          </router-view>
+        </div>
       </main>
     </div>
   </section>
@@ -468,6 +480,17 @@ onMounted(() => {
 
 .cluster-workspace__content {
   min-width: 0;
+}
+
+.cluster-workspace__route-view,
+.workspace-route-loading {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.workspace-route-loading :deep(.v-skeleton-loader) {
+  width: 100%;
 }
 
 .cluster-workspace__content :deep(.sm-page) {

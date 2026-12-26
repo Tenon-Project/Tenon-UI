@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { nextTick, reactive } from 'vue'
+import { defineComponent, inject, markRaw, nextTick, reactive } from 'vue'
+import { WORKSPACE_ROUTE_LOADING } from '@/shared/layout/workspaceRouteLoading'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => {
@@ -41,6 +42,10 @@ vi.mock('@/layouts/AuthLayout.vue', () => ({
 
 vi.mock('@/components/plugin/PluginGlobalWidgets.vue', () => ({
   default: { template: '<div data-test="plugin-global-widgets" />' },
+}))
+
+vi.mock('@/features/guard-cards/surfaces/GuardSelfConfirmationHost.vue', () => ({
+  default: { template: '<div data-test="guard-self-confirmation-host" />' },
 }))
 
 vi.mock('@/shared/session/user', () => ({ hasPermission: () => true }))
@@ -157,6 +162,46 @@ describe('App loading surface', () => {
       expect(wrapper.find('[data-test="system-loading-page"]').exists()).toBe(false)
       expect(wrapper.find('[data-test="route-view"]').exists()).toBe(true)
     } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps the workspace root on slow nested navigation and ignores cancellation of an older navigation', async () => {
+    vi.useFakeTimers()
+    const Probe = defineComponent({
+      setup() { return { loading: inject(WORKSPACE_ROUTE_LOADING) } },
+      template: '<div data-test="workspace-loading-probe">{{ loading }}</div>',
+    })
+    const wrapper = mount(App, { global: { stubs: {
+      'v-app': { template: '<div><slot /></div>' },
+      'v-main': { template: '<main><slot /></main>' },
+      'router-view': Probe,
+      SystemLoadingPage: { template: '<div data-test="system-loading-page" />' },
+    } } })
+    try {
+      mocks.resolveReady()
+      await flushPromises()
+      const before = (mocks.router.beforeEach.mock.calls as unknown as Function[][])[0]![0]!
+      const after = (mocks.router.afterEach.mock.calls as unknown as Function[][])[0]![0]!
+      const parent = { name: 'clusterWorkspace', path: '/node_manager/cluster/workspace' }
+      const from = { path: parent.path + '/execution', matched: [parent, {}] }
+      const to = { path: parent.path + '/actions', fullPath: parent.path + '/actions', matched: [parent, {}] }
+      const newer = { path: parent.path + '/tasks', fullPath: parent.path + '/tasks', matched: [parent, {}] }
+      before(to, from)
+      vi.advanceTimersByTime(400)
+      await nextTick()
+      expect(wrapper.find('[data-test="system-loading-page"]').exists()).toBe(false)
+      expect(wrapper.get('[data-test="workspace-loading-probe"]').text()).toBe('true')
+      before(newer, from)
+      after(to)
+      vi.advanceTimersByTime(400)
+      await nextTick()
+      expect(wrapper.get('[data-test="workspace-loading-probe"]').text()).toBe('true')
+      after(newer)
+      await nextTick()
+      expect(wrapper.get('[data-test="workspace-loading-probe"]').text()).toBe('false')
+    } finally {
+      wrapper.unmount()
       vi.useRealTimers()
     }
   })
@@ -283,5 +328,83 @@ describe('App loading surface', () => {
     await flushPromises()
     expect(installWrapper.find('[data-test="auth-layout-shell"]').exists()).toBe(false)
     expect(installWrapper.find('[data-test="route-view"]').exists()).toBe(true)
+  })
+
+  it('locks leaving route width and position before absolute leave transition and reuses nested layout shells', async () => {
+    const LeavingPage = markRaw({ template: '<section class="sm-page" data-test="page-a">A</section>' })
+    const NextPage = markRaw({ template: '<section class="sm-page" data-test="page-b">B</section>' })
+    const active = reactive<{ Component: any; route: { path: string; matched: Array<{ path: string }> } }>({
+      Component: LeavingPage,
+      route: { path: '/dashboard', matched: [{ path: '/dashboard' }] },
+    })
+
+    const wrapper = mount(App, {
+      global: {
+        stubs: {
+          'v-app': { template: '<div><slot /></div>' },
+          'v-main': { template: '<main><slot /></main>' },
+          SystemLoadingPage: true,
+          'router-view': {
+            setup(_, { slots }) {
+              return () => slots.default?.({ Component: active.Component, route: active.route })
+            },
+          },
+          Transition: {
+            name: 'Transition',
+            emits: ['before-leave', 'after-leave', 'leave-cancelled'],
+            template: '<div><slot /></div>',
+          },
+        },
+      },
+    })
+
+    mocks.resolveReady()
+    await flushPromises()
+
+    const pageEl = wrapper.find('[data-test="page-a"]').element as HTMLElement
+    Object.defineProperty(pageEl, 'offsetLeft', { configurable: true, value: 180 })
+    Object.defineProperty(pageEl, 'offsetTop', { configurable: true, value: 24 })
+    Object.defineProperty(pageEl, 'offsetWidth', { configurable: true, value: 1600 })
+
+    const transition = wrapper.findComponent({ name: 'Transition' })
+    transition.vm.$emit('before-leave', pageEl)
+
+    expect(pageEl.style.boxSizing).toBe('border-box')
+    expect(pageEl.style.left).toBe('180px')
+    expect(pageEl.style.top).toBe('24px')
+    expect(pageEl.style.right).toBe('auto')
+    expect(pageEl.style.width).toBe('1600px')
+    expect(pageEl.style.maxWidth).toBe('1600px')
+    expect(pageEl.style.margin).toBe('0px')
+
+    transition.vm.$emit('after-leave', pageEl)
+    expect(pageEl.style.left).toBe('')
+    expect(pageEl.style.top).toBe('')
+    expect(pageEl.style.width).toBe('')
+    expect(pageEl.style.maxWidth).toBe('')
+    expect(pageEl.style.margin).toBe('')
+
+    const shell = markRaw({ template: '<section data-test="workspace-shell" />' })
+    active.Component = shell
+    active.route = {
+      path: '/node_manager/cluster/workspace/execution',
+      matched: [{ path: '/node_manager/cluster/workspace' }, { path: '/node_manager/cluster/workspace/execution' }],
+    }
+    await nextTick()
+    const firstShellEl = wrapper.find('[data-test="workspace-shell"]').element
+
+    active.route = {
+      path: '/node_manager/cluster/workspace/actions',
+      matched: [{ path: '/node_manager/cluster/workspace' }, { path: '/node_manager/cluster/workspace/actions' }],
+    }
+    await nextTick()
+    expect(wrapper.find('[data-test="workspace-shell"]').element).toBe(firstShellEl)
+
+    active.Component = NextPage
+    active.route = { path: '/settings', matched: [{ path: '/settings' }] }
+    await nextTick()
+    expect(wrapper.find('[data-test="page-b"]').exists()).toBe(true)
+
+    wrapper.unmount()
   })
 })

@@ -14,8 +14,13 @@
       <template v-else>
         <AuthLayout v-if="isAuthSurfaceRoute" />
         <router-view v-else-if="isFlushRoute" v-slot="{ Component, route: activeRoute }">
-          <Transition name="tenon-route">
-            <component :is="Component" :key="activeRoute.path" />
+          <Transition
+            name="tenon-route"
+            @before-leave="lockLeavingRouteGeometry"
+            @after-leave="unlockLeavingRouteGeometry"
+            @leave-cancelled="unlockLeavingRouteGeometry"
+          >
+            <component :is="Component" :key="routeViewKey(activeRoute)" />
           </Transition>
         </router-view>
         <div
@@ -23,8 +28,13 @@
           class="app-main-content"
         >
           <router-view v-slot="{ Component, route: activeRoute }">
-            <Transition name="tenon-route">
-              <component :is="Component" :key="activeRoute.path" />
+            <Transition
+              name="tenon-route"
+              @before-leave="lockLeavingRouteGeometry"
+              @after-leave="unlockLeavingRouteGeometry"
+              @leave-cancelled="unlockLeavingRouteGeometry"
+            >
+              <component :is="Component" :key="routeViewKey(activeRoute)" />
             </Transition>
           </router-view>
         </div>
@@ -41,7 +51,7 @@
 </template>
 
 <script setup lang="ts">
-import {computed, onBeforeUnmount, onMounted, ref, watch} from "vue";
+import {computed, onBeforeUnmount, onMounted, provide, readonly, ref, watch} from "vue";
 import {useRoute, useRouter} from "vue-router";
 import LayoutsHeader from "@/layouts/default/Header.vue";
 import AuthLayout from "@/layouts/AuthLayout.vue";
@@ -54,6 +64,7 @@ import {hasPermission} from "@/shared/session/user";
 import {useAgentPreferences} from "@/views/agent/composables/useAgentPreferences";
 import { MOTION_DURATION } from "@/shared/motion/tokens";
 import { observePageTables } from "@/shared/layout/pageTables";
+import { WORKSPACE_ROUTE_LOADING } from "@/shared/layout/workspaceRouteLoading";
 
 let stopPageTables: (() => void) | undefined
 onMounted(() => {
@@ -69,11 +80,51 @@ const isInitializationRoute = computed(() => route?.name === 'init_user')
 const appReady = ref(false)
 const routePending = ref(false)
 const routeLoadingVisible = ref(false)
+const workspaceRouteLoading = ref(false)
+let workspaceRoutePending = false
+let pendingRouteFullPath: string | null = null
+provide(WORKSPACE_ROUTE_LOADING, readonly(workspaceRouteLoading))
 let routeLoadingTimer: ReturnType<typeof setTimeout> | null = null
 const targetRouteName = ref<string | null>(null)
 const targetRoutePath = ref<string | null>(null)
 
 const isFlushRoute = computed(() => route?.meta?.hide_sidebar)
+
+function routeViewKey(activeRoute: { path: string; matched?: Array<{ path?: string }> }): string {
+  // 嵌套布局壳（如集群工作区）切换子路由时复用父壳实例，避免整框卸载重挂。
+  if ((activeRoute.matched?.length ?? 0) > 1 && activeRoute.matched?.[0]?.path) {
+    return activeRoute.matched[0].path
+  }
+  return activeRoute.path
+}
+
+/**
+ * 路由退场切到 position: absolute 前锁定当前渲染几何位置与宽度，
+ * 避免受 padding-box 包含块变化或通用宽度规则影响，出现退场瞬间宽度闪跳。
+ */
+function lockLeavingRouteGeometry(el: Element) {
+  if (!(el instanceof HTMLElement)) return
+  const { offsetLeft, offsetTop, offsetWidth } = el
+  if (offsetWidth <= 0) return
+  el.style.boxSizing = 'border-box'
+  el.style.left = `${offsetLeft}px`
+  el.style.top = `${offsetTop}px`
+  el.style.right = 'auto'
+  el.style.width = `${offsetWidth}px`
+  el.style.maxWidth = `${offsetWidth}px`
+  el.style.margin = '0'
+}
+
+function unlockLeavingRouteGeometry(el: Element) {
+  if (!(el instanceof HTMLElement)) return
+  el.style.boxSizing = ''
+  el.style.left = ''
+  el.style.top = ''
+  el.style.right = ''
+  el.style.width = ''
+  el.style.maxWidth = ''
+  el.style.margin = ''
+}
 const showAppBar = computed(() => (route?.matched?.length ?? 0) > 0 && !route?.meta?.hide_app_bar)
 const isSystemLoading = computed(() => !appReady.value || (routePending.value && routeLoadingVisible.value))
 
@@ -88,6 +139,9 @@ function finishRoutePending() {
   clearRouteLoadingTimer()
   routePending.value = false
   routeLoadingVisible.value = false
+  workspaceRoutePending = false
+  workspaceRouteLoading.value = false
+  pendingRouteFullPath = null
 }
 const agentDockOpened = ref(false)
 // 浮动助手只对能用 Agent 的人显示；无权限时连启动按钮都不该出现。
@@ -135,22 +189,28 @@ const unregisterBeforeEach = router.beforeEach((to, from) => {
   // 同一路由记录内的 query/hash 变化，以及登录/找回密码同属认证工作台内的切换，
   // 不应卸载整个页面并闪出全屏 SystemLoadingPage。
   const shouldTrack = to.path !== from.path && !isAuthSurfaceTransition(to, from)
-  routePending.value = shouldTrack
+  // A lazy child route must not replace the already mounted workspace shell.
+  // Only this layout consumes the local loading signal.
+  const sameWorkspace = to.matched?.[0]?.name === 'clusterWorkspace'
+    && from.matched?.[0]?.name === 'clusterWorkspace'
+    && to.matched[0].path === from.matched[0].path
+  workspaceRoutePending = Boolean(shouldTrack && sameWorkspace)
+  pendingRouteFullPath = to.fullPath ?? to.path
+  routePending.value = shouldTrack && !workspaceRoutePending
   routeLoadingVisible.value = false
+  workspaceRouteLoading.value = false
   if (shouldTrack) {
-    // 400ms 防闪烁延迟：快速路由直接走平滑淡入过渡，仅慢路由才显示 SystemLoadingPage。
     routeLoadingTimer = setTimeout(() => {
-      if (routePending.value) {
-        routeLoadingVisible.value = true
-      }
+      if (workspaceRoutePending) workspaceRouteLoading.value = true
+      else if (routePending.value) routeLoadingVisible.value = true
     }, MOTION_DURATION.routeLoadingDelay)
   }
 })
-const unregisterAfterEach = router.afterEach(() => {
-  finishRoutePending()
+const unregisterAfterEach = router.afterEach(to => {
+  if (!to || pendingRouteFullPath === (to.fullPath ?? to.path)) finishRoutePending()
 })
-const unregisterOnError = router.onError(() => {
-  finishRoutePending()
+const unregisterOnError = router.onError((_error, to) => {
+  if (!to || pendingRouteFullPath === (to.fullPath ?? to.path)) finishRoutePending()
 })
 
 router.isReady().finally(() => {
@@ -169,6 +229,7 @@ onBeforeUnmount(() => {
 <style scoped>
 @media screen and (max-width: 1279px) {
   .app-main {
+    padding-left: 0;
     transition: none;
   }
 }
@@ -188,7 +249,6 @@ onBeforeUnmount(() => {
 
 .app-main-content > :deep(.tenon-route-leave-active) {
   inset: var(--page-inset) var(--page-inset) auto;
-  width: calc(100% - 2 * var(--page-inset));
 }
 
 @media screen and (max-width: 960px) {
