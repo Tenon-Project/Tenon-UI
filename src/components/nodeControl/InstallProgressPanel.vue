@@ -25,6 +25,7 @@ import {
   type NodeInstallTaskDetail,
   type NodeInstallTaskItem,
   type NodeInstallTaskLog,
+  type NodeSafeConfigOverrides,
 } from '@/shared/api/node_install'
 import {
   createNodeInstallTaskStreamClient,
@@ -100,6 +101,7 @@ const isRunning = computed(() => ['pending', 'running', 'waiting_online', 'waiti
 const retryAction = ref<'install' | 'reinstall' | null>(null)
 const retryDocker = ref(false)
 const retryAutoElevateRoot = ref(false)
+const retrySafeConfig = ref<NodeSafeConfigOverrides | null>(null)
 const canRetry = computed<boolean>(() => (
   retryAction.value !== null && ['failed', 'canceled'].includes(currentStatus.value)
 ))
@@ -285,6 +287,9 @@ function applyTaskSnapshot(task: NodeInstallTaskItem): void {
   retryAction.value = readRetryAction(task.action)
   retryDocker.value = task.enable_docker === true
   retryAutoElevateRoot.value = task.auto_elevate_root === true
+  retrySafeConfig.value = task.safe_config && typeof task.safe_config === 'object'
+    ? { ...task.safe_config }
+    : null
   currentStatus.value = mapStatus(task.status)
   statusResolved.value = true
   errorMessage.value = task.error_message || ''
@@ -437,6 +442,7 @@ function resetRetryForm(): void {
   retryAction.value = null
   retryDocker.value = false
   retryAutoElevateRoot.value = false
+  retrySafeConfig.value = null
   retryPassword.value = ''
   retryPrivateKey.value = ''
   retryPassphrase.value = ''
@@ -473,6 +479,7 @@ async function submitRetry() {
     const res = await startNodeInstallApi(props.nodeUuid, {
       action: retryAction.value ?? 'install',
       enable_docker: retryDocker.value,
+      ...(retrySafeConfig.value && Object.keys(retrySafeConfig.value).length ? { safe_config: { ...retrySafeConfig.value } } : {}),
       ...(retryAuthMethod.value === 'password' && retryProvisionKey.value ? { provision_ssh_key: true } : {}),
       auto_elevate_root: retryAutoElevateRoot.value,
       code,

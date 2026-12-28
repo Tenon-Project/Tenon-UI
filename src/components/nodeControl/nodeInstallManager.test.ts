@@ -11,6 +11,7 @@ const apiMocks = vi.hoisted(() => ({
   deleteApi: vi.fn(),
   testCredentialApi: vi.fn(),
   saveCredentialApi: vi.fn(),
+  probeSshApi: vi.fn(),
 }))
 
 class MockNodeInstallTaskStreamClient {
@@ -57,6 +58,11 @@ vi.mock('@/shared/api/node_install', () => ({
   deleteNodeInstallCredentialApi: (...args: any[]) => apiMocks.deleteApi(...args),
   testNodeInstallCredentialApi: (...args: any[]) => apiMocks.testCredentialApi(...args),
   saveNodeInstallCredentialApi: (...args: any[]) => apiMocks.saveCredentialApi(...args),
+  probeNodeSshApi: (...args: any[]) => apiMocks.probeSshApi(...args),
+}))
+
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: vi.fn() }),
 }))
 
 vi.mock('@/shared/realtime/nodeInstallTaskStream', () => ({
@@ -121,8 +127,15 @@ const stubs = {
   'v-table': { template: '<table><slot /></table>' },
   'v-text-field': { template: '<input />' },
   'v-textarea': { template: `<textarea :data-testid="$attrs['data-testid']" :rows="$attrs.rows" />` },
+  'v-expand-transition': { template: '<div><slot /></div>' },
+  VExpandTransition: { template: '<div><slot /></div>' },
+  ExpandTransition: { template: '<div><slot /></div>' },
   NodeAgentUpgradeBanner: { template: '<div data-testid="agent-upgrade-banner-stub" />' },
   SshCredentialDialog: { template: '<div data-testid="ssh-credential-dialog-stub" />' },
+  ManualDeployGuide: {
+    props: ['nodeUuid', 'nodeName', 'requireOtp', 'canViewCredentials'],
+    template: '<div data-testid="manual-deploy-guide-stub" :data-node="nodeUuid" :data-require-otp="String(requireOtp)" :data-can-view="String(canViewCredentials)" />',
+  },
 }
 
 describe('nodeInstallManager', () => {
@@ -134,6 +147,7 @@ describe('nodeInstallManager', () => {
     apiMocks.startApi.mockReset()
     apiMocks.cancelApi.mockReset()
     apiMocks.deleteApi.mockReset()
+    apiMocks.probeSshApi.mockReset()
     ;(dialogs.confirm as any).mockReset()
     ;(dialogs.showVerifyTwoFactorDialog as any).mockReset()
     twoFactorMocks.collectOperationTwoFactorCode.mockReset()
@@ -636,6 +650,90 @@ describe('nodeInstallManager', () => {
       action: 'reinstall',
       use_saved_credential: true,
       code: '654321',
+    }))
+  })
+
+  it('switches between SSH and Manual deploy modes on offline nodes and passes OTP/permission props', async () => {
+    apiMocks.getCredentialApi.mockResolvedValue({ data: { exists: false } })
+    apiMocks.listTasksApi.mockResolvedValue({ data: { list: [] } })
+
+    const wrapper = mount(NodeInstallManager, {
+      props: {
+        nodeUuid: 'node-123',
+        online: false,
+        canViewCredentials: false,
+      },
+      global: { stubs },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="node-install-mode-switch"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="node-install-form-shell"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="manual-deploy-guide-stub"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="node-install-mode-manual"] input').setValue(true)
+    await nextTick()
+
+    const manual = wrapper.find('[data-testid="manual-deploy-guide-stub"]')
+    expect(manual.exists()).toBe(true)
+    expect(manual.attributes('data-node')).toBe('node-123')
+    expect(manual.attributes('data-require-otp')).toBe('true')
+    expect(manual.attributes('data-can-view')).toBe('false')
+  })
+
+  it('syncs SafeConfigSelector presets with enableDocker and pins probed SSH fingerprint on submit', async () => {
+    apiMocks.getCredentialApi.mockResolvedValue({ data: { exists: false } })
+    apiMocks.listTasksApi.mockResolvedValue({ data: { list: [] } })
+    apiMocks.probeSshApi.mockResolvedValue({
+      data: {
+        ok: true,
+        host: '10.0.0.9',
+        port: 22,
+        username: 'root',
+        os: 'linux',
+        arch: 'x86_64',
+        host_key_sha256: 'SHA256:probedKey123',
+        latency_ms: 15,
+        privilege_status: 'root',
+        artifact_available: true,
+        artifact_version: '0.2.0',
+      },
+    })
+    apiMocks.startApi.mockResolvedValue({ data: { task_id: 'task-probed' } })
+    apiMocks.getTaskApi.mockResolvedValue({ data: { task_id: 'task-probed', status: 2, logs: [] } })
+    ;(dialogs.confirm as any).mockResolvedValue(true)
+    twoFactorMocks.collectOperationTwoFactorCode.mockResolvedValue('111222')
+
+    const wrapper = mount(NodeInstallManager, {
+      props: { nodeUuid: 'node-123', online: false },
+      global: { stubs },
+    })
+    await flushPromises()
+
+    const vm = wrapper.vm as any
+    vm.form.ssh.host = '10.0.0.9'
+    vm.form.ssh.port = 22
+    vm.form.ssh.username = 'root'
+    vm.form.ssh.password = 'Secret#1'
+
+    await wrapper.get('[data-testid="safe-preset-docker_host"]').trigger('click')
+    await nextTick()
+    expect(vm.form.enableDocker).toBe(true)
+
+    await wrapper.get('[data-testid="node-install-probe-btn"]').trigger('click')
+    await flushPromises()
+    expect(apiMocks.probeSshApi).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('[data-testid="node-install-probe-status"]').text()).toContain('linux/x86_64')
+
+    await wrapper.get('[data-testid="node-install-start"]').trigger('click')
+    await flushPromises()
+    expect(apiMocks.startApi).toHaveBeenCalledWith('node-123', expect.objectContaining({
+      enable_docker: true,
+      safe_config: expect.objectContaining({ docker_manager: true }),
+      ssh: expect.objectContaining({
+        host: '10.0.0.9',
+        host_key_sha256: 'SHA256:probedKey123',
+      }),
     }))
   })
 })

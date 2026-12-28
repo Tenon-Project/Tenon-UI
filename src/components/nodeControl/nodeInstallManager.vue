@@ -2,6 +2,9 @@
 import InstallProgressPanel from '@/components/nodeControl/InstallProgressPanel.vue'
 import NodeAgentUpgradeBanner from '@/components/nodeControl/NodeAgentUpgradeBanner.vue'
 import SshCredentialDialog from '@/components/nodeControl/SshCredentialDialog.vue'
+import SafeConfigSelector from '@/components/dialogs/node/wizard/SafeConfigSelector.vue'
+import ManualDeployGuide from '@/components/dialogs/node/wizard/ManualDeployGuide.vue'
+import { createDefaultSafeConfig, type NodeSafeConfig, type SafeConfigPresetKey } from '@/scripts/node/nodeConfig'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { usePanelRefresh } from '@/modules/nodes/node-control/composables/usePanelRefresh'
@@ -18,6 +21,7 @@ import {
   getNodeInstallCredentialApi,
   getNodeInstallTaskApi,
   listNodeInstallTasksApi,
+  probeNodeSshApi,
   startNodeInstallApi,
   testNodeInstallCredentialApi,
   type NodeInstallAction,
@@ -27,6 +31,8 @@ import {
   type NodeInstallTaskDetail,
   type NodeInstallTaskItem,
   type NodeInstallTaskLog,
+  type NodeSshPrivilegeStatus,
+  type NodeSshProbeResult,
 } from '@/shared/api/node_install'
 import {
   createNodeInstallTaskStreamClient,
@@ -67,11 +73,13 @@ const props = withDefaults(defineProps<{
   baseInfo?: NodeControlBaseInfo | null
   online?: boolean
   canEdit?: boolean
+  canViewCredentials?: boolean
   effectivePermissions?: readonly string[] | null
 }>(), {
   baseInfo: null,
   online: false,
   canEdit: true,
+  canViewCredentials: true,
   effectivePermissions: null,
 })
 
@@ -81,6 +89,21 @@ const effectiveCanEdit = computed(() => {
   }
   return props.canEdit
 })
+
+const effectiveCanViewCredentials = computed(() => {
+  if (props.effectivePermissions) {
+    return props.effectivePermissions.includes('*') || props.effectivePermissions.includes('node.credential.reset')
+  }
+  return props.canViewCredentials
+})
+
+const deployMode = ref<'ssh' | 'manual'>('ssh')
+const safeConfig = ref<NodeSafeConfig>(createDefaultSafeConfig())
+const safeConfigDirty = ref(false)
+const probing = ref(false)
+const probeResult = ref<NodeSshProbeResult | null>(null)
+const probeError = ref('')
+const probedHostKeySha256 = ref('')
 
 const loading = ref(false)
 const starting = ref(false)
@@ -603,6 +626,77 @@ function handleStartClick(event?: Event) {
   void startInstall()
 }
 
+function handleSafePresetChange(preset: SafeConfigPresetKey) {
+  if (preset === 'docker_host' && !form.enableDocker) {
+    form.enableDocker = true
+  } else if (preset === 'minimal' && form.enableDocker) {
+    form.enableDocker = false
+  }
+}
+
+function handleSafeConfigUpdate(next: NodeSafeConfig) {
+  safeConfig.value = next
+  safeConfigDirty.value = true
+  if (Boolean(next.docker_manager) !== form.enableDocker) {
+    form.enableDocker = Boolean(next.docker_manager)
+  }
+}
+
+async function runSshProbe() {
+  if (!effectiveCanEdit.value || probing.value || form.useSavedCredential) return
+  if (!validateForm()) return
+  probing.value = true
+  probeError.value = ''
+  probeResult.value = null
+  try {
+    const res = await probeNodeSshApi({
+      ssh: {
+        host: String(form.ssh.host || '').trim(),
+        port: Number(form.ssh.port) || 22,
+        username: String(form.ssh.username || '').trim(),
+        auth_method: form.ssh.auth_method,
+        password: form.ssh.password,
+        private_key: form.ssh.private_key,
+        passphrase: form.ssh.passphrase,
+      },
+      allow_unknown_host: true,
+      auto_elevate_root: form.autoElevateRoot,
+      ...(showOptionalSudoPassword.value && form.sudoPassword.trim() ? { sudo_password: form.sudoPassword } : {}),
+    })
+    const result = extractResponseData<NodeSshProbeResult>(res)
+    probeResult.value = result
+    probedHostKeySha256.value = result?.host_key_sha256 || ''
+  } catch (err: unknown) {
+    const data = (err as { response?: { data?: { message?: string } } })?.response?.data
+    probeError.value = data?.message || (err instanceof Error ? err.message : t('node.control.install.credential.testFailed'))
+  } finally {
+    probing.value = false
+  }
+}
+
+const probePrivilegeMeta = computed<{ label: string; color: string } | null>(() => {
+  const status: NodeSshPrivilegeStatus | undefined = probeResult.value?.privilege_status
+  if (!status) return null
+  switch (status) {
+    case 'root':
+      return { label: t('node.control.install.wizard.probe.privilegeRoot'), color: 'success' }
+    case 'passwordless_sudo':
+      return { label: t('node.control.install.wizard.probe.privilegePasswordlessSudo'), color: 'success' }
+    case 'sudo_with_ssh_password':
+      return { label: t('node.control.install.wizard.probe.privilegeSudoWithSsh'), color: 'success' }
+    case 'sudo_password_verified':
+      return { label: t('node.control.install.wizard.probe.privilegeSudoVerified'), color: 'success' }
+    case 'sudo_password_required':
+      return { label: t('node.control.install.wizard.probe.privilegeSudoRequired'), color: 'warning' }
+    case 'admin':
+      return { label: t('node.control.install.wizard.probe.privilegeAdmin'), color: 'success' }
+    case 'not_admin':
+      return { label: t('node.control.install.wizard.probe.privilegeNotAdmin'), color: 'error' }
+    default:
+      return { label: t('node.control.install.wizard.probe.privilegeNonRoot'), color: 'default' }
+  }
+})
+
 async function startInstall(options?: { skipConfirm?: boolean }): Promise<boolean> {
   if (!effectiveCanEdit.value || starting.value) return false
   if (!validateForm()) {
@@ -640,6 +734,7 @@ async function startInstall(options?: { skipConfirm?: boolean }): Promise<boolea
       code,
       allow_unknown_host: form.allowUnknownHost,
       ...(form.action !== 'uninstall' && form.enableDocker ? { enable_docker: true } : {}),
+      ...(form.action !== 'uninstall' && safeConfigDirty.value ? { safe_config: { ...safeConfig.value } } : {}),
       ...(form.provisionSshKey && canProvisionSshKey.value ? { provision_ssh_key: true } : {}),
       auto_elevate_root: form.autoElevateRoot,
       ...(showOptionalSudoPassword.value && form.sudoPassword.trim() ? { sudo_password: form.sudoPassword } : {}),
@@ -655,6 +750,7 @@ async function startInstall(options?: { skipConfirm?: boolean }): Promise<boolea
         password: form.ssh.password,
         private_key: form.ssh.private_key,
         passphrase: form.ssh.passphrase,
+        ...(probedHostKeySha256.value ? { host_key_sha256: probedHostKeySha256.value } : {}),
       }
     }
     const response = await startNodeInstallApi(props.nodeUuid, payload)
@@ -791,11 +887,35 @@ watch(
 )
 
 watch(
+  () => form.enableDocker,
+  (enabled) => {
+    if (Boolean(safeConfig.value.docker_manager) !== enabled) {
+      safeConfig.value = { ...safeConfig.value, docker_manager: enabled }
+    }
+  },
+)
+
+watch(
+  () => [form.ssh.host, form.ssh.port, form.ssh.username, form.ssh.auth_method],
+  () => {
+    probeResult.value = null
+    probeError.value = ''
+    probedHostKeySha256.value = ''
+  },
+)
+
+watch(
   () => props.nodeUuid,
   () => {
     listRevision++
     detailRevision++
     progressId.value = ''
+    deployMode.value = 'ssh'
+    safeConfig.value = createDefaultSafeConfig()
+    safeConfigDirty.value = false
+    probeResult.value = null
+    probeError.value = ''
+    probedHostKeySha256.value = ''
     tasks.value = []
     taskPage.value = 1
     taskMaxPage.value = 1
@@ -1249,7 +1369,55 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <div v-else class="node-install-workspace">
+    <div v-else class="node-install-offline-shell">
+      <div class="node-install-mode-bar" data-testid="node-install-mode-switch">
+        <div class="node-install-segmented">
+          <label
+            class="node-install-segmented__item"
+            :class="{ 'node-install-segmented__item--active': deployMode === 'ssh' }"
+            data-testid="node-install-mode-ssh"
+          >
+            <input
+              v-model="deployMode"
+              class="node-install-sr-only"
+              type="radio"
+              name="node_install_deploy_mode"
+              value="ssh"
+            />
+            <span>{{ t('node.control.install.wizard.manual.modeSsh') }}</span>
+          </label>
+          <label
+            class="node-install-segmented__item"
+            :class="{ 'node-install-segmented__item--active': deployMode === 'manual' }"
+            data-testid="node-install-mode-manual"
+          >
+            <input
+              v-model="deployMode"
+              class="node-install-sr-only"
+              type="radio"
+              name="node_install_deploy_mode"
+              value="manual"
+            />
+            <span>{{ t('node.control.install.wizard.manual.modeManual') }}</span>
+          </label>
+        </div>
+      </div>
+
+      <section
+        v-if="deployMode === 'manual'"
+        class="node-install-surface"
+        data-testid="node-install-manual-guide"
+      >
+        <ManualDeployGuide
+          :node-uuid="nodeUuid"
+          :node-name="baseInfo?.node_name || ''"
+          :initial-safe-config="safeConfig"
+          :require-otp="true"
+          :can-view-credentials="effectiveCanViewCredentials"
+        />
+      </section>
+
+      <div v-else class="node-install-workspace">
       <form
         ref="formShellRef"
         class="node-install-surface node-install-form"
@@ -1510,6 +1678,14 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
+        <SafeConfigSelector
+          v-if="form.action !== 'uninstall'"
+          :model-value="safeConfig"
+          compact
+          @update:model-value="handleSafeConfigUpdate"
+          @preset-change="handleSafePresetChange"
+        />
+
         <div class="node-install-form__action-row" data-testid="node-install-action-row">
           <div class="node-install-form__options">
             <div class="node-install-form__option">
@@ -1587,7 +1763,48 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
+          <div v-if="probeResult || probeError" class="node-install-form__probe-status" data-testid="node-install-probe-status">
+            <template v-if="probeResult">
+              <v-chip size="x-small" color="success" variant="tonal" prepend-icon="mdi-check-circle-outline">
+                {{ probeResult.os }}/{{ probeResult.arch }}
+              </v-chip>
+              <v-chip
+                v-if="probePrivilegeMeta"
+                size="x-small"
+                :color="probePrivilegeMeta.color"
+                variant="tonal"
+              >
+                {{ probePrivilegeMeta.label }}
+              </v-chip>
+              <v-chip
+                v-if="probedHostKeySha256"
+                size="x-small"
+                color="info"
+                variant="tonal"
+                prepend-icon="mdi-fingerprint"
+              >
+                {{ t('node.control.install.wizard.probe.pinnedFingerprint') }}
+              </v-chip>
+            </template>
+            <span v-else-if="probeError" class="node-install-form__probe-error" role="alert">
+              {{ probeError }}
+            </span>
+          </div>
+
           <div class="node-install-form__submit-bar">
+            <v-btn
+              v-if="effectiveCanEdit && !form.useSavedCredential"
+              type="button"
+              data-testid="node-install-probe-btn"
+              variant="tonal"
+              color="primary"
+              prepend-icon="mdi-lan-connect"
+              :loading="probing"
+              :disabled="starting"
+              @click="runSshProbe"
+            >
+              {{ probing ? t('node.control.install.wizard.probe.testing') : t('node.control.install.wizard.probe.button') }}
+            </v-btn>
             <v-btn
               v-if="effectiveCanEdit"
               type="submit"
@@ -1709,6 +1926,7 @@ onBeforeUnmount(() => {
           </div>
         </dl>
       </aside>
+      </div>
     </div>
 
     <section class="node-install-surface node-install-block">
@@ -2075,6 +2293,32 @@ onBeforeUnmount(() => {
   gap: 12px;
   min-inline-size: 0;
   flex-wrap: wrap;
+}
+
+.node-install-offline-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-inline-size: 0;
+}
+
+.node-install-mode-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.node-install-form__probe-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.node-install-form__probe-error {
+  color: rgb(var(--v-theme-error));
+  font-size: 12.5px;
+  line-height: 1.4;
 }
 
 .node-install-workspace {

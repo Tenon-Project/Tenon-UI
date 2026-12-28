@@ -42,6 +42,9 @@ export default defineComponent({
       if (item.delete_task_id) query.task_id = item.delete_task_id
       this.$router.push({ name: 'nodeControl', hash: `#${item.uuid}`, query })
     },
+    openDeployClient(item) {
+      this.$router.push({ name: 'nodeControl', hash: `#${item.uuid}`, query: { panel: 'install' } })
+    },
     isUninitialized(item) {
       return !item.baseData.online && item.baseData.platform === '\u672a\u77e5'
     },
@@ -210,7 +213,29 @@ export default defineComponent({
         </div>
       </v-card-text>
       <v-card-actions class="machine-footer">
+        <template v-if="isUninitialized(item) && hasPermission('node.edit')">
+          <v-btn
+            data-testid="node-card-deploy-client"
+            color="primary"
+            variant="flat"
+            size="default"
+            class="flex-grow-1"
+            prepend-icon="mdi:mdi-rocket-launch-outline"
+            @click="openDeployClient(item)"
+          >
+            {{ $t('node.list.actions.deployClient') }}
+          </v-btn>
+          <v-btn
+            variant="tonal"
+            size="default"
+            icon="mdi:mdi-arrow-right"
+            :title="$t('node.list.actions.enterControl')"
+            :aria-label="$t('node.list.actions.enterControl')"
+            @click='this.$router.push({name:"nodeControl", hash: `#${item.uuid}`})'
+          />
+        </template>
         <v-btn
+          v-else
           color="primary"
           variant="tonal"
           size="default"

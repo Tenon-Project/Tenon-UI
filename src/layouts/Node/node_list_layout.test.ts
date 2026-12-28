@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   showVerifyTwoFactorDialog: vi.fn(),
   routeQuery: {} as Record<string, string>,
   enable2FA: false,
+  permissions: new Set<string>(['node.create', 'node.edit']),
 }))
 
 vi.mock('vue-router', () => ({
@@ -46,7 +47,14 @@ vi.mock('@/store/webSiteSetting', () => ({
 }))
 
 vi.mock('@/store/userInfo', () => ({
-  useUserStore: () => ({ enable2FA: mocks.enable2FA }),
+  useUserStore: () => ({
+    enable2FA: mocks.enable2FA,
+    check_user_permission: (perm: string) => mocks.permissions.has(perm),
+  }),
+}))
+
+vi.mock('@/shared/session/user', () => ({
+  hasPermission: (perm: string) => mocks.permissions.has(perm),
 }))
 
 vi.mock('@/scripts/utils/dialogs', () => ({ default: { showVerifyTwoFactorDialog: (...args: any[]) => mocks.showVerifyTwoFactorDialog(...args) } }))
@@ -75,9 +83,9 @@ import NodeListLayout from './node_list_layout.vue'
 
 const stubs = {
   ToolsSelectBar: {
-    props: ['modelValue'],
+    props: ['modelValue', 'hideAddButton', 'barClass'],
     emits: ['update:modelValue', 'search:input', 'option:click', 'addButtonClick'],
-    template: '<div data-testid="toolbar"><slot name="append" /></div>',
+    template: '<div data-testid="toolbar" :data-hide-add="String(Boolean(hideAddButton))"><slot name="append" /></div>',
   },
   nodeList: {
     props: ['nodeList', 'displayMode', 'loading', 'hasActiveFilters'],
@@ -103,6 +111,7 @@ describe('node_list_layout', () => {
     mocks.showVerifyTwoFactorDialog.mockReset()
     mocks.routeQuery = {}
     mocks.enable2FA = false
+    mocks.permissions = new Set(['node.create', 'node.edit'])
   })
 
   it('刷新当前页，卸载时取消未完成的刷新', async () => {
@@ -211,5 +220,37 @@ describe('node_list_layout', () => {
     expect(JSON.parse(dialog.attributes('data-targets') || '[]')).toEqual([
       { uuid: 'node-1', name: 'Worker 1', online: true },
     ])
+  })
+
+  it('hides the add-node toolbar button when user lacks node.create permission', async () => {
+    mocks.permissions = new Set(['node.edit'])
+    mocks.getNodeListApi.mockResolvedValue({
+      data: { maxPage: 1, currentPage: 1, list: [] },
+    })
+
+    const wrapper = mount(NodeListLayout, {
+      global: {
+        mocks: { $t: (key: string) => key },
+        stubs,
+      },
+    })
+    await nextTick()
+    expect(wrapper.get('[data-testid="toolbar"]').attributes('data-hide-add')).toBe('true')
+  })
+
+  it('shows the add-node toolbar button when user has node.create permission', async () => {
+    mocks.permissions = new Set(['node.create'])
+    mocks.getNodeListApi.mockResolvedValue({
+      data: { maxPage: 1, currentPage: 1, list: [] },
+    })
+
+    const wrapper = mount(NodeListLayout, {
+      global: {
+        mocks: { $t: (key: string) => key },
+        stubs,
+      },
+    })
+    await nextTick()
+    expect(wrapper.get('[data-testid="toolbar"]').attributes('data-hide-add')).toBe('false')
   })
 })

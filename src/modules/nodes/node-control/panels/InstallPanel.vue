@@ -17,6 +17,7 @@ withDefaults(defineProps<{
 })
 
 const canEdit = computed(() => hasPermission('node.edit'))
+const canViewCredentials = computed(() => hasPermission('node.credential.reset'))
 </script>
 
 <template>
@@ -25,5 +26,6 @@ const canEdit = computed(() => hasPermission('node.edit'))
     :base-info="baseInfo"
     :online="online"
     :can-edit="canEdit"
+    :can-view-credentials="canViewCredentials"
   />
 </template>

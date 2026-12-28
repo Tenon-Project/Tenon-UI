@@ -45,6 +45,9 @@ export default defineComponent({
       if (item.delete_task_id) query.task_id = item.delete_task_id
       this.$router.push({ name: 'nodeControl', hash: `#${item.uuid}`, query })
     },
+    openDeployClient(item) {
+      this.$router.push({ name: 'nodeControl', hash: `#${item.uuid}`, query: { panel: 'install' } })
+    },
     /**
      * 加速器摘要文案：使用率与设备数量。
      *
@@ -272,6 +275,17 @@ export default defineComponent({
       </td>
       <td>
         <div class="sm-row-actions sm-row-actions--start action-btn">
+        <v-btn
+          v-if="isUninitialized(item) && hasPermission('node.edit')"
+          data-testid="node-table-deploy-client"
+          icon="mdi:mdi-rocket-launch-outline"
+          variant="tonal"
+          size="small"
+          color="primary"
+          :title="$t('node.list.actions.deployClient')"
+          :aria-label="$t('node.list.actions.deployClient')"
+          @click="openDeployClient(item)"
+        />
         <v-btn
           icon="mdi:mdi-information-outline"
           variant="text"

@@ -38,7 +38,7 @@ export default defineComponent({
       id="addUser"
       color="success"
       @click="$emit('action:addNode')"
-      v-permission="'node.edit'"
+      v-permission="'node.create'"
     >
       {{ $t('node.list.add') }}
     </v-btn>

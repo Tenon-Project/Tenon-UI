@@ -392,6 +392,51 @@ describe('InstallProgressPanel', () => {
     wrapper.unmount()
   })
 
+  it('preserves safe_config overrides when retrying a failed install task', async () => {
+    apiMocks.getTaskApi.mockResolvedValue({
+      data: {
+        task_id: 'task-1',
+        action: 1,
+        status: 4,
+        enable_docker: true,
+        auto_elevate_root: true,
+        safe_config: {
+          connect_terminal: false,
+          docker_manager: true,
+          file_manager_root: '/srv/data',
+        },
+        target_host: '192.0.2.50',
+        error_message: 'timeout',
+        logs: [],
+      },
+    })
+    apiMocks.startApi.mockResolvedValue({ data: { task_id: 'task-2' } })
+    twoFactorMocks.collectOperationTwoFactorCode.mockResolvedValue('123456')
+
+    const wrapper = mount(InstallProgressPanel, {
+      props: { nodeUuid: 'node-1', taskId: 'task-1' },
+      global: { stubs },
+    })
+    await flushPromises()
+
+    await wrapper.findAll('button').find((b) => b.text().includes('retryWithNewCredential'))!.trigger('click')
+    await nextTick()
+    await wrapper.find('input[aria-label="node.control.install.form.password"]').setValue('secret')
+    await wrapper.findAll('button').find((b) => b.text().includes('common.actions.confirm'))!.trigger('click')
+    await flushPromises()
+
+    expect(apiMocks.startApi).toHaveBeenCalledWith('node-1', expect.objectContaining({
+      action: 'install',
+      enable_docker: true,
+      safe_config: {
+        connect_terminal: false,
+        docker_manager: true,
+        file_manager_root: '/srv/data',
+      },
+    }))
+    wrapper.unmount()
+  })
+
   it('offers retry for a canceled install but never for an uninstall or a running task', async () => {
     const mountWith = async (action: number, status: number) => {
       apiMocks.getTaskApi.mockResolvedValue({ data: { task_id: 'task-1', action, status, logs: [] } })

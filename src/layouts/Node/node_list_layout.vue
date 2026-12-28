@@ -21,11 +21,13 @@ import confirmDialog from "@/scripts/utils/confirmDialog"
 import message from "@/scripts/utils/message"
 import { showRequestError } from "@/scripts/utils/apiError"
 import { collectOperationTwoFactorCode } from "@/shared/two-factor/operationGate"
+import { hasPermission } from "@/shared/session/user"
 
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const webSiteSettingStore = useWebsiteSettingStore()
+const canCreateNode = computed(() => hasPermission('node.create'))
 
 const emit = defineEmits<{
   (e: 'show_token', type: string, data: any): void
@@ -353,7 +355,8 @@ watch(currentPage, (val: number) => {
       v-model="params"
       :button-label="$t('node.list.add')"
       :search-label="$t('node.list.searchByName')"
-      bar-class="node-list-toolbar"
+      :hide-add-button="!canCreateNode"
+      :bar-class="['node-list-toolbar', { 'node-list-toolbar--no-add': !canCreateNode }]"
       button-color="primary"
       button-variant="flat"
       search-variant="outlined"
@@ -412,7 +415,7 @@ watch(currentPage, (val: number) => {
       <add-node
         :flag="add_node"
         @close="add_node = false"
-        @success="args => { if (args?.token) $emit('show_token', 'new_node', args); getNodeList(params.search, currentPage) }"
+        @success="getNodeList(params.search, currentPage)"
       />
       <edit-node
         :flag="edit_node.flag"
@@ -471,6 +474,10 @@ watch(currentPage, (val: number) => {
   padding: 0;
   margin-bottom: 0;
   border-radius: var(--sm-radius);
+}
+
+:deep(.node-list-toolbar--no-add) {
+  grid-template-columns: minmax(220px, 1fr) minmax(150px, .45fr) minmax(150px, .42fr) auto;
 }
 
 :deep(.node-list-toolbar .switch-view-button) {

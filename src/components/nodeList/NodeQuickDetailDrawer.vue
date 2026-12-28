@@ -10,6 +10,7 @@ import { displayBrowserDateTime } from '@/shared/time/datetime'
 import format from '@/scripts/utils/format'
 import { showRequestError } from '@/scripts/utils/apiError'
 import message from '@/scripts/utils/message'
+import { hasPermission } from '@/shared/session/user'
 import AgentUpgradeConfirmDialog from '@/components/nodeControl/AgentUpgradeConfirmDialog.vue'
 
 interface NodeBaseData {
@@ -54,6 +55,7 @@ const detail = ref<Record<string, unknown> | null>(null)
 const upgradeDialogOpen = ref(false)
 
 const base = computed<NodeBaseData>(() => props.node?.baseData ?? {})
+const canEdit = computed(() => hasPermission('node.edit'))
 const status = computed(() => base.value.online ? 'online' : base.value.platform === '未知' ? 'uninitialized' : 'offline')
 const statusKey = computed(() => `node.list.baseInfo.${status.value}`)
 const tags = computed(() => Array.isArray(detail.value?.tags) ? detail.value.tags as string[] : props.node?.tags ?? [])
@@ -194,7 +196,13 @@ watch(() => [open.value, props.node?.uuid] as const, ([isOpen]) => {
 
       <footer class="node-quick-drawer__footer">
         <v-btn variant="outlined" prepend-icon="mdi-pencil-outline" @click="emit('edit', node.uuid)">{{ $t('common.actions.edit') }}</v-btn>
-        <v-btn color="primary" variant="flat" append-icon="mdi-arrow-right" @click="enterControl">{{ $t('node.list.actions.enterControl') }}</v-btn>
+        <template v-if="status === 'uninitialized' && canEdit">
+          <v-btn variant="tonal" append-icon="mdi-arrow-right" @click="enterControl()">{{ $t('node.list.actions.enterControl') }}</v-btn>
+          <v-btn data-testid="drawer-deploy-client" color="primary" variant="flat" prepend-icon="mdi-rocket-launch-outline" @click="enterControl('install')">
+            {{ $t('node.list.actions.deployClient') }}
+          </v-btn>
+        </template>
+        <v-btn v-else color="primary" variant="flat" append-icon="mdi-arrow-right" @click="enterControl()">{{ $t('node.list.actions.enterControl') }}</v-btn>
       </footer>
     </div>
     <AgentUpgradeConfirmDialog
