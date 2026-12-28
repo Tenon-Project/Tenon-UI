@@ -443,7 +443,7 @@ describe('SafeConfigSelector backend schema sync & StepNodeInfoBatch Excel edit 
     mocks.getNodeManualGuideApi
       .mockResolvedValueOnce(makeGuide('linux', 'session-ticket-xyz'))
       .mockResolvedValueOnce(makeGuide('windows', 'session-ticket-xyz'))
-      .mockRejectedValueOnce({ response: { data: { message: '票据已过期' } } })
+      .mockRejectedValueOnce({ response: { status: 200, data: { code: 'OTP_VERIFY_FAILED', message: '票据已过期' } } })
       .mockResolvedValueOnce(makeGuide('windows', 'session-ticket-2'))
 
     const wrapper = mount(ManualDeployGuide, {
@@ -579,6 +579,81 @@ describe('SafeConfigSelector backend schema sync & StepNodeInfoBatch Excel edit 
     const retryPayload = mocks.getNodeManualGuideApi.mock.calls[2][1] as Record<string, unknown>
     expect(retryPayload.code).toBe('987654')
     expect(retryPayload.deploy_ticket).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('ManualDeployGuide preserves deploy_ticket on transient 502 / INVALID_PARAMS for create-only users and ignores stale out-of-order responses', async () => {
+    mocks.getNodeManualGuideApi.mockReset()
+    mocks.collectTwoFactor.mockReset()
+    mocks.getNodeListApi.mockResolvedValue({ data: { list: [] } })
+
+    const makeGuide = (os: 'linux' | 'windows', arch: 'x86_64' | 'aarch64' = 'x86_64') => ({
+      data: {
+        node_uuid: 'uuid-race',
+        node_name: 'race-node',
+        target_os: os,
+        target_arch: arch,
+        install_dir: '/opt/node-client',
+        server_connection: { server_host: 'panel.local', server_port: 443, enable_SSL: true, origin: 'https://panel.local' },
+        safe_config: {},
+        config_toml: `client_name = "${os}-${arch}"`,
+        panel_ca_pem: '',
+        artifacts_available: true,
+        artifact_version: '1.5.0',
+        available_targets: [
+          { os: 'linux', arch: 'x86_64', version: '1.5.0' },
+          { os: 'linux', arch: 'aarch64', version: '1.5.0' },
+          { os: 'windows', arch: 'x86_64', version: '1.5.0' },
+        ],
+        commands: { write_config: `w-${os}-${arch}`, install: `i-${os}-${arch}`, verify: `v-${os}-${arch}` },
+        warnings: [],
+      },
+    })
+
+    // 1. 初次加载遇 502 瞬时失败，不应作废 deploy_ticket，仅 node.create 用户（canViewCredentials=false）仍可点重试恢复
+    mocks.getNodeManualGuideApi
+      .mockRejectedValueOnce({ response: { status: 502, data: { message: '网关超时' } } })
+      .mockResolvedValueOnce(makeGuide('linux', 'x86_64'))
+
+    const wrapper = mount(ManualDeployGuide, {
+      props: {
+        nodeUuid: 'uuid-race',
+        nodeName: 'race-node',
+        deployTicket: 'valid-10m-ticket',
+        canViewCredentials: false,
+      },
+      global: { plugins: [vuetify] },
+    })
+    await flushPromises()
+    expect(wrapper.get('[data-testid="manual-guide-error"]').text()).toContain('网关超时')
+    expect(wrapper.find('[data-testid="manual-retry-btn"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="manual-retry-btn"]').trigger('click')
+    await flushPromises()
+    expect(mocks.getNodeManualGuideApi).toHaveBeenNthCalledWith(2, 'uuid-race', expect.objectContaining({
+      deploy_ticket: 'valid-10m-ticket',
+    }))
+    expect(wrapper.find('[data-testid="manual-guide-error"]').exists()).toBe(false)
+
+    // 2. 连续快速切平台：先点 linux:aarch64（慢请求），再点 windows:x86_64（快请求）；旧响应晚到不得覆写最新 Windows 结果
+    let resolveSlowArm!: (val: unknown) => void
+    const slowArmPromise = new Promise((resolve) => { resolveSlowArm = resolve })
+    mocks.getNodeManualGuideApi
+      .mockReturnValueOnce(slowArmPromise)
+      .mockResolvedValueOnce(makeGuide('windows', 'x86_64'))
+
+    await wrapper.get('[data-testid="manual-platform-linux:aarch64"]').trigger('click')
+    await wrapper.get('[data-testid="manual-platform-windows:x86_64"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="manual-platform-windows:x86_64"]').classes()).toContain('manual-guide__plat-btn--active')
+    expect(wrapper.text()).toContain('i-windows-x86_64')
+
+    // 旧请求晚到，必须被 fetchSeq 丢弃
+    resolveSlowArm(makeGuide('linux', 'aarch64'))
+    await flushPromises()
+    expect(wrapper.get('[data-testid="manual-platform-windows:x86_64"]').classes()).toContain('manual-guide__plat-btn--active')
+    expect(wrapper.text()).toContain('i-windows-x86_64')
+    expect(wrapper.text()).not.toContain('i-linux-aarch64')
     wrapper.unmount()
   })
 })

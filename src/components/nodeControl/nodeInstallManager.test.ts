@@ -769,6 +769,23 @@ describe('nodeInstallManager', () => {
     expect(vm.safeConfig.docker_container_manage).toBe(false)
     expect(vm.safeConfig.docker_network_manage).toBe(false)
     expect(vm.safeConfig.docker_volume_manage).toBe(false)
+
+    // 自定义仅开启只读 docker_manager 时，只同步 form.enableDocker=true，不得静默提权 4 个写子开关
+    vm.handleSafeConfigUpdate({
+      ...vm.safeConfig,
+      docker_manager: true,
+      docker_image_manage: false,
+      docker_container_manage: false,
+      docker_network_manage: false,
+      docker_volume_manage: false,
+    })
+    await nextTick()
+    expect(vm.form.enableDocker).toBe(true)
+    expect(vm.safeConfig.docker_manager).toBe(true)
+    expect(vm.safeConfig.docker_image_manage).toBe(false)
+    expect(vm.safeConfig.docker_container_manage).toBe(false)
+    expect(vm.safeConfig.docker_network_manage).toBe(false)
+    expect(vm.safeConfig.docker_volume_manage).toBe(false)
   })
 
   it('disables allowUnknownHost switch and forces allow_unknown_host=false after SSH probe pins fingerprint', async () => {

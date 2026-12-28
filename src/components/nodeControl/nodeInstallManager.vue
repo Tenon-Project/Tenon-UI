@@ -626,20 +626,30 @@ function handleStartClick(event?: Event) {
   void startInstall()
 }
 
+let syncingDockerFromSafe = false
+
+function setEnableDockerFromSafe(enabled: boolean) {
+  if (form.enableDocker === enabled) return
+  syncingDockerFromSafe = true
+  try {
+    form.enableDocker = enabled
+  } finally {
+    syncingDockerFromSafe = false
+  }
+}
+
 function handleSafePresetChange(preset: SafeConfigPresetKey) {
   if (preset === 'docker_host' && !form.enableDocker) {
-    form.enableDocker = true
+    setEnableDockerFromSafe(true)
   } else if (preset === 'minimal' && form.enableDocker) {
-    form.enableDocker = false
+    setEnableDockerFromSafe(false)
   }
 }
 
 function handleSafeConfigUpdate(next: NodeSafeConfig) {
   safeConfig.value = next
   safeConfigDirty.value = true
-  if (Boolean(next.docker_manager) !== form.enableDocker) {
-    form.enableDocker = Boolean(next.docker_manager)
-  }
+  setEnableDockerFromSafe(Boolean(next.docker_manager))
 }
 
 async function runSshProbe() {
@@ -907,6 +917,7 @@ watch(
 watch(
   () => form.enableDocker,
   (enabled) => {
+    if (syncingDockerFromSafe) return
     const nextSafe = enabled
       ? normalizeSafeConfig({
           ...safeConfig.value,
@@ -933,6 +944,7 @@ watch(
       safeConfigDirty.value = true
     }
   },
+  { flush: 'sync' },
 )
 
 watch(

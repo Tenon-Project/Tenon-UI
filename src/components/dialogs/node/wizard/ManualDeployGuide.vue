@@ -62,10 +62,28 @@ const sessionDeployTicket = ref('')
 const propTicketInvalidated = ref(false)
 let poller: PollingClient | null = null
 let checkingOnline = false
+let fetchSeq = 0
+let safeConfigTimer: ReturnType<typeof setTimeout> | null = null
+let lastCommittedSafeConfig: NodeSafeConfig = { ...safeConfig.value }
 
 const activeDeployTicket = computed(() => (
   !propTicketInvalidated.value && props.deployTicket ? props.deployTicket : sessionDeployTicket.value
 ))
+
+function isAuthOrTicketError(err: unknown): boolean {
+  const resp = (err as { response?: { status?: number; data?: { code?: string } } })?.response
+  if (!resp) return false
+  if (resp.status === 401 || resp.status === 403) return true
+  const code = String(resp.data?.code || '')
+  return code === 'PERMISSION_DENIED' || code === 'OTP_VERIFY_FAILED' || code === 'UNAUTHORIZED'
+}
+
+function clearSafeConfigTimer() {
+  if (safeConfigTimer) {
+    clearTimeout(safeConfigTimer)
+    safeConfigTimer = null
+  }
+}
 
 const platformOptions: Array<{ key: ManualPlatformKey; label: string; icon: string }> = [
   { key: 'linux:x86_64', label: 'Linux x86_64', icon: 'mdi-linux' },
@@ -85,44 +103,54 @@ const availableTargetSet = computed(() => {
 
 const hasLoopbackWarning = computed(() => Boolean(guide.value?.warnings?.includes('panel_url_loopback')))
 
-async function fetchGuide(explicitOtp?: string): Promise<boolean> {
-  if (!props.nodeUuid) return false
+type FetchOutcome = 'ok' | 'error' | 'cancelled' | 'stale'
+
+async function fetchGuide(explicitOtp?: string): Promise<FetchOutcome> {
+  if (!props.nodeUuid) return 'cancelled'
   const ticket = activeDeployTicket.value
   if (!ticket && !props.canViewCredentials) {
     loadError.value = t('node.control.install.wizard.manual.noCredentialResetPermission')
-    return false
+    return 'error'
   }
+  const seq = ++fetchSeq
   const needsOtp = props.requireOtp || propTicketInvalidated.value
   let code = explicitOtp ?? ''
   if (!ticket && needsOtp && explicitOtp === undefined) {
     const collected = await collectOperationTwoFactorCode()
-    if (collected === null) return false
+    if (seq !== fetchSeq) return 'stale'
+    if (collected === null) return 'cancelled'
     code = collected
   }
 
   loading.value = true
   loadError.value = ''
+  const requestSafeConfig = { ...safeConfig.value }
   try {
     const { target_os, target_arch } = splitManualPlatform(platform.value)
     const res = await getNodeManualGuideApi(props.nodeUuid, {
       target_os,
       target_arch,
-      safe_config: { ...safeConfig.value },
-      enable_docker: Boolean(safeConfig.value.docker_manager),
+      safe_config: requestSafeConfig,
+      enable_docker: Boolean(requestSafeConfig.docker_manager),
       ...(ticket ? { deploy_ticket: ticket } : { code }),
     })
+    if (seq !== fetchSeq) return 'stale'
     const nextGuide = res.data as NodeManualGuideResult
     if ((!props.deployTicket || propTicketInvalidated.value) && nextGuide.deploy_ticket) {
       sessionDeployTicket.value = nextGuide.deploy_ticket
     }
     guide.value = nextGuide
+    lastCommittedSafeConfig = { ...requestSafeConfig }
     if (!guide.value.artifacts_available && !guide.value.commands.install) {
       activeTab.value = 'config'
     }
     startOnlineWatch()
-    return true
+    return 'ok'
   } catch (err: unknown) {
-    if (ticket) {
+    if (seq !== fetchSeq) return 'stale'
+    // 仅在后端明确拒绝鉴权/票据（401/403/OTP_VERIFY_FAILED/PERMISSION_DENIED）时作废票据，
+    // 避免瞬时 5xx、网络波动或参数校验失败（INVALID_PARAMS）误毁 10 分钟有效票据
+    if (ticket && isAuthOrTicketError(err)) {
       if (ticket === props.deployTicket) {
         propTicketInvalidated.value = true
       } else {
@@ -131,9 +159,11 @@ async function fetchGuide(explicitOtp?: string): Promise<boolean> {
     }
     const respMsg = (err as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message
     loadError.value = respMsg || (err instanceof Error ? err.message : t('common.feedback.operationFailed'))
-    return false
+    return 'error'
   } finally {
-    loading.value = false
+    if (seq === fetchSeq) {
+      loading.value = false
+    }
   }
 }
 
@@ -206,24 +236,37 @@ function openNodeControl() {
 
 async function handlePlatformChange(next: ManualPlatformKey) {
   if (platform.value === next && !loadError.value) return
+  clearSafeConfigTimer()
   const prev = platform.value
   platform.value = next
   if (guide.value || activeDeployTicket.value) {
-    const ok = await fetchGuide()
-    if (!ok && guide.value) {
+    const outcome = await fetchGuide()
+    if ((outcome === 'error' || outcome === 'cancelled') && guide.value) {
       platform.value = prev
     }
   }
 }
 
-async function handleSafeConfigUpdate(next: NodeSafeConfig) {
-  const prev = safeConfig.value
+async function commitSafeConfigChange() {
+  const baseline = { ...lastCommittedSafeConfig }
+  const outcome = await fetchGuide()
+  if ((outcome === 'error' || outcome === 'cancelled') && guide.value) {
+    safeConfig.value = baseline
+  }
+}
+
+function handleSafeConfigUpdate(next: NodeSafeConfig) {
+  const isRootTextEdit = next.file_manager_root !== safeConfig.value.file_manager_root
   safeConfig.value = next
-  if (guide.value || activeDeployTicket.value) {
-    const ok = await fetchGuide()
-    if (!ok && guide.value) {
-      safeConfig.value = prev
-    }
+  clearSafeConfigTimer()
+  if (!(guide.value || activeDeployTicket.value)) return
+  if (isRootTextEdit) {
+    safeConfigTimer = setTimeout(() => {
+      safeConfigTimer = null
+      void commitSafeConfigChange()
+    }, 250)
+  } else {
+    void commitSafeConfigChange()
   }
 }
 
@@ -236,12 +279,15 @@ onMounted(() => {
 watch(
   () => [props.nodeUuid, props.deployTicket] as const,
   () => {
+    fetchSeq += 1
+    clearSafeConfigTimer()
     stopOnlineWatch()
     online.value = false
     guide.value = null
     sessionDeployTicket.value = ''
     propTicketInvalidated.value = false
     loadError.value = ''
+    lastCommittedSafeConfig = { ...safeConfig.value }
     if (props.deployTicket || !props.requireOtp) {
       void fetchGuide()
     }
@@ -249,6 +295,8 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  fetchSeq += 1
+  clearSafeConfigTimer()
   stopOnlineWatch()
 })
 </script>
