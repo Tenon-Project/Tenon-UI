@@ -15,6 +15,7 @@ const viewports = [
 const operatorPermissions = [
   'node.view',
   'node.view_all',
+  'node.create',
   'node.edit',
   'cluster.group.read',
   'cluster.group.edit',
@@ -177,6 +178,15 @@ async function mockNodeAndClusterApi(page: Page): Promise<void> {
     if (pathname === '/api/nodes/base-list') {
       return route.fulfill(apiData({ list: nodes, currentPage: 1, maxPage: 1, summary: { total: 1, online: 1, offline: 0, uninitialized: 0, warning: 1 } }))
     }
+    if (pathname === '/api/nodes/validate-names') {
+      return route.fulfill(apiData({ duplicates: [], invalid: {} }))
+    }
+    if (pathname === '/api/nodes/install/safe-config/schema') {
+      return route.fulfill(apiData({ presets: {} }))
+    }
+    if (pathname === '/api/nodes/agent-releases') {
+      return route.fulfill(apiData({ releases: [] }))
+    }
     if (pathname === `/api/nodes/${NODE_UUID}`) {
       return route.fulfill(apiData(nodes[0]))
     }
@@ -239,6 +249,9 @@ async function mockNodeControl(page: Page): Promise<void> {
       node_tags: ['production'],
       node_uuid: NODE_UUID,
       node_online: true,
+      // The real overview authorizes visible operations only when the Agent
+      // explicitly advertises the corresponding safe capability.
+      safe_flags: { process_list: true, connect_terminal: true, file_manager: true, remote_desktop: true, docker_manager: true },
       node_system_info: {
         hostname: 'node-01.example.test',
         cpu_architecture: 'x86_64',
@@ -388,7 +401,7 @@ test.describe('节点与集群跨设备 UI 回归', () => {
       await expect(addNodeDialog).toBeVisible()
       await expect(addNodeDialog.getByText('添加节点', { exact: true })).toBeVisible()
       await addNodeDialog.getByRole('tab', { name: '批量添加' }).click()
-      await expect(addNodeDialog.locator('.multiple-node-sheet')).toBeVisible()
+      await expect(addNodeDialog.getByTestId('step-node-info-batch')).toBeVisible()
       await assertNoHorizontalOrTextOverflow(page, `节点批量添加 / ${viewport.name}`, addNodeDialog)
 
       await addNodeDialog.getByRole('button', { name: '取消' }).click()
@@ -412,18 +425,25 @@ test.describe('节点与集群跨设备 UI 回归', () => {
     await page.locator('.tools-bar__add').click()
 
     const addNodeDialog = page.getByRole('dialog')
-    await addNodeDialog.locator('.single-node-install .single-node-option-row input[type="checkbox"]').click()
+    await addNodeDialog.getByTestId('single-node-name-input').locator('input').fill('cross-device-new-node')
+    await addNodeDialog.getByTestId('wizard-next-btn').click()
 
-    const advancedGroup = addNodeDialog.getByTestId('single-node-install-advanced-group')
-    await expect(advancedGroup.getByText('高级选项', { exact: true })).toBeVisible()
-    const switches = advancedGroup.locator('.v-switch')
-    await expect(switches).toHaveCount(3)
-    // 第三个是「自动提权到 root 安装」，默认开启；前两个默认关闭。
-    await expect(switches.nth(0).locator('input[type="checkbox"]')).not.toBeChecked()
-    await expect(switches.nth(1).locator('input[type="checkbox"]')).not.toBeChecked()
-    await expect(switches.nth(2).locator('input[type="checkbox"]')).toBeChecked()
+    const sshForm = addNodeDialog.getByTestId('ssh-connection-form')
+    await expect(sshForm).toBeVisible()
+    await sshForm.getByTestId('ssh-more-options-toggle').click()
 
-    for (let index = 0; index < 3; index += 1) {
+    const advancedGroup = sshForm.getByTestId('ssh-more-options-body')
+    await expect(advancedGroup).toBeVisible()
+    const switches = sshForm.locator('.v-switch')
+    await expect(switches).toHaveCount(5)
+    // 五个真实开关的默认值与当前安全/安装策略一致（首次连接信任内联开关 + 4 个高级选项开关）。
+    await expect(sshForm.getByRole('checkbox', { name: '允许未知主机' })).not.toBeChecked()
+    await expect(advancedGroup.getByRole('checkbox', { name: /鉴权成功后保存 SSH 登录凭证/ })).toBeChecked()
+    await expect(advancedGroup.getByRole('checkbox', { name: /配置 SSH 登录密钥/ })).toBeChecked()
+    await expect(advancedGroup.getByRole('checkbox', { name: '自动提权到 root 安装' })).toBeChecked()
+    await expect(advancedGroup.getByRole('checkbox', { name: /Docker/ })).not.toBeChecked()
+
+    for (let index = 0; index < 5; index += 1) {
       const control = switches.nth(index)
       const track = control.locator('.v-switch__track')
       const input = control.locator('input[type="checkbox"]')
@@ -455,25 +475,31 @@ test.describe('节点与集群跨设备 UI 回归', () => {
     await page.locator('.tools-bar__add').click()
 
     const addNodeDialog = page.getByRole('dialog')
-    await addNodeDialog.locator('.single-node-install .single-node-option-row input[type="checkbox"]').click()
+    await addNodeDialog.getByTestId('single-node-name-input').locator('input').fill('cross-device-new-node')
+    await addNodeDialog.getByTestId('wizard-next-btn').click()
 
-    const sshGroup = addNodeDialog.getByTestId('single-node-install-ssh-group')
+    const sshGroup = addNodeDialog.getByTestId('ssh-connection-form')
     await expect(sshGroup).toBeVisible()
-    await expect(addNodeDialog.getByTestId('single-node-install-security-group')).toHaveCount(0)
-    await expect(sshGroup.getByLabel('验证码')).toHaveCount(0)
+    await expect(addNodeDialog.getByLabel('验证码')).toHaveCount(0)
 
-    const hostBox = await sshGroup.getByLabel(/目标主机/).boundingBox()
-    const portBox = await sshGroup.getByLabel(/端口/).boundingBox()
-    const usernameBox = await sshGroup.getByLabel(/用户名/).boundingBox()
-    const passwordBox = await sshGroup.getByLabel(/密码/).boundingBox()
+    // Compare complete field surfaces, not the inner input (password includes an eye icon).
+    const fieldBox = (label: RegExp) => sshGroup.getByRole('textbox', { name: label }).locator('xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " v-field " )][1]').boundingBox()
+    const hostBox = await fieldBox(/目标主机/)
+    const portBox = await sshGroup.getByLabel(/端口/).locator('xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " v-field " )][1]').boundingBox()
+    const usernameBox = await fieldBox(/用户名/)
+    const passwordBox = await fieldBox(/^密码/)
     expect(hostBox && portBox && usernameBox && passwordBox).toBeTruthy()
-    expect(Math.abs(portBox!.width - usernameBox!.width)).toBeLessThan(4)
-    expect(Math.abs(portBox!.width - passwordBox!.width)).toBeLessThan(4)
+    // 第一行：主机 > 端口，且主机、端口、用户名水平齐平
     expect(hostBox!.width).toBeGreaterThan(portBox!.width)
-    expect(passwordBox!.x).toBeGreaterThan(portBox!.x)
-
+    expect(Math.abs(hostBox!.y - portBox!.y)).toBeLessThan(4)
+    expect(Math.abs(portBox!.y - usernameBox!.y)).toBeLessThan(4)
+    expect(usernameBox!.x).toBeGreaterThan(portBox!.x)
+    // 第二行：密码框与外层表单右边界对齐且不溢出
     const formBox = await sshGroup.boundingBox()
-    expect(formBox && passwordBox!.x + passwordBox!.width).toBeLessThanOrEqual(formBox!.x + formBox!.width + 1)
+    expect(formBox).toBeTruthy()
+    expect(usernameBox!.x + usernameBox!.width).toBeLessThanOrEqual(formBox!.x + formBox!.width + 1)
+    expect(passwordBox!.x + passwordBox!.width).toBeLessThanOrEqual(formBox!.x + formBox!.width + 1)
+    expect(Math.abs((usernameBox!.x + usernameBox!.width) - (passwordBox!.x + passwordBox!.width))).toBeLessThan(4)
 
     expect(pageErrors).toEqual([])
   })

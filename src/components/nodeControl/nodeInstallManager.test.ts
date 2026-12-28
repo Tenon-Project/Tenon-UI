@@ -766,4 +766,39 @@ describe('nodeInstallManager', () => {
     expect(vm.safeConfig.docker_image_manage).toBe(false)
     expect(vm.safeConfig.docker_container_manage).toBe(false)
   })
+
+  it('auto-disables provisionSshKey when saveCredential is turned off and omits provision_ssh_key on submit', async () => {
+    apiMocks.getCredentialApi.mockResolvedValue({ data: { exists: false } })
+    apiMocks.listTasksApi.mockResolvedValue({ data: { list: [] } })
+    apiMocks.startApi.mockResolvedValue({ data: { task_id: 'task-nosave' } })
+    apiMocks.getTaskApi.mockResolvedValue({ data: { task_id: 'task-nosave', status: 2, logs: [] } })
+    ;(dialogs.confirm as any).mockResolvedValue(true)
+    twoFactorMocks.collectOperationTwoFactorCode.mockResolvedValue('111222')
+
+    const wrapper = mount(NodeInstallManager, {
+      props: { nodeUuid: 'node-123', online: false },
+      global: { stubs },
+    })
+    await flushPromises()
+
+    const vm = wrapper.vm as any
+    vm.form.ssh.host = '10.0.0.12'
+    vm.form.ssh.port = 22
+    vm.form.ssh.username = 'root'
+    vm.form.ssh.password = 'Secret#1'
+    expect(vm.form.saveCredential).toBe(true)
+    expect(vm.form.provisionSshKey).toBe(true)
+
+    vm.form.saveCredential = false
+    await nextTick()
+    expect(vm.form.provisionSshKey).toBe(false)
+    expect(wrapper.get('[data-testid="node-install-provision-ssh-key"]').attributes('disabled')).toBe('true')
+
+    await wrapper.get('[data-testid="node-install-start"]').trigger('click')
+    await flushPromises()
+
+    const [, payload] = apiMocks.startApi.mock.calls.at(-1) as [string, Record<string, unknown>]
+    expect(payload.save_credential).toBe(false)
+    expect(payload.provision_ssh_key).toBeUndefined()
+  })
 })

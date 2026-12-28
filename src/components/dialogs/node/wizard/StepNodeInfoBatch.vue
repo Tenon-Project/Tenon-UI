@@ -550,14 +550,15 @@ defineExpose({ validate: validateRows, applyBackendNameErrors })
             </td>
             <td>
               <v-chip
-                v-if="row.authRestrictions.enable && row.authRestrictions.value"
+                v-if="row.authRestrictions.enable"
                 size="x-small"
-                color="warning"
+                :color="validateRowAuthRestrictions(row) ? 'error' : 'warning'"
                 variant="tonal"
                 closable
+                data-testid="batch-row-auth-chip"
                 @click:close="clearRowAuth(row)"
               >
-                {{ row.authRestrictions.value }}
+                {{ row.authRestrictions.value?.trim() || t('node.validation.authValueRequired') }}
               </v-chip>
               <span v-else class="text-caption text-medium-emphasis">—</span>
             </td>

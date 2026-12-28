@@ -744,7 +744,7 @@ async function startInstall(options?: { skipConfirm?: boolean }): Promise<boolea
       allow_unknown_host: form.allowUnknownHost,
       ...(form.action !== 'uninstall' && form.enableDocker ? { enable_docker: true } : {}),
       ...(form.action !== 'uninstall' && safeConfigDirty.value ? { safe_config: { ...safeConfig.value } } : {}),
-      ...(form.provisionSshKey && canProvisionSshKey.value ? { provision_ssh_key: true } : {}),
+      ...(form.provisionSshKey && canProvisionSshKey.value && (form.useSavedCredential || form.saveCredential) ? { provision_ssh_key: true } : {}),
       auto_elevate_root: form.autoElevateRoot,
       ...(showOptionalSudoPassword.value && form.sudoPassword.trim() ? { sudo_password: form.sudoPassword } : {}),
       use_saved_credential: form.useSavedCredential,
@@ -892,6 +892,15 @@ watch(
   () => form.action,
   (nextAction) => {
     form.saveCredential = nextAction !== 'uninstall'
+  },
+)
+
+watch(
+  () => [form.useSavedCredential, form.saveCredential],
+  ([useSaved, saveCred]) => {
+    if (!useSaved && !saveCred && form.provisionSshKey) {
+      form.provisionSshKey = false
+    }
   },
 )
 
@@ -1782,11 +1791,13 @@ onBeforeUnmount(() => {
             <div v-if="canProvisionSshKey" class="node-install-form__option node-install-form__option--wide">
               <v-switch
                 v-model="form.provisionSshKey"
+                data-testid="node-install-provision-ssh-key"
                 class="node-install-form__switch"
                 color="primary"
                 density="compact"
                 hide-details
                 inset
+                :disabled="!form.useSavedCredential && !form.saveCredential"
                 :label="t('node.control.install.form.provisionSshKey')"
               />
             </div>

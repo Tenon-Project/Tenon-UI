@@ -368,4 +368,48 @@ describe('SafeConfigSelector backend schema sync & StepNodeInfoBatch Excel edit 
     expect(vm.validate()).toBe(true)
     wrapper.unmount()
   })
+
+  it('renders a closable error chip when authRestrictions is enabled with empty value so user can unblock Step 1', async () => {
+    const rows: BatchNodeDraft[] = [
+      {
+        id: 'r-empty-auth',
+        nodeName: 'empty-auth-node',
+        nodeTags: [],
+        description: '',
+        groupId: null,
+        groupName: '',
+        authRestrictions: { enable: true, method: 1, value: null },
+        sshHost: '',
+        sshPort: 22,
+        sshUsername: 'root',
+        error: '',
+      },
+    ]
+
+    const wrapper = mount(StepNodeInfoBatch, {
+      props: { modelValue: rows },
+      global: {
+        plugins: [vuetify],
+        stubs: {
+          SelectNodeGroup: { template: '<div />' },
+          UploadFiles: { template: '<div />' },
+        },
+      },
+    })
+    await flushPromises()
+
+    const vm = wrapper.vm as unknown as { validate: () => boolean }
+    expect(vm.validate()).toBe(false)
+
+    // 空限制值仍渲染可关闭芯片，点击关闭按钮可就地清除限制并放行
+    const chip = wrapper.get('[data-testid="batch-row-auth-chip"]')
+    expect(chip.text()).toContain('node.validation.authValueRequired')
+    const closeBtn = chip.get('.v-chip__close')
+    await closeBtn.trigger('click')
+    await flushPromises()
+
+    expect(rows[0].authRestrictions.enable).toBe(false)
+    expect(vm.validate()).toBe(true)
+    wrapper.unmount()
+  })
 })
