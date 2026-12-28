@@ -18,10 +18,16 @@ import {
 let cachedBackendPresets: Record<string, Partial<NodeSafeConfig>> | null = null
 let schemaFetchPromise: Promise<void> | null = null
 
+const backendPresetsRef = ref<Record<string, Partial<NodeSafeConfig>> | null>(cachedBackendPresets)
+
 async function ensureBackendPresetsLoaded() {
-  if (cachedBackendPresets) return
+  if (cachedBackendPresets) {
+    backendPresetsRef.value = cachedBackendPresets
+    return
+  }
   if (!schemaFetchPromise) {
-    schemaFetchPromise = getNodeSafeConfigSchemaApi()
+    schemaFetchPromise = Promise.resolve()
+      .then(() => getNodeSafeConfigSchemaApi())
       .then((res) => {
         const presets = res?.data?.presets
         if (presets && typeof presets === 'object') {
@@ -36,6 +42,23 @@ async function ensureBackendPresetsLoaded() {
       })
   }
   await schemaFetchPromise
+  if (cachedBackendPresets) {
+    backendPresetsRef.value = cachedBackendPresets
+  }
+}
+
+type NamedPresetKey = Exclude<SafeConfigPresetKey, 'custom'>
+const NAMED_PRESET_KEYS: readonly NamedPresetKey[] = ['minimal', 'standard_ops', 'docker_host']
+
+function resolveNamedPreset(key: NamedPresetKey): NodeSafeConfig {
+  const base = applySafeConfigPreset(key)
+  const serverPreset = backendPresetsRef.value?.[key]
+  return serverPreset ? normalizeSafeConfig({ ...base, ...serverPreset }) : base
+}
+
+function isSameSafeConfig(a: NodeSafeConfig, b: NodeSafeConfig): boolean {
+  const keys = Object.keys(a) as Array<keyof NodeSafeConfig>
+  return keys.every((k) => a[k] === b[k])
 }
 
 const props = withDefaults(defineProps<{
@@ -53,7 +76,15 @@ const emit = defineEmits<{
 const { t } = useI18n()
 
 const customOpen = ref(false)
-const detectedPreset = computed<SafeConfigPresetKey>(() => detectSafeConfigPreset(props.modelValue))
+const detectedPreset = computed<SafeConfigPresetKey>(() => {
+  const current = normalizeSafeConfig(props.modelValue)
+  for (const key of NAMED_PRESET_KEYS) {
+    if (isSameSafeConfig(current, resolveNamedPreset(key))) {
+      return key
+    }
+  }
+  return detectSafeConfigPreset(current)
+})
 const activePreset = computed<SafeConfigPresetKey>(() => (customOpen.value ? 'custom' : detectedPreset.value))
 
 const allGroups: SafeConfigGroup[] = [
@@ -89,10 +120,7 @@ function selectPreset(key: SafeConfigPresetKey) {
     return
   }
   customOpen.value = false
-  const base = applySafeConfigPreset(key)
-  const serverPreset = cachedBackendPresets?.[key]
-  const next = serverPreset ? normalizeSafeConfig({ ...base, ...serverPreset }) : base
-  emit('update:modelValue', next)
+  emit('update:modelValue', resolveNamedPreset(key))
   emit('preset-change', key)
 }
 

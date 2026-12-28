@@ -207,6 +207,7 @@ defineExpose({ validate })
         :model-value="sshDraft"
         :hide-host="mode === 'Multiple'"
         :show-probe="mode === 'Single'"
+        :show-version="mode === 'Single'"
         @update:model-value="handleSshDraftUpdate"
       />
 

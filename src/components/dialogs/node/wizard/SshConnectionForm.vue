@@ -466,6 +466,20 @@ defineExpose({ validate, runProbe })
       </div>
     </div>
 
+    <!-- 批量模式无单机探测时，主区直接暴露首次信任未知主机开关，避免默认必败 -->
+    <div v-else-if="hideHost" class="ssh-form__probe-bar" data-testid="ssh-batch-trust-bar">
+      <v-switch
+        :model-value="draft.allowUnknownHost"
+        data-testid="ssh-allow-unknown-host-inline"
+        density="compact"
+        hide-details
+        inset
+        color="primary"
+        :label="t('node.control.install.form.allowUnknownHost')"
+        @update:model-value="updateBoolFlag('allowUnknownHost', $event)"
+      />
+    </div>
+
     <div v-if="probeNotAdmin" class="ssh-form__probe-error">
       <v-icon icon="mdi-alert-circle-outline" size="14" />
       <span>{{ t('node.control.install.wizard.probe.privilegeNotAdmin') }}</span>
@@ -529,7 +543,7 @@ defineExpose({ validate, runProbe })
               @update:model-value="updateBoolFlag('enableDocker', $event)"
             />
             <v-switch
-              v-if="hideHost || draft.hostKeySha256"
+              v-if="!hideHost && draft.hostKeySha256"
               :model-value="draft.allowUnknownHost"
               :disabled="Boolean(draft.hostKeySha256)"
               density="compact"

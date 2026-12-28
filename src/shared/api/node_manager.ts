@@ -75,6 +75,28 @@ function save_import_node_list(node_list: NodeImportData[], code = "") {
   })
 }
 
+export interface NodeImportStructuredItem {
+  node_name: string
+  description?: string
+  node_tags?: string[]
+  node_group?: number | null
+  node_auth_restrictions?: NodeAuthRestrictions
+}
+
+export interface NodeImportSaveStructuredPayload {
+  nodes: NodeImportStructuredItem[]
+  safe_config?: Record<string, boolean | string>
+  code: string
+}
+
+export const saveImportNodesApi = (payload: NodeImportSaveStructuredPayload) => {
+  return axios.post(apiNodesPath('/import/save'), payload)
+}
+
+export const validateNodeNamesApi = (names: string[]) => {
+  return axios.post(apiNodesPath('/validate-names'), { names })
+}
+
 function consume_import_node_config_ticket(config_ticket: string) {
   return axios.post(apiNodesPath('/import/config'), {
     config_ticket,
@@ -914,6 +936,8 @@ export default {
   getNodePerformanceRecordsApi,
   get_base_node_list,
   save_import_node_list,
+  saveImportNodesApi,
+  validateNodeNamesApi,
   consume_import_node_config_ticket,
   generate_node_config_pack,
   getNodeListApi,

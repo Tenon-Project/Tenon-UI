@@ -152,11 +152,30 @@ async function setupNodeListMocks(
     releases: [{ version: '0.2.0' }],
   })))
   await page.route('**/api/nodes/install/safe-config-schema**', route => route.fulfill(apiData({
-    defaults: { process_list: true },
+    defaults: { process_list: true, file_manager: true, file_manager_read: true },
     presets: {
       minimal: { process_list: true, file_manager: true, file_manager_read: true },
-      standard_ops: { process_list: true, connect_terminal: true, execute_command: true, file_manager: true, file_manager_read: true, file_manager_write: true },
-      docker_host: { process_list: true, connect_terminal: true, execute_command: true, docker_manager: true, docker_image_manage: true, docker_container_manage: true },
+      standard_ops: {
+        process_list: true,
+        process_kill: true,
+        connect_terminal: true,
+        execute_command: true,
+        download_file: true,
+        file_manager: true,
+        file_manager_read: true,
+        file_manager_write: true,
+        file_manager_upload: true,
+      },
+      docker_host: {
+        process_list: true,
+        file_manager: true,
+        file_manager_read: true,
+        docker_manager: true,
+        docker_image_manage: true,
+        docker_container_manage: true,
+        docker_network_manage: true,
+        docker_volume_manage: true,
+      },
     },
   })))
   await page.route('**/api/nodes/validate-names**', async route => {
@@ -304,8 +323,10 @@ test('单节点 3 步向导：IP↔SSH 联动、连接测试固定指纹、失�
   const sshForm = page.getByTestId('ssh-connection-form')
   await expect(sshForm.locator('input').first()).toHaveValue('10.20.30.40')
 
-  // 选中 Docker 宿主机预设并输入 SSH 密码后测试连接
+  // 选中 Docker 宿主机预设并输入 SSH 密码后测试连接（且不得误跳「自定义」展开手风琴）
   await page.getByTestId('safe-preset-docker_host').click()
+  await expect(page.getByTestId('safe-preset-docker_host')).toHaveAttribute('aria-checked', 'true')
+  await expect(page.getByTestId('safe-config-custom-panel')).toHaveCount(0)
   await sshForm.locator('input[type="password"]').first().fill('Secret#2026')
   await page.getByTestId('ssh-probe-btn').click()
   await expect(page.getByTestId('ssh-probe-result')).toBeVisible()

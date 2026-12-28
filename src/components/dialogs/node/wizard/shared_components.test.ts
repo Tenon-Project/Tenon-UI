@@ -5,8 +5,10 @@ import { createVuetify } from 'vuetify'
 const mocks = vi.hoisted(() => ({
   probeNodeSshApi: vi.fn(),
   getNodeManualGuideApi: vi.fn(),
+  getNodeSafeConfigSchemaApi: vi.fn(),
   listAgentReleasesApi: vi.fn(),
   getNodeListApi: vi.fn(),
+  listGroups: vi.fn(),
   collectTwoFactor: vi.fn(),
 }))
 
@@ -22,7 +24,13 @@ vi.mock('vue-router', () => ({
 vi.mock('@/shared/api/node_install', () => ({
   probeNodeSshApi: (...args: unknown[]) => mocks.probeNodeSshApi(...args),
   getNodeManualGuideApi: (...args: unknown[]) => mocks.getNodeManualGuideApi(...args),
-  getNodeSafeConfigSchemaApi: vi.fn().mockResolvedValue({ data: { presets: {} } }),
+  getNodeSafeConfigSchemaApi: (...args: unknown[]) => mocks.getNodeSafeConfigSchemaApi(...args),
+}))
+
+vi.mock('@/shared/api/node_group', () => ({
+  default: {
+    getNodeGroupListApi: (...args: unknown[]) => mocks.listGroups(...args),
+  },
 }))
 
 vi.mock('@/shared/api/node_manager', () => ({
@@ -46,7 +54,8 @@ vi.mock('@/scripts/utils/message', () => ({
 import SafeConfigSelector from '@/components/dialogs/node/wizard/SafeConfigSelector.vue'
 import SshConnectionForm from '@/components/dialogs/node/wizard/SshConnectionForm.vue'
 import ManualDeployGuide from '@/components/dialogs/node/wizard/ManualDeployGuide.vue'
-import { createDefaultSshDraft } from '@/components/dialogs/node/wizard/types'
+import StepNodeInfoBatch from '@/components/dialogs/node/wizard/StepNodeInfoBatch.vue'
+import { createDefaultSshDraft, type BatchNodeDraft } from '@/components/dialogs/node/wizard/types'
 import { createDefaultSafeConfig } from '@/scripts/node/nodeConfig'
 
 const vuetify = createVuetify()
@@ -253,6 +262,110 @@ describe('ManualDeployGuide', () => {
     await flushPromises()
     expect(mocks.collectTwoFactor).toHaveBeenCalledTimes(2)
     expect(mocks.getNodeManualGuideApi).toHaveBeenLastCalledWith('uuid-otp', expect.objectContaining({ code: '123456' }))
+    wrapper.unmount()
+  })
+})
+
+describe('SafeConfigSelector backend schema sync & StepNodeInfoBatch Excel edit recovery', () => {
+  beforeEach(() => {
+    mocks.listGroups.mockResolvedValue({ data: { list: [] } })
+    mocks.getNodeSafeConfigSchemaApi.mockResolvedValue({
+      data: {
+        presets: {
+          docker_host: {
+            process_list: true,
+            file_manager: true,
+            file_manager_read: true,
+            docker_manager: true,
+            docker_image_manage: true,
+            docker_container_manage: true,
+            execute_command: true,
+          },
+        },
+      },
+    })
+  })
+
+  it('keeps named preset highlighted and custom accordion collapsed even when backend schema customizes preset flags', async () => {
+    const model = createDefaultSafeConfig()
+    const wrapper = mount(SafeConfigSelector, {
+      props: { modelValue: model },
+      global: { plugins: [vuetify] },
+    })
+    await flushPromises()
+
+    await wrapper.get('[data-testid="safe-preset-docker_host"]').trigger('click')
+    const emitted = wrapper.emitted('update:modelValue')?.[0]?.[0] as typeof model
+    expect(emitted.docker_manager).toBe(true)
+    await wrapper.setProps({ modelValue: emitted })
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="safe-preset-docker_host"]').attributes('aria-checked')).toBe('true')
+    expect(wrapper.find('[data-testid="safe-config-custom-panel"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('clears Excel importError when user fixes name in-place while still blocking invalid authRestrictions', async () => {
+    const rows: BatchNodeDraft[] = [
+      {
+        id: 'r-1',
+        nodeName: 'dup-node',
+        nodeTags: [],
+        description: '',
+        groupId: null,
+        groupName: '',
+        authRestrictions: { enable: false, method: 1, value: null },
+        sshHost: '',
+        sshPort: 22,
+        sshUsername: 'root',
+        error: '',
+        importError: '节点 dup-node 已存在',
+      },
+      {
+        id: 'r-2',
+        nodeName: 'bad-ip-node',
+        nodeTags: [],
+        description: '',
+        groupId: null,
+        groupName: '',
+        authRestrictions: { enable: true, method: 2, value: 'not-an-ip' },
+        sshHost: '',
+        sshPort: 22,
+        sshUsername: 'root',
+        error: '',
+        importError: 'IP 非法',
+      },
+    ]
+
+    const wrapper = mount(StepNodeInfoBatch, {
+      props: { modelValue: rows },
+      global: {
+        plugins: [vuetify],
+        stubs: {
+          SelectNodeGroup: { template: '<div />' },
+          UploadFiles: { template: '<div />' },
+        },
+      },
+    })
+    await flushPromises()
+
+    const vm = wrapper.vm as unknown as {
+      validate: () => boolean
+      updateRowName: (row: BatchNodeDraft, val: string) => void
+      clearRowAuth: (row: BatchNodeDraft) => void
+    }
+
+    // 初始包含 importError，阻断下一步
+    expect(vm.validate()).toBe(false)
+
+    // 就地修改第 1 行重名 -> 清除 importError，但第 2 行仍有非法 IP 限制仍应阻断
+    vm.updateRowName(rows[0], 'fixed-node')
+    expect(rows[0].importError).toBe('')
+    expect(vm.validate()).toBe(false)
+
+    // 清除第 2 行非法登录限制 -> 校验通过放行
+    vm.clearRowAuth(rows[1])
+    expect(vm.validate()).toBe(true)
     wrapper.unmount()
   })
 })

@@ -59,7 +59,7 @@
           </v-btn>
           <v-btn
             v-else
-            v-permission="'node.edit'"
+            v-permission="'node.create'"
             color="primary"
             prepend-icon="mdi-plus"
             variant="flat"

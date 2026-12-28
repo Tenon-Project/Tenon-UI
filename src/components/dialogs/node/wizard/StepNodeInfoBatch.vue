@@ -167,6 +167,7 @@ function clearRows() {
 function updateRowName(row: BatchNodeDraft, value: string) {
   row.nodeName = value
   row.error = ''
+  row.importError = ''
 }
 
 function updateRowHost(row: BatchNodeDraft, value: string) {
@@ -187,6 +188,25 @@ function updateRowHost(row: BatchNodeDraft, value: string) {
 function updateRowGroup(row: BatchNodeDraft, groupId: number | null) {
   row.groupId = groupId
   row.groupName = groupNameById(groupId)
+  row.importError = ''
+}
+
+function clearRowAuth(row: BatchNodeDraft) {
+  row.authRestrictions = { enable: false, method: 1, value: null }
+  row.error = ''
+  row.importError = ''
+}
+
+function validateRowAuthRestrictions(row: BatchNodeDraft): string {
+  const auth = row.authRestrictions
+  if (!auth.enable) return ''
+  if (![1, 2, 3].includes(auth.method)) return t('node.validation.authMethodRequired')
+  const val = String(auth.value || '').trim()
+  if (!val) return t('node.validation.authValueRequired')
+  if (auth.method === 1 && !validate.validateSubnetMask(val)) return t('node.validation.subnetInvalid')
+  if (auth.method === 2 && !validate.validateIpAddress(val)) return t('node.validation.ipInvalid')
+  if (auth.method === 3 && !validate.validate_MAC(val)) return t('node.validation.macInvalid')
+  return ''
 }
 
 async function downloadTemplate() {
@@ -278,11 +298,15 @@ function validateRows(): boolean {
   let valid = true
   for (const row of rows.value) {
     const name = row.nodeName.trim()
+    const authErr = validateRowAuthRestrictions(row)
     if (!name) {
       row.error = t('node.control.install.wizard.batch.nameRequired')
       valid = false
     } else if (seen.has(name)) {
       row.error = t('node.control.install.wizard.batch.duplicateName')
+      valid = false
+    } else if (authErr) {
+      row.error = authErr
       valid = false
     } else {
       seen.add(name)
@@ -530,6 +554,8 @@ defineExpose({ validate: validateRows, applyBackendNameErrors })
                 size="x-small"
                 color="warning"
                 variant="tonal"
+                closable
+                @click:close="clearRowAuth(row)"
               >
                 {{ row.authRestrictions.value }}
               </v-chip>

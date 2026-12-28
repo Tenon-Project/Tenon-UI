@@ -658,20 +658,29 @@ async function runSshProbe() {
         password: form.ssh.password,
         private_key: form.ssh.private_key,
         passphrase: form.ssh.passphrase,
+        ...(probedHostKeySha256.value ? { host_key_sha256: probedHostKeySha256.value } : {}),
       },
-      allow_unknown_host: true,
+      allow_unknown_host: !probedHostKeySha256.value,
       auto_elevate_root: form.autoElevateRoot,
       ...(showOptionalSudoPassword.value && form.sudoPassword.trim() ? { sudo_password: form.sudoPassword } : {}),
     })
     const result = extractResponseData<NodeSshProbeResult>(res)
     probeResult.value = result
-    probedHostKeySha256.value = result?.host_key_sha256 || ''
+    if (result?.host_key_sha256) {
+      probedHostKeySha256.value = result.host_key_sha256
+      form.allowUnknownHost = false
+    }
   } catch (err: unknown) {
     const data = (err as { response?: { data?: { message?: string } } })?.response?.data
     probeError.value = data?.message || (err instanceof Error ? err.message : t('node.control.install.credential.testFailed'))
   } finally {
     probing.value = false
   }
+}
+
+function clearProbedFingerprint() {
+  probedHostKeySha256.value = ''
+  probeResult.value = null
 }
 
 const probePrivilegeMeta = computed<{ label: string; color: string } | null>(() => {
@@ -1801,9 +1810,21 @@ onBeforeUnmount(() => {
                 size="x-small"
                 color="info"
                 variant="tonal"
+                closable
                 prepend-icon="mdi-fingerprint"
+                :title="probedHostKeySha256"
+                @click:close="clearProbedFingerprint"
               >
                 {{ t('node.control.install.wizard.probe.pinnedFingerprint') }}
+              </v-chip>
+              <v-chip
+                v-if="!probeResult.artifact_available"
+                size="x-small"
+                color="warning"
+                variant="tonal"
+                prepend-icon="mdi-package-variant-remove"
+              >
+                {{ t('node.control.install.wizard.probe.artifactMissing') }}
               </v-chip>
             </template>
             <span v-else-if="probeError" class="node-install-form__probe-error" role="alert">
