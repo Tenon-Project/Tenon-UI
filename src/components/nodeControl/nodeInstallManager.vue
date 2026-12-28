@@ -741,7 +741,7 @@ async function startInstall(options?: { skipConfirm?: boolean }): Promise<boolea
     const payload: NodeInstallStartPayload = {
       action: form.action,
       code,
-      allow_unknown_host: probedHostKeySha256.value ? false : form.allowUnknownHost,
+      allow_unknown_host: !form.useSavedCredential && probedHostKeySha256.value ? false : form.allowUnknownHost,
       ...(form.action !== 'uninstall' && form.enableDocker ? { enable_docker: true } : {}),
       ...(form.action !== 'uninstall' && safeConfigDirty.value ? { safe_config: { ...safeConfig.value } } : {}),
       ...(form.provisionSshKey && canProvisionSshKey.value && (form.useSavedCredential || form.saveCredential) ? { provision_ssh_key: true } : {}),
@@ -936,7 +936,7 @@ watch(
 )
 
 watch(
-  () => [form.ssh.host, form.ssh.port, form.ssh.username, form.ssh.auth_method],
+  () => [form.useSavedCredential, form.ssh.host, form.ssh.port, form.ssh.username, form.ssh.auth_method],
   () => {
     probeResult.value = null
     probeError.value = ''
@@ -1737,7 +1737,7 @@ onBeforeUnmount(() => {
                 density="compact"
                 hide-details
                 inset
-                :disabled="Boolean(probedHostKeySha256)"
+                :disabled="!form.useSavedCredential && Boolean(probedHostKeySha256)"
                 :label="t('node.control.install.form.allowUnknownHost')"
               />
             </div>
@@ -1807,7 +1807,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <div v-if="probeResult || probeError" class="node-install-form__probe-status" data-testid="node-install-probe-status">
+          <div v-if="!form.useSavedCredential && (probeResult || probeError)" class="node-install-form__probe-status" data-testid="node-install-probe-status">
             <template v-if="probeResult">
               <v-chip size="x-small" color="success" variant="tonal" prepend-icon="mdi-check-circle-outline">
                 {{ probeResult.os }}/{{ probeResult.arch }}

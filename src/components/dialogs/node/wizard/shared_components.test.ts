@@ -524,4 +524,61 @@ describe('SafeConfigSelector backend schema sync & StepNodeInfoBatch Excel edit 
     expect(wrapper.find('[data-testid="safe-config-custom-panel"]').exists()).toBe(false)
     wrapper.unmount()
   })
+
+  it('ManualDeployGuide falls back to OTP when props.deployTicket expires instead of looping the stale ticket', async () => {
+    mocks.getNodeManualGuideApi.mockReset()
+    mocks.collectTwoFactor.mockReset()
+    mocks.getNodeListApi.mockResolvedValue({ data: { list: [] } })
+
+    const guideData = {
+      node_uuid: 'uuid-exp',
+      node_name: 'exp-node',
+      target_os: 'linux' as const,
+      target_arch: 'x86_64' as const,
+      install_dir: '/opt/node-client',
+      server_connection: { server_host: 'panel.local', server_port: 443, enable_SSL: true, origin: 'https://panel.local' },
+      safe_config: {},
+      config_toml: 'client_name = "exp"',
+      panel_ca_pem: '',
+      artifacts_available: true,
+      artifact_version: '1.5.0',
+      available_targets: [{ os: 'linux', arch: 'x86_64', version: '1.5.0' }],
+      commands: { write_config: 'w', install: 'i', verify: 'v' },
+      warnings: [],
+    }
+
+    mocks.getNodeManualGuideApi
+      .mockResolvedValueOnce({ data: guideData })
+      .mockRejectedValueOnce({ response: { status: 403, data: { message: '票据已失效' } } })
+      .mockResolvedValueOnce({ data: { ...guideData, target_os: 'windows', deploy_ticket: 'fresh-ticket-9' } })
+
+    const wrapper = mount(ManualDeployGuide, {
+      props: {
+        nodeUuid: 'uuid-exp',
+        nodeName: 'exp-node',
+        deployTicket: 'initial-expired-ticket',
+        canViewCredentials: true,
+      },
+      global: { plugins: [vuetify] },
+    })
+    await flushPromises()
+    expect(mocks.getNodeManualGuideApi).toHaveBeenNthCalledWith(1, 'uuid-exp', expect.objectContaining({
+      deploy_ticket: 'initial-expired-ticket',
+    }))
+
+    // 切平台时初始 props.deployTicket 失效
+    await wrapper.get('[data-testid="manual-platform-windows:x86_64"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="manual-guide-error"]').text()).toContain('票据已失效')
+
+    // 点击重试后不再重发过期 props.deployTicket，而是回退至 OTP 并续签 sessionDeployTicket
+    mocks.collectTwoFactor.mockResolvedValueOnce('987654')
+    await wrapper.get('[data-testid="manual-retry-btn"]').trigger('click')
+    await flushPromises()
+    expect(mocks.collectTwoFactor).toHaveBeenCalledTimes(1)
+    const retryPayload = mocks.getNodeManualGuideApi.mock.calls[2][1] as Record<string, unknown>
+    expect(retryPayload.code).toBe('987654')
+    expect(retryPayload.deploy_ticket).toBeUndefined()
+    wrapper.unmount()
+  })
 })

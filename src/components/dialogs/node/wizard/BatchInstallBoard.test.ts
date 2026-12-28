@@ -180,4 +180,37 @@ describe('BatchInstallBoard', () => {
     ])
     wrapper.unmount()
   })
+
+  it('fetches latest task snapshots on SSE open and reconnecting so missed/fast terminal events never leave rows stuck', async () => {
+    mocks.getTaskApi
+      .mockResolvedValueOnce({ data: { status: 3, target_host: '10.0.1.40', error_message: '' } })
+      .mockResolvedValueOnce({ data: { status: 7, target_host: '10.0.1.40', error_message: '' } })
+
+    const wrapper = mount(BatchInstallBoard, {
+      props: {
+        batchId: 'batch-catchup',
+        active: true,
+        tasks: [
+          { node_name: 'edge-fast', node_uuid: 'u-fast', task_id: 't-fast', status: 'pending', target_host: '10.0.1.40' },
+        ],
+      },
+      global: { plugins: [vuetify], stubs },
+    })
+    await flushPromises()
+
+    // SSE 首次建连（含钻取返回重挂载）自动执行一次 REST 补偿同步
+    mocks.streamOnStatus?.('open')
+    await flushPromises()
+    expect(mocks.getTaskApi).toHaveBeenCalledTimes(1)
+    expect(mocks.getTaskApi).toHaveBeenCalledWith('u-fast', 't-fast')
+    expect(wrapper.emitted('update:tasks')?.[0]?.[0]).toEqual([
+      expect.objectContaining({ task_id: 't-fast', status: 'success' }),
+    ])
+
+    // SSE 抖动重连同样触发补偿拉取
+    mocks.streamOnStatus?.('reconnecting')
+    await flushPromises()
+    expect(mocks.getTaskApi).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
 })

@@ -866,6 +866,7 @@ function continueAddAnother() {
               :deploy-ticket="createdSingleNode!.deploy_ticket"
               :initial-platform="manualPlatform"
               :initial-safe-config="safeConfig"
+              :can-view-credentials="hasPermission('node.credential.reset')"
               @open-control="close"
             />
           </v-card-text>

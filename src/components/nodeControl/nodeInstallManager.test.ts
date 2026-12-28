@@ -823,6 +823,20 @@ describe('nodeInstallManager', () => {
         host_key_sha256: 'SHA256:pinnedControlFp',
       }),
     }))
+
+    // 切换为「使用已保存凭据」时清理临时主机探测结果，并解除 allowUnknownHost 开关禁用
+    vm.savedCredential = {
+      exists: true,
+      host: '10.0.0.99',
+      port: 22,
+      username: 'root',
+      auth_method: 1,
+    }
+    vm.form.useSavedCredential = true
+    await nextTick()
+    expect(vm.probedHostKeySha256).toBe('')
+    expect(wrapper.find('[data-testid="node-install-probe-status"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="node-install-allow-unknown-host"]').attributes('disabled')).toBe('false')
   })
 
   it('auto-disables provisionSshKey when saveCredential is turned off and omits provision_ssh_key on submit', async () => {

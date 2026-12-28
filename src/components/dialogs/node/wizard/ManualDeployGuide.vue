@@ -58,10 +58,14 @@ const guide = ref<NodeManualGuideResult | null>(null)
 const online = ref(false)
 // OTP 首次鉴权成功后由后端签发短期非破坏性 deploy_ticket，禁止在前端缓存/重放一次性明文验证码
 const sessionDeployTicket = ref('')
+// 若外部传入的 props.deployTicket 过期或失效，标记失效以便自动回退至 OTP 鉴权续签
+const propTicketInvalidated = ref(false)
 let poller: PollingClient | null = null
 let checkingOnline = false
 
-const activeDeployTicket = computed(() => props.deployTicket || sessionDeployTicket.value)
+const activeDeployTicket = computed(() => (
+  !propTicketInvalidated.value && props.deployTicket ? props.deployTicket : sessionDeployTicket.value
+))
 
 const platformOptions: Array<{ key: ManualPlatformKey; label: string; icon: string }> = [
   { key: 'linux:x86_64', label: 'Linux x86_64', icon: 'mdi-linux' },
@@ -88,8 +92,9 @@ async function fetchGuide(explicitOtp?: string): Promise<boolean> {
     loadError.value = t('node.control.install.wizard.manual.noCredentialResetPermission')
     return false
   }
+  const needsOtp = props.requireOtp || propTicketInvalidated.value
   let code = explicitOtp ?? ''
-  if (!ticket && props.requireOtp && explicitOtp === undefined) {
+  if (!ticket && needsOtp && explicitOtp === undefined) {
     const collected = await collectOperationTwoFactorCode()
     if (collected === null) return false
     code = collected
@@ -107,7 +112,7 @@ async function fetchGuide(explicitOtp?: string): Promise<boolean> {
       ...(ticket ? { deploy_ticket: ticket } : { code }),
     })
     const nextGuide = res.data as NodeManualGuideResult
-    if (!props.deployTicket && nextGuide.deploy_ticket) {
+    if ((!props.deployTicket || propTicketInvalidated.value) && nextGuide.deploy_ticket) {
       sessionDeployTicket.value = nextGuide.deploy_ticket
     }
     guide.value = nextGuide
@@ -117,8 +122,12 @@ async function fetchGuide(explicitOtp?: string): Promise<boolean> {
     startOnlineWatch()
     return true
   } catch (err: unknown) {
-    if (!props.deployTicket && ticket) {
-      sessionDeployTicket.value = ''
+    if (ticket) {
+      if (ticket === props.deployTicket) {
+        propTicketInvalidated.value = true
+      } else {
+        sessionDeployTicket.value = ''
+      }
     }
     const respMsg = (err as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message
     loadError.value = respMsg || (err instanceof Error ? err.message : t('common.feedback.operationFailed'))
@@ -231,6 +240,7 @@ watch(
     online.value = false
     guide.value = null
     sessionDeployTicket.value = ''
+    propTicketInvalidated.value = false
     loadError.value = ''
     if (props.deployTicket || !props.requireOtp) {
       void fetchGuide()
@@ -296,8 +306,8 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!-- 无票据场景（已有节点续装）：按需触发 OTP 加载 -->
-    <div v-if="!guide && !loading && !activeDeployTicket && requireOtp" class="manual-guide__gate">
+    <!-- 无票据场景（已有节点续装或新建票据过期）：按需触发 OTP 加载 -->
+    <div v-if="!guide && !loading && !activeDeployTicket && (requireOtp || propTicketInvalidated)" class="manual-guide__gate">
       <span v-if="!canViewCredentials" class="manual-guide__err">
         {{ t('node.control.install.wizard.manual.noCredentialResetPermission') }}
       </span>

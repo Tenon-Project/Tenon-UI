@@ -65,6 +65,7 @@ const retryError = ref('')
 
 let streamClient: NodeInstallTaskStreamClient | null = null
 let fallbackPoller: PollingClient | null = null
+let disposed = false
 
 const counts = computed(() => {
   let success = 0
@@ -136,7 +137,7 @@ async function pollOnce() {
       }
     }),
   )
-  if (updates.size === 0) return
+  if (disposed || updates.size === 0) return
   const next = props.tasks.map((row) => {
     const u = updates.get(row.task_id)
     return u ? { ...row, ...u } : row
@@ -185,6 +186,9 @@ function startSync() {
         startFallbackPolling()
       } else if (status === 'open') {
         stopFallbackPolling()
+        void pollOnce()
+      } else if (status === 'reconnecting') {
+        void pollOnce()
       }
     },
   })
@@ -317,6 +321,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  disposed = true
   stopStream()
   stopFallbackPolling()
 })
