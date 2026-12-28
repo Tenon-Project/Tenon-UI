@@ -220,7 +220,7 @@ export const submitNodeSystemOperationApi = (
   data: { operation: 'reboot' | 'shutdown'; idempotency_key: string; reason?: string },
 ) => axios.post(apiNodesPath(`/${nodeUuid}/system-operations`), data)
 
-export interface NodeAgentUpgradeOperation { operation_id: string; request_id: string; target_version: string; status: string; error_code: string; error_message: string; result: Record<string, unknown>; created_at?: string; completed_at?: string | null }
+export interface NodeAgentUpgradeOperation { operation_id: string; node_uuid?: string; request_id: string; target_version: string; status: string; error_code: string; error_message: string; result: Record<string, unknown>; created_at?: string; sent_at?: string | null; started_at?: string | null; completed_at?: string | null }
 export interface AgentReleaseSummary { version: string; platforms?: string[]; [key: string]: unknown }
 export interface AgentReleasesResponse { latest_version: string; releases: AgentReleaseSummary[] }
 export interface SmartAgentUpgradePayload { target_version?: string; channel?: 'auto' | 'grpc' | 'ssh'; idempotency_key: string; code?: string }

@@ -5,7 +5,7 @@ export const NODE_SYSTEM_MAINTENANCE_STREAM_PURPOSE = 'node_system_maintenance'
 
 export interface NodeSystemMaintenanceStreamEvent {
   operation_id: string
-  event: 'progress' | 'result'
+  event: 'progress' | 'result' | 'agent_upgrade'
   operation: Record<string, unknown>
 }
 
@@ -30,13 +30,14 @@ export class NodeSystemMaintenanceStreamClient {
       const response = await createWsTicketApi({ path, purpose: NODE_SYSTEM_MAINTENANCE_STREAM_PURPOSE, session_id: this.operationId })
       const ticket = response?.data?.data?.ticket ?? response?.data?.ticket
       if (typeof ticket !== 'string' || !ticket) throw new Error('维护任务实时票据缺失')
+      if (this.closed) return
       this.source?.close()
       const source = new EventSource(absolute(`${path}?ws_ticket=${encodeURIComponent(ticket)}`))
       this.source = source
       const receive = (raw: Event) => {
         try {
           const event = JSON.parse(String((raw as MessageEvent<string>).data || '')) as NodeSystemMaintenanceStreamEvent
-          if (event.operation_id !== this.operationId || !['progress', 'result'].includes(event.event) || !event.operation || typeof event.operation !== 'object') return
+          if (event.operation_id !== this.operationId || !['progress', 'result', 'agent_upgrade'].includes(event.event) || !event.operation || typeof event.operation !== 'object') return
           this.retries = 0
           for (const handler of this.handlers) handler(event)
         } catch { /* ignore malformed stream frames */ }

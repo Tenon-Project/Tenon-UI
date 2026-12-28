@@ -83,6 +83,8 @@ const props = withDefaults(defineProps<{
   effectivePermissions: null,
 })
 
+const emit = defineEmits<{ (e: "node-version-refresh"): void }>()
+
 const effectiveCanEdit = computed(() => {
   if (props.effectivePermissions) {
     return props.effectivePermissions.includes('*') || props.effectivePermissions.includes('node.edit')
@@ -596,6 +598,7 @@ async function ensureStreamClient() {
   })
   streamClient.onEvent((event) => {
     mergeTaskSnapshot(event)
+    if (Number(event.status) === 3 && event.node_uuid && isSameUuid(event.node_uuid, props.nodeUuid)) emit("node-version-refresh")
     if (event.finished_at && event.log && event.node_uuid && isSameUuid(event.node_uuid, props.nodeUuid)) {
       void loadCredential()
       if (event.task_id === selectedTaskId.value) void loadTaskDetail(event.task_id)
@@ -1311,6 +1314,7 @@ onBeforeUnmount(() => {
       :node-upgrade-enabled="nodeUpgradeEnabled"
       :os-type="nodeOsType"
       @ssh-task-started="handleUpgradeSshTaskStarted"
+      @upgrade-completed="emit('node-version-refresh')"
     />
 
     <section

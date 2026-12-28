@@ -135,12 +135,8 @@ async function confirmUpgrade() {
           </v-chip>
         </div>
 
-        <p class="text-caption text-medium-emphasis mb-0">
-          {{
-            resolvedChannel === 'grpc'
-              ? $t('node.control.install.agentUpgrade.channelGrpc')
-              : $t('node.control.install.agentUpgrade.channelSsh')
-          }}
+        <p v-if="resolvedChannel === 'ssh'" class="text-caption text-medium-emphasis mb-0">
+          {{ $t('node.control.install.agentUpgrade.channelSsh') }}
         </p>
       </v-card-text>
 

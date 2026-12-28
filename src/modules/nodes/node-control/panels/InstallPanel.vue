@@ -3,10 +3,12 @@ import { computed } from 'vue'
 import NodeInstallManager from '@/components/nodeControl/nodeInstallManager.vue'
 import { hasPermission } from '@/shared/session/user'
 import type { NodeControlBaseInfo } from '../protocol'
+import type { NodeControlClient } from '../api/NodeControlClient'
 
 defineOptions({ name: 'InstallPanel' })
 
-withDefaults(defineProps<{
+const props = withDefaults(defineProps<{
+  client?: NodeControlClient
   baseInfo?: NodeControlBaseInfo | null
   nodeUuid?: string
   online?: boolean
@@ -27,5 +29,6 @@ const canViewCredentials = computed(() => hasPermission('node.credential.reset')
     :online="online"
     :can-edit="canEdit"
     :can-view-credentials="canViewCredentials"
+    @node-version-refresh="props.client?.refreshOverview()"
   />
 </template>

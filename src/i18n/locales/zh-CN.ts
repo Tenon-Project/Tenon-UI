@@ -3965,6 +3965,10 @@ export default deepMergeLocale({
         channelSshBadge: 'SSH 凭证覆盖升级',
         versionTransition: '当前 v{current} → 目标 v{target}',
         inProgressBanner: '客户端升级任务执行中：{status}',
+        operationStatus: { pending: '等待下发', sent: '已下发', running: '升级中', succeeded: '升级成功', failed: '升级失败', timeout: '升级超时', unknown: '未知状态' },
+        viewLog: '查看日志',
+        logTitle: '升级日志',
+        noLog: '暂无日志',
       },
       maintenance: {
         title: '客户端维护',

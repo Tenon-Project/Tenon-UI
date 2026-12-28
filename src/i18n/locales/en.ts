@@ -4018,6 +4018,10 @@ export default deepMergeLocale({
         channelSshBadge: 'SSH Credential Upgrade',
         versionTransition: 'Current v{current} → Target v{target}',
         inProgressBanner: 'Agent upgrade in progress: {status}',
+        operationStatus: { pending: 'Pending', sent: 'Dispatched', running: 'Upgrading', succeeded: 'Upgrade succeeded', failed: 'Upgrade failed', timeout: 'Timed out', unknown: 'Unknown status' },
+        viewLog: 'View log',
+        logTitle: 'Upgrade log',
+        noLog: 'No log yet',
       },
       maintenance: {
         title: 'Agent Maintenance',

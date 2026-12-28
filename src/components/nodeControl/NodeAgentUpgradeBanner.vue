@@ -2,6 +2,7 @@
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { displayBrowserDateTime } from '@/shared/time/datetime'
+import { NodeSystemMaintenanceStreamClient } from '@/shared/realtime/nodeSystemMaintenanceStream'
 import message from '@/scripts/utils/message'
 import { showRequestError } from '@/scripts/utils/apiError'
 import { collectOperationTwoFactorCode } from '@/shared/two-factor/operationGate'
@@ -34,6 +35,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   (e: 'ssh-task-started', taskId: string): void
+  (e: 'upgrade-completed'): void
 }>()
 
 const { t } = useI18n()
@@ -44,13 +46,91 @@ const releasesInfo = ref<AgentReleasesResponse>({ latest_version: '', releases: 
 const upgradeOps = ref<NodeAgentUpgradeOperation[]>([])
 let pollTimer: ReturnType<typeof setTimeout> | null = null
 let pollAttempts = 0
-const MAX_POLL_ATTEMPTS = 60
+const MAX_POLL_ATTEMPTS = 600
 const POLL_INTERVAL_MS = 3000
+let stream: NodeSystemMaintenanceStreamClient | null = null
+let streamOperationId = ''
+let panelActive = true
+let nodeGeneration = 0
+let operationRevision = 0
+let versionTimer: ReturnType<typeof setTimeout> | null = null
+let versionChecks = 0
+let completionTarget = ''
+const reportedCompletions = new Set<string>()
 
 const ACTIVE_UPGRADE_STATUSES = new Set(['pending', 'sent', 'running'])
 const activeUpgradeOp = computed(() => (
   upgradeOps.value.find((op) => ACTIVE_UPGRADE_STATUSES.has(String(op.status || '').toLowerCase())) ?? null
 ))
+
+function stopVersionPolling() {
+  if (versionTimer !== null) clearTimeout(versionTimer)
+  versionTimer = null
+}
+
+function refreshVersionUntilObserved() {
+  stopVersionPolling()
+  if (!panelActive || !props.nodeUuid || versionChecks >= 12) return
+  emit('upgrade-completed')
+  versionChecks += 1
+  if (completionTarget && normalizeVersionToken(props.agentVersion) !== completionTarget) {
+    versionTimer = setTimeout(refreshVersionUntilObserved, POLL_INTERVAL_MS)
+  }
+}
+
+function notifySuccessfulUpgrade(operation: NodeAgentUpgradeOperation) {
+  if (reportedCompletions.has(operation.operation_id)) return
+  reportedCompletions.add(operation.operation_id)
+  completionTarget = normalizeVersionToken(operation.target_version || String(operation.result?.version || ''))
+  versionChecks = 0
+  refreshVersionUntilObserved()
+}
+
+function stopStream() {
+  stream?.close()
+  stream = null
+  streamOperationId = ''
+}
+
+function ensureOperationStream() {
+  const op = activeUpgradeOp.value
+  if (!panelActive || !op) { stopStream(); return }
+  if (streamOperationId === op.operation_id && stream) return
+  stopStream()
+  const generation = nodeGeneration
+  const client = new NodeSystemMaintenanceStreamClient(op.operation_id)
+  stream = client
+  streamOperationId = op.operation_id
+  client.onEvent((event) => {
+    if (generation !== nodeGeneration || stream !== client || event.event !== 'agent_upgrade') return
+    const received = event.operation as unknown as NodeAgentUpgradeOperation
+    if (received.operation_id !== op.operation_id || received.node_uuid !== props.nodeUuid || typeof received.status !== 'string') return
+    operationRevision += 1
+    commitOperations([received, ...upgradeOps.value.filter(item => item.operation_id !== received.operation_id)])
+  })
+  void client.connect()
+}
+
+// The service persists snapshots: a terminal state may arrive over SSE before
+// a past HTTP request completes. Merge monotonically and never revert it.
+function commitOperations(items: NodeAgentUpgradeOperation[]) {
+  const previous = new Map(upgradeOps.value.map(op => [op.operation_id, op]))
+  upgradeOps.value = items.map(op => {
+    const old = previous.get(op.operation_id)
+    if (old && !ACTIVE_UPGRADE_STATUSES.has(old.status) && ACTIVE_UPGRADE_STATUSES.has(op.status)) return old
+    if (old && old.status === 'running' && ['sent', 'pending'].includes(op.status)) return old
+    if (op.status === 'succeeded' && old && ACTIVE_UPGRADE_STATUSES.has(old.status)) notifySuccessfulUpgrade(op)
+    return op
+  })
+  // A kept-alive panel may have been left while an upgrade was in progress.
+  // On reopening, a successful receipt newer than the version currently shown
+  // also requests an authoritative overview refresh, never faking the version.
+  const newest = upgradeOps.value[0]
+  if (newest?.status === 'succeeded' && newest.target_version &&
+      normalizeVersionToken(newest.target_version) !== normalizeVersionToken(props.agentVersion) &&
+      normalizeVersionToken(newest.target_version) === resolvedLatestVersion.value) notifySuccessfulUpgrade(newest)
+  ensureOperationStream()
+}
 
 function normalizeVersionToken(raw: string | null | undefined): string {
   const trimmed = String(raw || '').trim()
@@ -75,6 +155,7 @@ const latestVersionDisplay = computed(() => (
 ))
 
 const hasNewVersion = computed(() => {
+  if (resolvedLatestVersion.value && resolvedLatestVersion.value === normalizedCurrentVersion.value) return false
   if (props.upgradeAvailable) return true
   if (!resolvedLatestVersion.value) return false
   if (isUnknownVersion.value) return true
@@ -107,7 +188,7 @@ function stopPolling() {
 
 function schedulePollIfActive() {
   stopPolling()
-  if (!activeUpgradeOp.value || !props.nodeUuid || pollAttempts >= MAX_POLL_ATTEMPTS) return
+  if (!panelActive || !activeUpgradeOp.value || !props.nodeUuid || pollAttempts >= MAX_POLL_ATTEMPTS) return
   pollTimer = setTimeout(() => {
     pollTimer = null
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
@@ -121,10 +202,13 @@ function schedulePollIfActive() {
 
 async function refreshOperationsOnly() {
   if (!props.nodeUuid) return
+  const generation = nodeGeneration
+  const revision = operationRevision
   try {
     const opsRes = await listNodeAgentUpgradeOperationsApi(props.nodeUuid)
+    if (generation !== nodeGeneration || revision !== operationRevision) return
     const data = (opsRes?.data ?? opsRes) as { items?: NodeAgentUpgradeOperation[] } | NodeAgentUpgradeOperation[]
-    upgradeOps.value = Array.isArray(data) ? data : (Array.isArray(data?.items) ? data.items : [])
+    commitOperations(Array.isArray(data) ? data : (Array.isArray(data?.items) ? data.items : []))
   } catch {
     // keep silent during background polling
   } finally {
@@ -144,11 +228,14 @@ function newKey(prefix: string): string {
 async function loadData(notify = false) {
   if (!props.nodeUuid) return
   loadingReleases.value = true
+  const generation = nodeGeneration
+  const revision = operationRevision
   try {
     const [relRes, opsRes] = await Promise.allSettled([
       listAgentReleasesApi(),
       listNodeAgentUpgradeOperationsApi(props.nodeUuid),
     ])
+    if (generation !== nodeGeneration) return
     if (relRes.status === 'fulfilled') {
       const data = (relRes.value?.data ?? relRes.value) as AgentReleasesResponse
       releasesInfo.value = {
@@ -156,9 +243,9 @@ async function loadData(notify = false) {
         releases: Array.isArray(data?.releases) ? data.releases : [],
       }
     }
-    if (opsRes.status === 'fulfilled') {
+    if (opsRes.status === 'fulfilled' && revision === operationRevision) {
       const data = (opsRes.value?.data ?? opsRes.value) as { items?: NodeAgentUpgradeOperation[] } | NodeAgentUpgradeOperation[]
-      upgradeOps.value = Array.isArray(data) ? data : (Array.isArray(data?.items) ? data.items : [])
+      commitOperations(Array.isArray(data) ? data : (Array.isArray(data?.items) ? data.items : []))
     }
     if (activeUpgradeOp.value) {
       pollAttempts = 0
@@ -197,12 +284,16 @@ async function triggerSmartUpgrade() {
       idempotency_key: newKey('smart-upg'),
       code,
     })
-    const data = (res?.data ?? res) as { channel?: string; task_id?: string }
+    const data = (res?.data ?? res) as NodeAgentUpgradeOperation & { channel?: string; task_id?: string }
     if (data?.channel === 'ssh' && data?.task_id) {
       message.showSuccess(null, t('node.control.install.agentUpgrade.sshStarted'))
       emit('ssh-task-started', String(data.task_id))
     } else {
       message.showSuccess(null, t('node.control.install.agentUpgrade.grpcStarted'))
+      if (data.operation_id && data.status) {
+        operationRevision += 1
+        commitOperations([data, ...upgradeOps.value.filter(op => op.operation_id !== data.operation_id)])
+      }
       await loadData(false)
     }
   } catch (err) {
@@ -215,7 +306,8 @@ async function triggerSmartUpgrade() {
 function statusColor(status: string): string {
   switch (status) {
     case 'succeeded': return 'success'
-    case 'failed': return 'error'
+    case 'failed':
+    case 'timeout': return 'error'
     case 'running':
     case 'sent': return 'info'
     default: return 'warning'
@@ -226,14 +318,65 @@ function formatOpTime(value: string | null | undefined): string {
   return displayBrowserDateTime(value, '--')
 }
 
+const STATUS_KEYS: Record<string, string> = {
+  pending: 'pending', sent: 'sent', running: 'running',
+  succeeded: 'succeeded', failed: 'failed', timeout: 'timeout',
+}
+function statusLabel(status: string): string {
+  return t(`node.control.install.agentUpgrade.operationStatus.${STATUS_KEYS[status] || 'unknown'}`)
+}
+function resultLabel(op: NodeAgentUpgradeOperation): string {
+  if (op.error_message || op.error_code) return op.error_message || op.error_code
+  return statusLabel(op.status)
+}
+
+const selectedOperationId = ref('')
+const selectedOperation = computed(() =>
+  upgradeOps.value.find(op => op.operation_id === selectedOperationId.value)
+  || activeUpgradeOp.value || upgradeOps.value[0] || null)
+function progressValue(op: NodeAgentUpgradeOperation): number | undefined {
+  const percent = op.result?.percent
+  return typeof percent === 'number' && Number.isFinite(percent) && percent >= 0 && percent <= 100 ? percent : undefined
+}
+function operationLines(op: NodeAgentUpgradeOperation): { time: string; message: string }[] {
+  const lines: { time: string; message: string }[] = []
+  const add = (time: string | null | undefined, message: string) => {
+    if (time) lines.push({ time, message })
+  }
+  add(op.created_at, statusLabel('pending'))
+  add(op.sent_at, statusLabel('sent'))
+  add(op.started_at, statusLabel('running'))
+  if (Array.isArray(op.result?.logs)) {
+    for (const raw of op.result.logs) {
+      if (!raw || typeof raw !== 'object' || typeof raw.message !== 'string' || typeof raw.time !== 'string') continue
+      add(raw.time, raw.message)
+    }
+  }
+  add(op.completed_at, resultLabel(op))
+  return lines.sort((a, b) => a.time.localeCompare(b.time))
+}
+
+
 onMounted(() => { void loadData(false) })
 onActivated(() => {
-  if (activeUpgradeOp.value) schedulePollIfActive()
+  panelActive = true
+  void loadData(false)
 })
-onDeactivated(() => { stopPolling() })
-onBeforeUnmount(() => { stopPolling() })
+onDeactivated(() => { panelActive = false; stopPolling(); stopStream(); stopVersionPolling() })
+onBeforeUnmount(() => { panelActive = false; nodeGeneration += 1; stopPolling(); stopStream(); stopVersionPolling() })
+watch(() => props.agentVersion, () => {
+  if (completionTarget === normalizeVersionToken(props.agentVersion)) stopVersionPolling()
+})
 watch(() => props.nodeUuid, () => {
+  nodeGeneration += 1
+  operationRevision += 1
   stopPolling()
+  stopStream()
+  stopVersionPolling()
+  reportedCompletions.clear()
+  completionTarget = ''
+  selectedOperationId.value = ''
+  upgradeOps.value = []
   pollAttempts = 0
   void loadData(false)
 })
@@ -273,11 +416,8 @@ defineExpose({ refresh: () => loadData(false) })
               <strong data-testid="agent-latest-version" class="agent-upgrade-card__mono">{{ latestVersionDisplay }}</strong>
             </span>
           </div>
-          <div class="text-caption text-medium-emphasis mt-1">
-            <template v-if="recommendedChannel === 'grpc'">
-              {{ $t('node.control.install.agentUpgrade.channelGrpc') }}
-            </template>
-            <template v-else-if="recommendedChannel === 'ssh'">
+          <div v-if="recommendedChannel !== 'grpc'" class="text-caption text-medium-emphasis mt-1">
+            <template v-if="recommendedChannel === 'ssh'">
               {{ $t('node.control.install.agentUpgrade.channelSsh') }}
             </template>
             <template v-else>
@@ -307,7 +447,7 @@ defineExpose({ refresh: () => loadData(false) })
           variant="flat"
           prepend-icon="mdi-rocket-launch-outline"
           :loading="upgrading"
-          :disabled="recommendedChannel === 'none' || !resolvedLatestVersion"
+          :disabled="recommendedChannel === 'none' || !resolvedLatestVersion || Boolean(activeUpgradeOp)"
           @click="triggerSmartUpgrade"
         >
           {{ $t('node.control.install.agentUpgrade.oneClickUpgrade') }}
@@ -318,16 +458,16 @@ defineExpose({ refresh: () => loadData(false) })
     <div v-if="activeUpgradeOp" class="agent-upgrade-card__progress" data-testid="agent-upgrade-live-progress">
       <div class="d-flex align-center justify-space-between text-caption">
         <span>
-          {{ $t('node.control.install.agentUpgrade.inProgressBanner', { status: activeUpgradeOp.status }) }}
+          {{ $t('node.control.install.agentUpgrade.inProgressBanner', { status: statusLabel(activeUpgradeOp.status) }) }}
           <code v-if="activeUpgradeOp.target_version || resolvedLatestVersion" class="ml-1">
             v{{ normalizeVersionToken(activeUpgradeOp.target_version || resolvedLatestVersion) }}
           </code>
         </span>
         <v-chip size="x-small" variant="tonal" :color="statusColor(activeUpgradeOp.status)">
-          {{ activeUpgradeOp.status }}
+          {{ statusLabel(activeUpgradeOp.status) }}
         </v-chip>
       </div>
-      <v-progress-linear indeterminate :color="statusColor(activeUpgradeOp.status)" height="4" rounded />
+      <v-progress-linear :indeterminate="progressValue(activeUpgradeOp) === undefined" :model-value="progressValue(activeUpgradeOp) || 0" :color="statusColor(activeUpgradeOp.status)" height="4" rounded />
     </div>
 
     <div v-if="upgradeOps.length" class="agent-upgrade-card__history" data-testid="agent-upgrade-history">
@@ -346,19 +486,34 @@ defineExpose({ refresh: () => loadData(false) })
         </thead>
         <tbody>
           <tr v-for="op in upgradeOps.slice(0, 6)" :key="op.operation_id">
-            <td class="text-caption text-medium-emphasis agent-upgrade-card__tabular">{{ formatOpTime(op.created_at) }}</td>
+            <td class="text-caption text-medium-emphasis agent-upgrade-card__tabular">{{ formatOpTime(op.created_at || op.sent_at || op.started_at || op.completed_at) }}</td>
             <td><code>{{ op.target_version ? formatVersionBadge(op.target_version) : '--' }}</code></td>
             <td>
               <v-chip size="x-small" variant="tonal" :color="statusColor(op.status)">
-                {{ op.status }}
+                {{ statusLabel(op.status) }}
               </v-chip>
             </td>
             <td class="text-caption text-medium-emphasis">
-              {{ op.error_message || op.error_code || '--' }}
+              {{ resultLabel(op) }}
+              <v-btn size="x-small" variant="text" :aria-label="$t('node.control.install.agentUpgrade.viewLog')" @click="selectedOperationId = op.operation_id">{{ $t('node.control.install.agentUpgrade.viewLog') }}</v-btn>
             </td>
           </tr>
         </tbody>
       </v-table>
+    </div>
+    <div v-if="selectedOperation" class="agent-upgrade-card__history" data-testid="agent-upgrade-log">
+      <div class="agent-upgrade-card__history-title">
+        <v-icon icon="mdi-text-box-outline" size="15" />
+        <span>{{ $t('node.control.install.agentUpgrade.logTitle') }}</span>
+        <code>{{ formatVersionBadge(selectedOperation.target_version) }}</code>
+      </div>
+      <div v-if="operationLines(selectedOperation).length" class="agent-upgrade-card__log" role="log" aria-live="polite">
+        <div v-for="(line, index) in operationLines(selectedOperation)" :key="index">
+          <span class="agent-upgrade-card__tabular text-medium-emphasis">{{ formatOpTime(line.time) }}</span>
+          <span>{{ line.message }}</span>
+        </div>
+      </div>
+      <div v-else class="text-caption text-medium-emphasis">{{ $t('node.control.install.agentUpgrade.noLog') }}</div>
     </div>
   </section>
 </template>
@@ -465,4 +620,15 @@ defineExpose({ refresh: () => loadData(false) })
 .agent-upgrade-card__table {
   background: transparent !important;
 }
+.agent-upgrade-card__log {
+  max-height: 240px;
+  overflow: auto;
+  padding: 10px;
+  border-radius: 6px;
+  background: rgba(var(--v-theme-on-surface), 0.035);
+  font-size: 12px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.agent-upgrade-card__log > div { display: flex; flex-wrap: wrap; gap: 8px; }
 </style>

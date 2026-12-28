@@ -4017,6 +4017,10 @@ export default deepMergeLocale({
           channelSshBadge: 'SSH 憑證覆蓋升級',
           versionTransition: '目前 v{current} → 目標 v{target}',
           inProgressBanner: '用戶端升級任務執行中：{status}',
+          operationStatus: { pending: '等待下發', sent: '已下發', running: '升級中', succeeded: '升級成功', failed: '升級失敗', timeout: '升級逾時', unknown: '未知狀態' },
+          viewLog: '查看日誌',
+          logTitle: '升級日誌',
+          noLog: '暫無日誌',
         },
         maintenance: {
           title: '用戶端維護',

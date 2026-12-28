@@ -4018,6 +4018,10 @@ export default deepMergeLocale({
           channelSshBadge: 'SSH 認証情報アップグレード',
           versionTransition: '現在 v{current} → 対象 v{target}',
           inProgressBanner: 'エージェントアップグレード実行中：{status}',
+          operationStatus: { pending: '送信待ち', sent: '送信済み', running: 'アップグレード中', succeeded: 'アップグレード成功', failed: 'アップグレード失敗', timeout: 'タイムアウト', unknown: '不明な状態' },
+          viewLog: 'ログを表示',
+          logTitle: 'アップグレードログ',
+          noLog: 'ログなし',
         },
         maintenance: {
           title: 'エージェント管理',
