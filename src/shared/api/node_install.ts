@@ -3,6 +3,8 @@ import { apiNodesPath } from "@/shared/api/paths"
 
 export type NodeInstallAction = "install" | "reinstall" | "uninstall"
 export type NodeInstallAuthMethod = "password" | "private_key"
+export type NodeSafePresetKey = "minimal" | "standard_ops" | "docker_host" | "custom"
+export type NodeSafeConfigOverrides = Record<string, boolean | string>
 
 export interface NodeInstallSshPayload {
   host: string
@@ -12,6 +14,7 @@ export interface NodeInstallSshPayload {
   password?: string
   private_key?: string
   passphrase?: string
+  host_key_sha256?: string
 }
 
 export interface NodeInstallStartPayload {
@@ -19,12 +22,97 @@ export interface NodeInstallStartPayload {
   code: string
   allow_unknown_host?: boolean
   enable_docker?: boolean
+  safe_config?: NodeSafeConfigOverrides
   auto_elevate_root?: boolean
   provision_ssh_key?: boolean
   use_saved_credential?: boolean
   save_credential?: boolean
   sudo_password?: string
+  target_version?: string
   ssh?: NodeInstallSshPayload
+}
+
+export interface NodeSshProbePayload {
+  ssh: NodeInstallSshPayload
+  allow_unknown_host?: boolean
+  auto_elevate_root?: boolean
+  sudo_password?: string
+}
+
+export type NodeSshPrivilegeStatus =
+  | "root"
+  | "non_root"
+  | "passwordless_sudo"
+  | "sudo_with_ssh_password"
+  | "sudo_password_verified"
+  | "sudo_password_required"
+  | "admin"
+  | "not_admin"
+  | "unknown"
+
+export interface NodeSshProbeResult {
+  ok: boolean
+  host: string
+  port: number
+  username: string
+  os: string
+  arch: string
+  host_key_sha256: string
+  latency_ms: number
+  privilege_status: NodeSshPrivilegeStatus
+  artifact_available: boolean
+  artifact_version: string
+}
+
+export interface NodeDeployTargetItem {
+  os: string
+  arch: string
+  version: string
+}
+
+export interface NodeManualGuidePayload {
+  target_os?: "linux" | "windows"
+  target_arch?: "x86_64" | "aarch64" | "loongarch64"
+  safe_config?: NodeSafeConfigOverrides
+  enable_docker?: boolean
+  install_dir?: string
+  target_version?: string
+  python_version?: string
+  deploy_ticket?: string
+  code?: string
+}
+
+export interface NodeManualGuideResult {
+  node_uuid: string
+  node_name: string
+  target_os: "linux" | "windows"
+  target_arch: "x86_64" | "aarch64" | "loongarch64"
+  install_dir: string
+  server_connection: {
+    server_host: string
+    server_port: number
+    enable_SSL: boolean
+    origin: string
+  }
+  safe_config: NodeSafeConfigOverrides
+  config_toml: string
+  panel_ca_pem: string
+  artifacts_available: boolean
+  artifact_version: string
+  available_targets: NodeDeployTargetItem[]
+  commands: {
+    write_config: string
+    install: string
+    verify: string
+  }
+  warnings: string[]
+}
+
+export interface NodeSafeConfigSchemaResponse {
+  defaults: NodeSafeConfigOverrides
+  presets: Record<string, NodeSafeConfigOverrides>
+  allowed_bool_keys: string[]
+  allowed_string_keys: string[]
 }
 
 export interface NodeInstallCredentialSavePayload {
@@ -65,8 +153,10 @@ export interface NodeInstallTaskItem {
   allow_unknown_host?: boolean
   use_saved_credential?: boolean
   enable_docker?: boolean
+  safe_config?: NodeSafeConfigOverrides
   auto_elevate_root?: boolean
   provision_ssh_key?: boolean
+  batch_id?: string
   target_host?: string
   target_arch?: string
   target_os?: string
@@ -108,12 +198,19 @@ export interface NodeBatchInstallNodeItem {
   description?: string
   node_tags?: string[]
   node_group?: number | null
+  node_auth_restrictions?: {
+    enable: boolean
+    method?: number | null
+    value?: string | null
+  }
   ssh: NodeInstallSshPayload
   allow_unknown_host?: boolean
   save_credential?: boolean
   enable_docker?: boolean
+  safe_config?: NodeSafeConfigOverrides
   auto_elevate_root?: boolean
   provision_ssh_key?: boolean
+  sudo_password?: string
 }
 
 export interface NodeBatchInstallPayload {
@@ -133,10 +230,24 @@ export interface NodeBatchInstallTaskResult {
 export interface NodeBatchInstallResponse {
   batch_id: string
   tasks: NodeBatchInstallTaskResult[]
+  sse_path?: string
+  sse_purpose?: string
 }
 
 export const batchNodeInstallApi = (payload: NodeBatchInstallPayload) => {
   return axios.post(apiNodesPath('/install/batch'), payload)
+}
+
+export const probeNodeSshApi = (payload: NodeSshProbePayload) => {
+  return axios.post(apiNodesPath('/install/probe-ssh'), payload)
+}
+
+export const getNodeSafeConfigSchemaApi = () => {
+  return axios.get(apiNodesPath('/install/safe-config-schema'))
+}
+
+export const getNodeManualGuideApi = (nodeUuid: string, payload: NodeManualGuidePayload) => {
+  return axios.post(apiNodesPath(`/${encodeURIComponent(nodeUuid)}/install/manual-guide`), payload)
 }
 
 const nodeInstallPath = (nodeUuid: string, suffix = ""): string => (
@@ -205,4 +316,7 @@ export default {
   testNodeInstallCredentialApi,
   deleteNodeInstallCredentialApi,
   batchNodeInstallApi,
+  probeNodeSshApi,
+  getNodeManualGuideApi,
+  getNodeSafeConfigSchemaApi,
 }

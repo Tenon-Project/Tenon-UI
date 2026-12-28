@@ -1,0 +1,627 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
+import { saveAs } from 'file-saver'
+import SafeConfigSelector from '@/components/dialogs/node/wizard/SafeConfigSelector.vue'
+import {
+  splitManualPlatform,
+  type ManualPlatformKey,
+} from '@/components/dialogs/node/wizard/types'
+import {
+  createDefaultSafeConfig,
+  type NodeSafeConfig,
+} from '@/scripts/node/nodeConfig'
+import {
+  getNodeManualGuideApi,
+  type NodeManualGuideResult,
+} from '@/shared/api/node_install'
+import nodeManager from '@/shared/api/node_manager'
+import { PollingClient } from '@/shared/polling'
+import { collectOperationTwoFactorCode } from '@/shared/two-factor/operationGate'
+import message from '@/scripts/utils/message'
+
+const props = withDefaults(defineProps<{
+  nodeUuid: string
+  nodeName?: string
+  deployTicket?: string
+  initialPlatform?: ManualPlatformKey
+  initialSafeConfig?: NodeSafeConfig | null
+  requireOtp?: boolean
+  canViewCredentials?: boolean
+}>(), {
+  nodeName: '',
+  deployTicket: '',
+  initialPlatform: 'linux:x86_64',
+  initialSafeConfig: null,
+  requireOtp: false,
+  canViewCredentials: true,
+})
+
+const emit = defineEmits<{
+  (e: 'online', nodeUuid: string): void
+  (e: 'open-control', nodeUuid: string): void
+}>()
+
+const { t } = useI18n()
+const router = useRouter()
+
+const platform = ref<ManualPlatformKey>(props.initialPlatform)
+const safeConfig = ref<NodeSafeConfig>(
+  props.initialSafeConfig ? { ...props.initialSafeConfig } : createDefaultSafeConfig(),
+)
+const activeTab = ref<'commands' | 'config'>('commands')
+const showSafeEditor = ref(false)
+const loading = ref(false)
+const loadError = ref('')
+const guide = ref<NodeManualGuideResult | null>(null)
+const online = ref(false)
+const cachedOtpCode = ref('')
+let poller: PollingClient | null = null
+let checkingOnline = false
+
+const platformOptions: Array<{ key: ManualPlatformKey; label: string; icon: string }> = [
+  { key: 'linux:x86_64', label: 'Linux x86_64', icon: 'mdi-linux' },
+  { key: 'linux:aarch64', label: 'Linux arm64', icon: 'mdi-linux' },
+  { key: 'linux:loongarch64', label: 'Linux LoongArch', icon: 'mdi-linux' },
+  { key: 'windows:x86_64', label: 'Windows x64', icon: 'mdi-microsoft-windows' },
+]
+
+const availableTargetSet = computed(() => {
+  const list = guide.value?.available_targets ?? []
+  return new Set(list.map((item) => `${item.os}:${item.arch}`))
+})
+
+const hasLoopbackWarning = computed(() => Boolean(guide.value?.warnings?.includes('panel_url_loopback')))
+
+async function fetchGuide(explicitOtp?: string) {
+  if (!props.nodeUuid) return
+  if (!props.deployTicket && !props.canViewCredentials) {
+    loadError.value = t('node.control.install.wizard.manual.noCredentialResetPermission')
+    return
+  }
+  let code = explicitOtp ?? cachedOtpCode.value
+  if (!props.deployTicket && props.requireOtp && explicitOtp === undefined && !cachedOtpCode.value) {
+    const collected = await collectOperationTwoFactorCode()
+    if (collected === null) return
+    code = collected
+    cachedOtpCode.value = collected
+  }
+
+  loading.value = true
+  loadError.value = ''
+  try {
+    const { target_os, target_arch } = splitManualPlatform(platform.value)
+    const res = await getNodeManualGuideApi(props.nodeUuid, {
+      target_os,
+      target_arch,
+      safe_config: { ...safeConfig.value },
+      enable_docker: Boolean(safeConfig.value.docker_manager),
+      ...(props.deployTicket ? { deploy_ticket: props.deployTicket } : { code }),
+    })
+    guide.value = res.data as NodeManualGuideResult
+    if (!guide.value.artifacts_available && !guide.value.commands.install) {
+      activeTab.value = 'config'
+    }
+    startOnlineWatch()
+  } catch (err: unknown) {
+    const respMsg = (err as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message
+    loadError.value = respMsg || (err instanceof Error ? err.message : t('common.feedback.operationFailed'))
+  } finally {
+    loading.value = false
+  }
+}
+
+async function copyText(text: string) {
+  if (!text) return
+  try {
+    await navigator.clipboard.writeText(text)
+    message.showSuccess(null, t('common.feedback.copySuccess'))
+  } catch {
+    message.showError(null, t('node.configGuide.messages.copyFailed'))
+  }
+}
+
+function downloadConfig() {
+  if (!guide.value?.config_toml) return
+  const blob = new Blob([guide.value.config_toml], { type: 'text/plain;charset=utf-8' })
+  saveAs(blob, 'config.toml')
+}
+
+function downloadPanelCa() {
+  if (!guide.value?.panel_ca_pem) return
+  const blob = new Blob([guide.value.panel_ca_pem], { type: 'application/x-pem-file;charset=utf-8' })
+  saveAs(blob, 'panel-ca.pem')
+}
+
+async function checkNodeOnline() {
+  if (checkingOnline || online.value || !props.nodeUuid) return
+  checkingOnline = true
+  try {
+    const searchName = guide.value?.node_name || props.nodeName || ''
+    const res = await nodeManager.getNodeListApi({ search: searchName, page: 1, pageSize: 20 })
+    const list = Array.isArray(res.data?.list) ? res.data.list : []
+    const matched = list.find((item: { uuid?: string }) => item.uuid === props.nodeUuid)
+    if (matched?.baseData?.online) {
+      online.value = true
+      stopOnlineWatch()
+      emit('online', props.nodeUuid)
+    }
+  } catch {
+    // 静默等待下轮退避检测
+  } finally {
+    checkingOnline = false
+  }
+}
+
+function startOnlineWatch() {
+  if (online.value || poller) return
+  void checkNodeOnline()
+  poller = new PollingClient(
+    async () => checkNodeOnline(),
+    {
+      interval: 3000,
+      backoffMultiplier: 1.6,
+      maxInterval: 20000,
+      enabled: () => !online.value && document.visibilityState === 'visible',
+    },
+  )
+  poller.start()
+}
+
+function stopOnlineWatch() {
+  poller?.stop()
+  poller = null
+}
+
+function openNodeControl() {
+  emit('open-control', props.nodeUuid)
+  void router.push({ name: 'nodeControl', hash: `#${props.nodeUuid}` })
+}
+
+function handlePlatformChange(next: ManualPlatformKey) {
+  if (platform.value === next) return
+  platform.value = next
+  if (guide.value || props.deployTicket) {
+    void fetchGuide()
+  }
+}
+
+function handleSafeConfigUpdate(next: NodeSafeConfig) {
+  safeConfig.value = next
+  if (guide.value || props.deployTicket) {
+    void fetchGuide()
+  }
+}
+
+onMounted(() => {
+  if (props.deployTicket || !props.requireOtp) {
+    void fetchGuide()
+  }
+})
+
+watch(
+  () => [props.nodeUuid, props.deployTicket] as const,
+  () => {
+    stopOnlineWatch()
+    online.value = false
+    guide.value = null
+    cachedOtpCode.value = ''
+    if (props.deployTicket || !props.requireOtp) {
+      void fetchGuide()
+    }
+  },
+)
+
+onBeforeUnmount(() => {
+  stopOnlineWatch()
+})
+</script>
+
+<template>
+  <div class="manual-guide" data-testid="manual-deploy-guide">
+    <!-- 顶栏：平台切换 + 实时在线状态（无冗长 alert 条） -->
+    <div class="manual-guide__topbar">
+      <div class="manual-guide__platforms" role="radiogroup" :aria-label="t('node.control.install.wizard.manual.platform')">
+        <button
+          v-for="item in platformOptions"
+          :key="item.key"
+          type="button"
+          class="manual-guide__plat-btn"
+          :class="{ 'manual-guide__plat-btn--active': platform === item.key }"
+          :data-testid="`manual-platform-${item.key}`"
+          @click="handlePlatformChange(item.key)"
+        >
+          <v-icon :icon="item.icon" size="15" />
+          <span>{{ item.label }}</span>
+          <span
+            v-if="availableTargetSet.has(item.key)"
+            class="manual-guide__plat-dot"
+          />
+        </button>
+      </div>
+
+      <div class="manual-guide__status" data-testid="manual-online-status">
+        <v-chip
+          size="small"
+          variant="tonal"
+          :color="online ? 'success' : 'info'"
+          :prepend-icon="online ? 'mdi-check-circle-outline' : undefined"
+        >
+          <v-progress-circular
+            v-if="!online && guide"
+            indeterminate
+            size="12"
+            width="2"
+            class="mr-1"
+          />
+          {{ online ? t('node.configGuide.online.connected') : t('node.configGuide.online.waiting') }}
+        </v-chip>
+        <v-btn
+          v-if="online"
+          size="small"
+          color="success"
+          variant="flat"
+          rounded="lg"
+          prepend-icon="mdi-console"
+          @click="openNodeControl"
+        >
+          {{ t('node.control.install.wizard.single.openControl') }}
+        </v-btn>
+      </div>
+    </div>
+
+    <!-- 无票据场景（已有节点续装）：按需触发 OTP 加载 -->
+    <div v-if="!guide && !loading && !deployTicket && requireOtp" class="manual-guide__gate">
+      <span v-if="!canViewCredentials" class="manual-guide__err">
+        {{ t('node.control.install.wizard.manual.noCredentialResetPermission') }}
+      </span>
+      <v-btn
+        v-else
+        color="primary"
+        variant="tonal"
+        prepend-icon="mdi-key-chain-variant"
+        data-testid="manual-load-otp-btn"
+        @click="fetchGuide()"
+      >
+        {{ t('node.control.install.wizard.manual.loadWithOtp') }}
+      </v-btn>
+    </div>
+
+    <v-progress-linear v-if="loading" indeterminate color="primary" rounded />
+
+    <div v-if="loadError" class="manual-guide__err" data-testid="manual-guide-error">
+      <v-icon icon="mdi-alert-circle-outline" size="15" />
+      <span>{{ loadError }}</span>
+    </div>
+
+    <template v-if="guide">
+      <!-- 紧凑内联状态行：节点元数据 + 能力预设折叠入口 -->
+      <div class="manual-guide__meta">
+        <span class="manual-guide__meta-item">
+          <strong>{{ guide.node_name }}</strong>
+        </span>
+        <span class="manual-guide__meta-sep">·</span>
+        <span class="manual-guide__meta-item manual-guide__mono">
+          {{ guide.server_connection.server_host }}:{{ guide.server_connection.server_port }}
+          ({{ guide.server_connection.enable_SSL ? 'HTTPS' : 'HTTP' }})
+        </span>
+        <span v-if="hasLoopbackWarning" class="manual-guide__warn-inline">
+          <v-icon icon="mdi-alert-outline" size="14" />
+          {{ t('node.control.install.wizard.manual.loopbackWarning') }}
+        </span>
+        <v-spacer />
+        <button
+          type="button"
+          class="manual-guide__safe-toggle"
+          @click="showSafeEditor = !showSafeEditor"
+        >
+          <v-icon icon="mdi-tune-variant" size="14" />
+          <span>{{ t('node.control.install.wizard.presets.label') }}</span>
+        </button>
+      </div>
+
+      <v-expand-transition>
+        <div v-if="showSafeEditor" class="manual-guide__safe-box">
+          <SafeConfigSelector
+            :model-value="safeConfig"
+            compact
+            @update:model-value="handleSafeConfigUpdate"
+          />
+        </div>
+      </v-expand-transition>
+
+      <!-- 主内容区：安装命令 / config.toml 双 Tab -->
+      <div class="manual-guide__panel">
+        <div class="manual-guide__panel-bar">
+          <v-tabs v-model="activeTab" density="compact" color="primary">
+            <v-tab value="commands" data-testid="manual-tab-commands">
+              {{ t('node.control.install.wizard.manual.tabCommands') }}
+            </v-tab>
+            <v-tab value="config" data-testid="manual-tab-config">
+              {{ t('node.control.install.wizard.manual.tabConfig') }}
+            </v-tab>
+          </v-tabs>
+
+          <div class="manual-guide__panel-actions">
+            <v-btn
+              v-if="guide.panel_ca_pem"
+              size="x-small"
+              variant="tonal"
+              prepend-icon="mdi-certificate-outline"
+              @click="downloadPanelCa"
+            >
+              {{ t('node.control.install.wizard.manual.downloadCa') }}
+            </v-btn>
+            <v-btn
+              size="x-small"
+              variant="tonal"
+              prepend-icon="mdi-content-copy"
+              data-testid="manual-copy-config-btn"
+              @click="copyText(guide.config_toml)"
+            >
+              {{ t('common.actions.copy') }} config.toml
+            </v-btn>
+            <v-btn
+              size="x-small"
+              color="primary"
+              variant="tonal"
+              prepend-icon="mdi-download"
+              data-testid="manual-download-config-btn"
+              @click="downloadConfig"
+            >
+              {{ t('common.actions.download') }}
+            </v-btn>
+          </div>
+        </div>
+
+        <div v-if="activeTab === 'commands'" class="manual-guide__commands">
+          <div class="manual-guide__cmd-step">
+            <div class="manual-guide__cmd-head">
+              <span>{{ t('node.control.install.wizard.manual.stepWriteConfig') }}</span>
+              <v-btn
+                size="x-small"
+                variant="text"
+                prepend-icon="mdi-content-copy"
+                @click="copyText(guide.commands.write_config)"
+              >
+                {{ t('common.actions.copy') }}
+              </v-btn>
+            </div>
+            <pre class="manual-guide__code">{{ guide.commands.write_config }}</pre>
+          </div>
+
+          <div class="manual-guide__cmd-step">
+            <div class="manual-guide__cmd-head">
+              <span>{{ t('node.control.install.wizard.manual.stepInstall') }}</span>
+              <v-btn
+                v-if="guide.commands.install"
+                size="x-small"
+                variant="text"
+                prepend-icon="mdi-content-copy"
+                data-testid="manual-copy-install-cmd-btn"
+                @click="copyText(guide.commands.install)"
+              >
+                {{ t('common.actions.copy') }}
+              </v-btn>
+            </div>
+            <pre v-if="guide.commands.install" class="manual-guide__code">{{ guide.commands.install }}</pre>
+            <div v-else class="manual-guide__empty-cmd">
+              {{ t('node.control.install.wizard.manual.noArtifacts') }}
+            </div>
+          </div>
+
+          <div class="manual-guide__cmd-step">
+            <div class="manual-guide__cmd-head">
+              <span>{{ t('node.control.install.wizard.manual.stepVerify') }}</span>
+              <v-btn
+                size="x-small"
+                variant="text"
+                prepend-icon="mdi-content-copy"
+                @click="copyText(guide.commands.verify)"
+              >
+                {{ t('common.actions.copy') }}
+              </v-btn>
+            </div>
+            <pre class="manual-guide__code">{{ guide.commands.verify }}</pre>
+          </div>
+        </div>
+
+        <pre v-else class="manual-guide__toml" data-testid="manual-config-toml">{{ guide.config_toml }}</pre>
+      </div>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.manual-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.manual-guide__topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.manual-guide__platforms {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.manual-guide__plat-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border: 1px solid rgba(var(--v-border-color), 0.18);
+  border-radius: 7px;
+  background: transparent;
+  color: rgba(var(--v-theme-on-surface), 0.76);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.manual-guide__plat-btn--active {
+  border-color: rgb(var(--v-theme-primary));
+  background: rgba(var(--v-theme-primary), 0.1);
+  color: rgb(var(--v-theme-primary));
+  font-weight: 600;
+}
+
+.manual-guide__plat-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgb(var(--v-theme-success));
+}
+
+.manual-guide__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.manual-guide__gate {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 12px;
+  border: 1px dashed rgba(var(--v-border-color), 0.22);
+  border-radius: 8px;
+}
+
+.manual-guide__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  font-size: 12px;
+  color: rgba(var(--v-theme-on-surface), 0.68);
+}
+
+.manual-guide__meta-sep {
+  opacity: 0.4;
+}
+
+.manual-guide__mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.manual-guide__warn-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: rgb(var(--v-theme-warning));
+}
+
+.manual-guide__err {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  color: rgb(var(--v-theme-error));
+}
+
+.manual-guide__safe-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: rgb(var(--v-theme-primary));
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.manual-guide__safe-box {
+  padding: 10px 12px;
+  border: 1px solid rgba(var(--v-border-color), 0.14);
+  border-radius: 8px;
+  background: rgba(var(--v-theme-on-surface), 0.02);
+}
+
+.manual-guide__panel {
+  border: 1px solid rgba(var(--v-border-color), 0.16);
+  border-radius: 8px;
+  overflow: hidden;
+  background: rgba(var(--v-theme-on-surface), 0.02);
+}
+
+.manual-guide__panel-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 12px 4px 4px;
+  border-bottom: 1px solid rgba(var(--v-border-color), 0.12);
+}
+
+.manual-guide__panel-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.manual-guide__commands {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+}
+
+.manual-guide__cmd-step {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.manual-guide__cmd-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(var(--v-theme-on-surface), 0.78);
+}
+
+.manual-guide__code,
+.manual-guide__toml {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: rgba(var(--v-theme-on-surface), 0.045);
+  color: rgba(var(--v-theme-on-surface), 0.9);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.manual-guide__toml {
+  max-height: 360px;
+  overflow: auto;
+  border-radius: 0;
+  background: transparent;
+  padding: 12px 14px;
+}
+
+.manual-guide__empty-cmd {
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: rgba(var(--v-theme-on-surface), 0.03);
+  font-size: 12px;
+  color: rgba(var(--v-theme-on-surface), 0.62);
+}
+</style>

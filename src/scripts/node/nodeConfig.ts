@@ -51,24 +51,29 @@ interface NodeData {
   node_token?: string
   nodeToken?: string
   token?: string
+  config_toml?: string
 }
 interface NormalizedNodeData {
   node_uuid: string
   node_name: string
   node_token: string
+  config_toml?: string
 }
 interface NodeConfigPackOptions {
   t?: TranslateFn | null
   fileName?: string
+  panelCaPem?: string
 }
 type TranslateFn = (key: string) => string
 
+export type SafeConfigPresetKey = 'minimal' | 'standard_ops' | 'docker_host' | 'custom'
+
 export const DEFAULT_SAFE_CONFIG: NodeSafeConfig = {
   system_operation: false,
-  execute_command: true,
-  connect_terminal: true,
-  download_file: true,
-  process_list: false,
+  execute_command: false,
+  connect_terminal: false,
+  download_file: false,
+  process_list: true,
   process_kill: false,
   load_plugins: false,
   load_plugin_dependencies: false,
@@ -92,6 +97,43 @@ export const DEFAULT_SAFE_CONFIG: NodeSafeConfig = {
   allow_unknown_ssh_host: false,
   allow_custom_download_path: false,
   allow_custom_exec_path: false
+}
+
+export const SAFE_CONFIG_PRESETS: Record<Exclude<SafeConfigPresetKey, 'custom'>, NodeSafeConfig> = {
+  minimal: { ...DEFAULT_SAFE_CONFIG },
+  standard_ops: {
+    ...DEFAULT_SAFE_CONFIG,
+    execute_command: true,
+    connect_terminal: true,
+    download_file: true,
+    process_kill: true,
+    file_manager_write: true,
+    file_manager_upload: true,
+  },
+  docker_host: {
+    ...DEFAULT_SAFE_CONFIG,
+    docker_manager: true,
+    docker_image_manage: true,
+    docker_container_manage: true,
+    docker_network_manage: true,
+    docker_volume_manage: true,
+  },
+}
+
+export function applySafeConfigPreset(preset: Exclude<SafeConfigPresetKey, 'custom'>): NodeSafeConfig {
+  return normalizeSafeConfig(SAFE_CONFIG_PRESETS[preset])
+}
+
+export function detectSafeConfigPreset(config: Partial<NodeSafeConfig>): SafeConfigPresetKey {
+  const normalized = normalizeSafeConfig(config)
+  for (const key of ['minimal', 'standard_ops', 'docker_host'] as const) {
+    const preset = SAFE_CONFIG_PRESETS[key]
+    const allMatch = (Object.keys(preset) as NodeSafeConfigKey[]).every(
+      (field) => normalized[field] === preset[field],
+    )
+    if (allMatch) return key
+  }
+  return 'custom'
 }
 
 export interface SafeConfigGroup {
@@ -304,7 +346,8 @@ function normalizeNodeData(nodeData: NodeData = {}): NormalizedNodeData {
   return {
     node_uuid: nodeData.node_uuid || nodeData.uuid || '',
     node_name: nodeData.node_name || nodeData.nodeName || nodeData.name || '',
-    node_token: nodeData.node_token || nodeData.nodeToken || nodeData.token || ''
+    node_token: nodeData.node_token || nodeData.nodeToken || nodeData.token || '',
+    config_toml: nodeData.config_toml,
   }
 }
 
@@ -436,10 +479,14 @@ export function downloadNodeConfigPack(
     const node = normalizeNodeData(item)
     const folderName = node.node_name || 'node'
     const indexFolder = zip.folder(folderName)
-    indexFolder?.file('config.toml', buildNodeConfig(serverHost, node, safeConfig, t))
+    const content = node.config_toml || buildNodeConfig(serverHost, node, safeConfig, t)
+    indexFolder?.file('config.toml', content)
+    if (options.panelCaPem) {
+      indexFolder?.file('panel-ca.pem', options.panelCaPem)
+    }
   })
 
-  zip.generateAsync({type: 'blob'}).then((content) => {
+  return zip.generateAsync({type: 'blob'}).then((content) => {
     saveAs(content, options.fileName || 'node-config-files.zip')
   })
 }
@@ -448,8 +495,11 @@ export default {
   buildNodeConfig,
   createDefaultSafeConfig,
   SAFE_CONFIG_GROUPS,
+  SAFE_CONFIG_PRESETS,
   FILE_MANAGER_ROOT_OPTION,
   DOCKER_SAFE_CONFIG_OPTIONS,
+  applySafeConfigPreset,
+  detectSafeConfigPreset,
   normalizeSafeConfig,
   downloadNodeConfigFile,
   downloadNodeConfigPack,

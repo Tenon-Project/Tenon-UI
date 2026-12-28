@@ -40,6 +40,7 @@ export type NodeInstallTaskStreamStatusHandler = (status: NodeInstallTaskStreamS
 
 export interface NodeInstallTaskStreamClientOptions {
   nodeUuid?: string
+  batchId?: string
   fetchTicket?: () => Promise<NodeInstallTaskStreamTicket>
   onError?: (error: Error) => void
   onStatus?: NodeInstallTaskStreamStatusHandler
@@ -112,6 +113,7 @@ export class NodeInstallTaskStreamClient {
   private readonly handlers = new Set<NodeInstallTaskStreamHandler>()
   private readonly options: {
     nodeUuid?: string
+    batchId?: string
     fetchTicket: () => Promise<NodeInstallTaskStreamTicket>
     onError?: (error: Error) => void
     onStatus?: NodeInstallTaskStreamStatusHandler
@@ -123,6 +125,7 @@ export class NodeInstallTaskStreamClient {
   constructor(options: NodeInstallTaskStreamClientOptions = {}) {
     this.options = {
       nodeUuid: options.nodeUuid,
+      batchId: options.batchId,
       fetchTicket: options.fetchTicket ?? fetchNodeInstallTaskStreamTicket,
       onError: options.onError,
       onStatus: options.onStatus,
@@ -181,7 +184,11 @@ export class NodeInstallTaskStreamClient {
     }
 
     let url = toAbsoluteUrl(ticket.url)
-    if (this.options.nodeUuid) {
+    if (this.options.batchId) {
+      const scoped = new URL(url)
+      scoped.searchParams.set('batch_id', this.options.batchId)
+      url = scoped.toString()
+    } else if (this.options.nodeUuid) {
       const scoped = new URL(url)
       scoped.searchParams.set('node_uuid', this.options.nodeUuid)
       url = scoped.toString()
