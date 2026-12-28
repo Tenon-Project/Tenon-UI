@@ -48,6 +48,8 @@ const props = defineProps<{
   taskId: string
   /** 任务列表里已知的任务快照：详情读回之前先按它呈现，详情读取失败时也以它为准。 */
   initialTask?: NodeInstallTaskItem | null
+  /** 可选原批量安装批次 ID：批量钻取重试时沿用原批次 SSE 频道。 */
+  batchId?: string
 }>()
 
 const emit = defineEmits<{
@@ -479,6 +481,7 @@ async function submitRetry() {
     const res = await startNodeInstallApi(props.nodeUuid, {
       action: retryAction.value ?? 'install',
       enable_docker: retryDocker.value,
+      ...(props.batchId ? { batch_id: props.batchId } : {}),
       ...(retrySafeConfig.value && Object.keys(retrySafeConfig.value).length ? { safe_config: { ...retrySafeConfig.value } } : {}),
       ...(retryAuthMethod.value === 'password' && retryProvisionKey.value ? { provision_ssh_key: true } : {}),
       auto_elevate_root: retryAutoElevateRoot.value,

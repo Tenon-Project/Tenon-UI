@@ -3,7 +3,10 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   getNodeInstallTaskApi,
+  startNodeInstallApi,
   submitNodeInstallSudoPasswordApi,
+  type NodeInstallAuthMethod,
+  type NodeSafeConfigOverrides,
 } from '@/shared/api/node_install'
 import {
   createNodeInstallTaskStreamClient,
@@ -14,16 +17,24 @@ import { PollingClient } from '@/shared/polling'
 import {
   installStatusColor,
   isInstallRunningStatus,
+  isUntrustedHostKeyError,
   normalizeInstallStatus,
 } from '@/shared/node/installSteps'
 import { collectOperationTwoFactorCode } from '@/shared/two-factor/operationGate'
-import type { BatchInstallTaskRow } from '@/components/dialogs/node/wizard/types'
+import type { BatchInstallTaskRow, SshConnectionDraft } from '@/components/dialogs/node/wizard/types'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   batchId: string
   tasks: BatchInstallTaskRow[]
   active: boolean
-}>()
+  defaultSsh?: Partial<SshConnectionDraft> | null
+  safeConfig?: NodeSafeConfigOverrides | null
+  enableDocker?: boolean
+}>(), {
+  defaultSsh: null,
+  safeConfig: null,
+  enableDocker: false,
+})
 
 const emit = defineEmits<{
   (e: 'inspect', task: BatchInstallTaskRow): void
@@ -37,6 +48,20 @@ const sudoTarget = ref<BatchInstallTaskRow | null>(null)
 const sudoPassword = ref('')
 const sudoSubmitting = ref(false)
 const sudoError = ref('')
+
+const retryDialogOpen = ref(false)
+const retryTarget = ref<BatchInstallTaskRow | null>(null)
+const retryHost = ref('')
+const retryPort = ref<number | string>(22)
+const retryUsername = ref('root')
+const retryAuthMethod = ref<NodeInstallAuthMethod>('password')
+const retryPassword = ref('')
+const retryPrivateKey = ref('')
+const retryPassphrase = ref('')
+const retryAllowUnknownHost = ref(false)
+const retryAutoElevateRoot = ref(true)
+const retrySubmitting = ref(false)
+const retryError = ref('')
 
 let streamClient: NodeInstallTaskStreamClient | null = null
 let fallbackPoller: PollingClient | null = null
@@ -176,6 +201,79 @@ function openSudoDialog(row: BatchInstallTaskRow) {
   sudoDialogOpen.value = true
 }
 
+function openRetryDialog(row: BatchInstallTaskRow) {
+  retryTarget.value = row
+  retryHost.value = row.target_host || ''
+  retryPort.value = props.defaultSsh?.port ?? 22
+  retryUsername.value = props.defaultSsh?.username || 'root'
+  retryAuthMethod.value = props.defaultSsh?.authMethod === 'private_key' ? 'private_key' : 'password'
+  retryPassword.value = ''
+  retryPrivateKey.value = ''
+  retryPassphrase.value = ''
+  retryAllowUnknownHost.value = Boolean(props.defaultSsh?.allowUnknownHost) || isUntrustedHostKeyError(row.error || '')
+  retryAutoElevateRoot.value = props.defaultSsh?.autoElevateRoot ?? true
+  retryError.value = ''
+  retryDialogOpen.value = true
+}
+
+const canSubmitRowRetry = computed(() => {
+  if (retrySubmitting.value || !retryTarget.value?.node_uuid) return false
+  if (!retryHost.value.trim()) return false
+  if (retryAuthMethod.value === 'password' && !retryPassword.value) return false
+  if (retryAuthMethod.value === 'private_key' && !retryPrivateKey.value.trim()) return false
+  return true
+})
+
+async function submitRowRetry() {
+  if (!canSubmitRowRetry.value || !retryTarget.value) return
+  const code = await collectOperationTwoFactorCode()
+  if (code === null) return
+  retrySubmitting.value = true
+  retryError.value = ''
+  try {
+    const targetNodeUuid = retryTarget.value.node_uuid
+    const trimmedHost = retryHost.value.trim()
+    const res = await startNodeInstallApi(targetNodeUuid, {
+      action: 'install',
+      code,
+      ...(props.batchId ? { batch_id: props.batchId } : {}),
+      enable_docker: Boolean(props.enableDocker),
+      ...(props.safeConfig && Object.keys(props.safeConfig).length ? { safe_config: { ...props.safeConfig } } : {}),
+      auto_elevate_root: retryAutoElevateRoot.value,
+      allow_unknown_host: retryAllowUnknownHost.value,
+      use_saved_credential: false,
+      save_credential: props.defaultSsh?.saveCredential ?? true,
+      ssh: {
+        host: trimmedHost,
+        port: Number(retryPort.value) || 22,
+        username: retryUsername.value.trim() || 'root',
+        auth_method: retryAuthMethod.value,
+        password: retryAuthMethod.value === 'password' ? retryPassword.value : undefined,
+        private_key: retryAuthMethod.value === 'private_key' ? retryPrivateKey.value : undefined,
+        passphrase: retryAuthMethod.value === 'private_key' && retryPassphrase.value ? retryPassphrase.value : undefined,
+      },
+    })
+    const newTaskId = String(res?.data?.task_id || '')
+    emit(
+      'update:tasks',
+      props.tasks.map((row) => (
+        row.node_uuid === targetNodeUuid
+          ? { ...row, task_id: newTaskId, target_host: trimmedHost, status: 'pending', error: '' }
+          : row
+      )),
+    )
+    retryDialogOpen.value = false
+    retryPassword.value = ''
+    retryPrivateKey.value = ''
+    retryPassphrase.value = ''
+  } catch (err: unknown) {
+    const respMsg = (err as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message
+    retryError.value = respMsg || (err instanceof Error ? err.message : t('common.feedback.operationFailed'))
+  } finally {
+    retrySubmitting.value = false
+  }
+}
+
 async function submitRowSudoPassword() {
   if (!sudoTarget.value || !sudoPassword.value || sudoSubmitting.value) return
   const code = await collectOperationTwoFactorCode()
@@ -280,6 +378,16 @@ onBeforeUnmount(() => {
                 {{ t('node.control.install.wizard.batch.inputSudo') }}
               </v-btn>
               <v-btn
+                v-if="(rowStatus(task) === 'failed' || rowStatus(task) === 'canceled') && task.node_uuid"
+                data-testid="batch-task-retry-btn"
+                size="x-small"
+                variant="tonal"
+                color="primary"
+                @click="openRetryDialog(task)"
+              >
+                {{ t('node.control.install.wizard.batch.retryInstall') }}
+              </v-btn>
+              <v-btn
                 v-if="task.node_uuid && task.task_id"
                 data-testid="batch-task-inspect-btn"
                 size="x-small"
@@ -328,6 +436,115 @@ onBeforeUnmount(() => {
         </v-card-actions>
       </v-card>
     </v-dialog>
+
+    <v-dialog v-model="retryDialogOpen" max-width="480">
+      <v-card data-testid="batch-retry-dialog">
+        <v-card-title class="text-subtitle-1">
+          {{ t('node.control.install.wizard.batch.retryInstall') }} · {{ retryTarget?.node_name }}
+        </v-card-title>
+        <v-card-text class="d-flex flex-column ga-2 pt-2">
+          <div class="batch-board__retry-grid">
+            <v-text-field
+              v-model="retryHost"
+              data-testid="batch-retry-host"
+              density="compact"
+              variant="outlined"
+              hide-details
+              :label="t('node.control.install.form.host')"
+            />
+            <v-text-field
+              v-model="retryPort"
+              type="number"
+              density="compact"
+              variant="outlined"
+              hide-details
+              :label="t('node.control.install.form.port')"
+            />
+            <v-text-field
+              v-model="retryUsername"
+              density="compact"
+              variant="outlined"
+              hide-details
+              :label="t('node.control.install.form.username')"
+            />
+          </div>
+          <v-select
+            v-model="retryAuthMethod"
+            density="compact"
+            variant="outlined"
+            hide-details
+            :items="[
+              { title: t('node.control.install.authMethods.password'), value: 'password' },
+              { title: t('node.control.install.authMethods.privateKey'), value: 'private_key' },
+            ]"
+            :label="t('node.control.install.form.authMethod')"
+          />
+          <v-text-field
+            v-if="retryAuthMethod === 'password'"
+            v-model="retryPassword"
+            data-testid="batch-retry-password"
+            type="password"
+            density="compact"
+            variant="outlined"
+            hide-details="auto"
+            :label="t('node.control.install.form.password')"
+            :error-messages="retryError ? [retryError] : []"
+          />
+          <template v-else>
+            <v-textarea
+              v-model="retryPrivateKey"
+              data-testid="batch-retry-private-key"
+              density="compact"
+              variant="outlined"
+              rows="2"
+              hide-details="auto"
+              :label="t('node.control.install.form.privateKey')"
+              :error-messages="retryError ? [retryError] : []"
+            />
+            <v-text-field
+              v-model="retryPassphrase"
+              type="password"
+              density="compact"
+              variant="outlined"
+              hide-details
+              :label="t('node.control.install.form.passphrase')"
+            />
+          </template>
+          <div class="d-flex flex-wrap ga-3">
+            <v-switch
+              v-model="retryAllowUnknownHost"
+              density="compact"
+              color="primary"
+              hide-details
+              inset
+              :label="t('node.control.install.form.allowUnknownHost')"
+            />
+            <v-switch
+              v-model="retryAutoElevateRoot"
+              density="compact"
+              color="primary"
+              hide-details
+              inset
+              :label="t('node.control.install.form.autoElevateRoot')"
+            />
+          </div>
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn variant="text" @click="retryDialogOpen = false">{{ t('common.actions.cancel') }}</v-btn>
+          <v-btn
+            data-testid="batch-retry-submit"
+            color="primary"
+            variant="flat"
+            :disabled="!canSubmitRowRetry"
+            :loading="retrySubmitting"
+            @click="submitRowRetry"
+          >
+            {{ t('common.actions.confirm') }}
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
   </div>
 </template>
 
@@ -369,5 +586,11 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+
+.batch-board__retry-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) 82px minmax(0, 1fr);
+  gap: 8px;
 }
 </style>

@@ -4,7 +4,7 @@ import NodeAgentUpgradeBanner from '@/components/nodeControl/NodeAgentUpgradeBan
 import SshCredentialDialog from '@/components/nodeControl/SshCredentialDialog.vue'
 import SafeConfigSelector from '@/components/dialogs/node/wizard/SafeConfigSelector.vue'
 import ManualDeployGuide from '@/components/dialogs/node/wizard/ManualDeployGuide.vue'
-import { createDefaultSafeConfig, type NodeSafeConfig, type SafeConfigPresetKey } from '@/scripts/node/nodeConfig'
+import { createDefaultSafeConfig, normalizeSafeConfig, type NodeSafeConfig, type SafeConfigPresetKey } from '@/scripts/node/nodeConfig'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { usePanelRefresh } from '@/modules/nodes/node-control/composables/usePanelRefresh'
@@ -889,8 +889,28 @@ watch(
 watch(
   () => form.enableDocker,
   (enabled) => {
-    if (Boolean(safeConfig.value.docker_manager) !== enabled) {
-      safeConfig.value = { ...safeConfig.value, docker_manager: enabled }
+    const nextSafe = enabled
+      ? normalizeSafeConfig({
+          ...safeConfig.value,
+          docker_manager: true,
+          docker_image_manage: true,
+          docker_container_manage: true,
+        })
+      : normalizeSafeConfig({
+          ...safeConfig.value,
+          docker_manager: false,
+        })
+    if (
+      nextSafe.docker_manager !== safeConfig.value.docker_manager
+      || nextSafe.docker_image_manage !== safeConfig.value.docker_image_manage
+      || nextSafe.docker_container_manage !== safeConfig.value.docker_container_manage
+      || nextSafe.docker_network_manage !== safeConfig.value.docker_network_manage
+      || nextSafe.docker_volume_manage !== safeConfig.value.docker_volume_manage
+      || nextSafe.docker_config_manage !== safeConfig.value.docker_config_manage
+      || nextSafe.docker_compose_manage !== safeConfig.value.docker_compose_manage
+    ) {
+      safeConfig.value = nextSafe
+      safeConfigDirty.value = true
     }
   },
 )
@@ -2577,6 +2597,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 10px;
   padding-top: 10px;
   border-top: 1px solid rgba(var(--v-border-color), 0.08);
@@ -3008,6 +3029,11 @@ onBeforeUnmount(() => {
 
   .node-install-form__options {
     grid-template-columns: 1fr;
+  }
+
+  .node-install-form__submit-bar {
+    flex-direction: column;
+    align-items: stretch;
   }
 
   .node-install-form__submit-bar :deep(.v-btn) {

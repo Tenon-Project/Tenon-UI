@@ -63,7 +63,7 @@ const SAMPLE_MANUAL_GUIDE = {
     connect_terminal: true,
     docker_manager: false,
   },
-  config_toml: `[server]\nserver_host = "panel.example.test"\nserver_port = 443\nenable_SSL = true\nnode_uuid = "${CREATED_NODE_UUID}"\nnode_token = "secret-token-sample"\n\n[safe]\nconnect_terminal = true\ndocker_manager = false\n`,
+  config_toml: `[server]\nserver_host = "panel.example.test"\nserver_port = 443\nenable_SSL = true\nnode_uuid = "${CREATED_NODE_UUID}"\nclient_token = "secret-token-sample"\n\n[safe]\nconnect_terminal = true\ndocker_manager = false\n`,
   panel_ca_pem: '',
   artifacts_available: true,
   artifact_version: '0.2.0',
@@ -139,7 +139,7 @@ async function setupNodeListMocks(
     }
     return route.fallback()
   })
-  await page.route('**/api/nodes/groups**', route => route.fulfill(apiData({
+  await page.route('**/api/groups**', route => route.fulfill(apiData({
     list: [
       { group_id: 1, group_name: 'prod-edge' },
       { group_id: 2, group_name: 'core' },
@@ -148,17 +148,24 @@ async function setupNodeListMocks(
     currentPage: 1,
     maxPage: 1,
   })))
-  await page.route('**/api/nodes/install/releases**', route => route.fulfill(apiData({
+  await page.route('**/api/nodes/agent-releases**', route => route.fulfill(apiData({
     releases: [{ version: '0.2.0' }],
+  })))
+  await page.route('**/api/nodes/install/safe-config-schema**', route => route.fulfill(apiData({
+    defaults: { process_list: true },
+    presets: {
+      minimal: { process_list: true, file_manager: true, file_manager_read: true },
+      standard_ops: { process_list: true, connect_terminal: true, execute_command: true, file_manager: true, file_manager_read: true, file_manager_write: true },
+      docker_host: { process_list: true, connect_terminal: true, execute_command: true, docker_manager: true, docker_image_manage: true, docker_container_manage: true },
+    },
   })))
   await page.route('**/api/nodes/validate-names**', async route => {
     const body = route.request().postDataJSON() as { names?: string[] }
     const names = Array.isArray(body?.names) ? body.names : []
     tracker.validateNamesCalls.push(names)
     return route.fulfill(apiData({
-      existing: [],
       duplicates: [],
-      invalid: [],
+      invalid: {},
     }))
   })
   await page.route('**/api/nodes/install/probe**', async route => {
@@ -345,8 +352,25 @@ test('单节点 3 步向导：IP↔SSH 联动、连接测试固定指纹、失�
 
   // 切换到 config.toml 预览标签
   await page.getByTestId('manual-tab-config').click()
-  await expect(page.getByTestId('manual-config-toml')).toContainText('node_token = "secret-token-sample"')
+  await expect(page.getByTestId('manual-config-toml')).toContainText('client_token = "secret-token-sample"')
 
+  expect(pageErrors).toEqual([])
+})
+
+test('仅有 node.create（无 node.edit）的受限创建者在 Step 2 自动禁用 SSH 策略并回退手动部署', async ({ page }) => {
+  const pageErrors: string[] = []
+  page.on('pageerror', err => pageErrors.push(err.message))
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.setViewportSize({ width: 1440, height: 900 })
+
+  await setupNodeListMocks(page, ['node.view', 'node.create'])
+  await page.locator('.tools-bar__add').click()
+  await page.getByTestId('single-node-name-input').locator('input').fill('creator-only-01')
+  await page.getByTestId('wizard-next-btn').click()
+
+  await expect(page.getByTestId('step-deploy-config')).toBeVisible()
+  await expect(page.getByTestId('deploy-strategy-ssh')).toBeDisabled()
+  await expect(page.getByTestId('deploy-manual-section')).toBeVisible()
   expect(pageErrors).toEqual([])
 })
 

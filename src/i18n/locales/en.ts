@@ -4248,6 +4248,7 @@ export default deepMergeLocale({
           summaryFailed: 'Failed {count}',
           inputSudo: 'Sudo',
           retryInstall: 'Retry',
+          clearList: 'Clear list',
           downloadZip: 'Download Config ZIP',
           createdCount: 'Created {count} node(s)',
           failedCount: '{count} failed',

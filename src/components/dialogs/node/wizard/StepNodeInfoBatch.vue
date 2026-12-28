@@ -229,7 +229,8 @@ function handleExcelMerged(data: {
         sshHost: ipHost,
         sshPort: 22,
         sshUsername: 'root',
-        error: Array.isArray(item.errors) && item.errors.length ? item.errors[0] : '',
+        error: '',
+        importError: Array.isArray(item.errors) && item.errors.length ? item.errors[0] : '',
       }
     })
     return
@@ -244,7 +245,7 @@ function handleExcelMerged(data: {
     const groupName = item[3] ? String(item[3]) : ''
     const matchedGroup = groupOptions.value.find((g) => g.title === groupName)
     const authEnable = Boolean(item[4])
-    const methodNum = item[5] === '限制IP' ? 2 : item[5] === '限制网段' ? 1 : 1
+    const methodNum = item[5] === '限制MAC' ? 3 : item[5] === '限制IP' ? 2 : 1
     const authVal = item[6] ? String(item[6]) : null
     return {
       id: nextRowId(),
@@ -261,7 +262,8 @@ function handleExcelMerged(data: {
       sshHost: authEnable && methodNum === 2 && authVal && validate.validateIpAddress(authVal) ? authVal : '',
       sshPort: 22,
       sshUsername: 'root',
-      error: rowErr,
+      error: '',
+      importError: rowErr,
     }
   })
 }
@@ -285,6 +287,9 @@ function validateRows(): boolean {
     } else {
       seen.add(name)
       row.error = ''
+    }
+    if (row.importError) {
+      valid = false
     }
   }
   return valid
@@ -344,7 +349,7 @@ defineExpose({ validate: validateRows, applyBackendNameErrors })
           variant="text"
           @click="clearRows"
         >
-          {{ t('node.list.bulk.clear') }}
+          {{ t('node.control.install.wizard.batch.clearList') }}
         </v-btn>
       </div>
     </div>
@@ -494,7 +499,7 @@ defineExpose({ validate: validateRows, applyBackendNameErrors })
                 density="compact"
                 variant="outlined"
                 hide-details="auto"
-                :error-messages="row.error ? [row.error] : []"
+                :error-messages="(row.error || row.importError) ? [row.error || row.importError || ''] : []"
                 @update:model-value="(val) => updateRowName(row, val)"
               />
             </td>
@@ -625,6 +630,8 @@ defineExpose({ validate: validateRows, applyBackendNameErrors })
   border-radius: 8px;
   max-height: 290px;
   overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(var(--v-theme-on-surface), 0.28) transparent;
 }
 
 .step-batch__table :deep(th) {

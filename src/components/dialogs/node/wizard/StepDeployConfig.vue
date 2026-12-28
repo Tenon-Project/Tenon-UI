@@ -10,7 +10,7 @@ import type {
   SshConnectionDraft,
   WizardAddMode,
 } from '@/components/dialogs/node/wizard/types'
-import type { NodeSafeConfig, SafeConfigPresetKey } from '@/scripts/node/nodeConfig'
+import { normalizeSafeConfig, type NodeSafeConfig, type SafeConfigPresetKey } from '@/scripts/node/nodeConfig'
 
 const props = withDefaults(defineProps<{
   mode: WizardAddMode
@@ -71,8 +71,28 @@ function handlePresetChange(preset: SafeConfigPresetKey) {
 
 function handleSafeConfigUpdate(next: NodeSafeConfig) {
   emit('update:safeConfig', next)
-  if (!next.docker_manager && props.sshDraft.enableDocker) {
-    emit('update:sshDraft', { ...props.sshDraft, enableDocker: false })
+  if (Boolean(next.docker_manager) !== props.sshDraft.enableDocker) {
+    emit('update:sshDraft', { ...props.sshDraft, enableDocker: Boolean(next.docker_manager) })
+  }
+}
+
+function handleSshDraftUpdate(next: SshConnectionDraft) {
+  const prevDocker = props.sshDraft.enableDocker
+  emit('update:sshDraft', next)
+  // 反向联动：更多选项中切换「启用 Docker 模块」同步更新 safeConfig 中的 Docker 能力开关
+  if (next.enableDocker !== prevDocker) {
+    const nextSafe = next.enableDocker
+      ? normalizeSafeConfig({
+          ...props.safeConfig,
+          docker_manager: true,
+          docker_image_manage: true,
+          docker_container_manage: true,
+        })
+      : normalizeSafeConfig({
+          ...props.safeConfig,
+          docker_manager: false,
+        })
+    emit('update:safeConfig', nextSafe)
   }
 }
 
@@ -187,7 +207,7 @@ defineExpose({ validate })
         :model-value="sshDraft"
         :hide-host="mode === 'Multiple'"
         :show-probe="mode === 'Single'"
-        @update:model-value="(val) => emit('update:sshDraft', val)"
+        @update:model-value="handleSshDraftUpdate"
       />
 
       <SafeConfigSelector

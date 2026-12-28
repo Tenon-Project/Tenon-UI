@@ -763,6 +763,7 @@ function continueAddAnother() {
             <InstallProgressPanel
               :node-uuid="installNodeUuid"
               :task-id="installTaskId"
+              :batch-id="hasBatchList ? batchId : ''"
               @status-change="onInstallStatusChange"
               @task-change="onInstallTaskChange"
               @success="onInstallFinished"
@@ -891,6 +892,9 @@ function continueAddAnother() {
               :batch-id="batchId"
               :tasks="batchInstallTasks"
               :active="flag"
+              :default-ssh="sshDraft"
+              :safe-config="safeConfig"
+              :enable-docker="sshDraft.enableDocker"
               @inspect="inspectBatchTask"
               @update:tasks="(next) => { batchInstallTasks = next }"
             />

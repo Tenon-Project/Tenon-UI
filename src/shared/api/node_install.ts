@@ -29,6 +29,7 @@ export interface NodeInstallStartPayload {
   save_credential?: boolean
   sudo_password?: string
   target_version?: string
+  batch_id?: string
   ssh?: NodeInstallSshPayload
 }
 

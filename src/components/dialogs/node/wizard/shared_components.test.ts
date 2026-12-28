@@ -22,6 +22,7 @@ vi.mock('vue-router', () => ({
 vi.mock('@/shared/api/node_install', () => ({
   probeNodeSshApi: (...args: unknown[]) => mocks.probeNodeSshApi(...args),
   getNodeManualGuideApi: (...args: unknown[]) => mocks.getNodeManualGuideApi(...args),
+  getNodeSafeConfigSchemaApi: vi.fn().mockResolvedValue({ data: { presets: {} } }),
 }))
 
 vi.mock('@/shared/api/node_manager', () => ({
@@ -205,6 +206,53 @@ describe('ManualDeployGuide', () => {
         deploy_ticket: 'ticket-abc',
       }),
     )
+    wrapper.unmount()
+  })
+
+  it('does not lock in a failed OTP code and re-prompts cleanly on retry', async () => {
+    mocks.getNodeManualGuideApi.mockReset()
+    mocks.collectTwoFactor.mockReset()
+    mocks.collectTwoFactor.mockResolvedValueOnce('000000').mockResolvedValueOnce('123456')
+    mocks.getNodeManualGuideApi
+      .mockRejectedValueOnce({ response: { data: { message: '验证码错误' } } })
+      .mockResolvedValueOnce({
+        data: {
+          node_uuid: 'uuid-otp',
+          node_name: 'otp-node',
+          target_os: 'linux',
+          target_arch: 'x86_64',
+          install_dir: '/opt/node-client',
+          server_connection: { server_host: 'panel.local', server_port: 443, enable_SSL: true, origin: 'https://panel.local' },
+          safe_config: {},
+          config_toml: 'client_token = "tok"',
+          panel_ca_pem: '',
+          artifacts_available: true,
+          artifact_version: '1.5.0',
+          available_targets: [{ os: 'linux', arch: 'x86_64', version: '1.5.0' }],
+          commands: { write_config: 'w', install: 'i', verify: 'v' },
+          warnings: [],
+        },
+      })
+
+    const wrapper = mount(ManualDeployGuide, {
+      props: {
+        nodeUuid: 'uuid-otp',
+        nodeName: 'otp-node',
+        requireOtp: true,
+        canViewCredentials: true,
+      },
+      global: { plugins: [vuetify] },
+    })
+
+    await wrapper.get('[data-testid="manual-load-otp-btn"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="manual-guide-error"]').text()).toContain('验证码错误')
+
+    // 第二次点击重新弹窗收集新 OTP，而不是死循环复发错误旧码
+    await wrapper.get('[data-testid="manual-load-otp-btn"]').trigger('click')
+    await flushPromises()
+    expect(mocks.collectTwoFactor).toHaveBeenCalledTimes(2)
+    expect(mocks.getNodeManualGuideApi).toHaveBeenLastCalledWith('uuid-otp', expect.objectContaining({ code: '123456' }))
     wrapper.unmount()
   })
 })

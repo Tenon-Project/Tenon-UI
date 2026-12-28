@@ -4248,6 +4248,7 @@ export default deepMergeLocale({
             summaryFailed: '失敗 {count}',
             inputSudo: 'sudo入力',
             retryInstall: '再試行',
+            clearList: 'リストをクリア',
             downloadZip: '設定 ZIP を保存',
             createdCount: '{count} 台を作成しました',
             failedCount: '{count} 台失敗',

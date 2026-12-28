@@ -91,7 +91,7 @@ async function setupRichInstallPage(page: Page) {
     },
   })
   const state: InstallApiState = { latestTask: SAMPLE_TASKS[0] }
-  await mockOfflineNode(page, { permissions: installOperatorPermissions, state, reported: true })
+  await mockOfflineNode(page, { permissions: installOperatorPermissions, state, reported: false })
 
   const installBase = `/api/nodes/${INSTALL_NODE_UUID}/install`
   await page.route(`**${installBase}/credential`, route => route.fulfill(apiData(SAMPLE_CREDENTIAL)))
@@ -182,6 +182,22 @@ test('移动端视口下远程安装页自适应堆叠且无横向溢出', async
   await expect(page.getByTestId('node-install-form-shell')).toBeVisible()
   await expect(page.locator('.node-install-table--tasks tbody tr')).toHaveCount(3)
   await assertNoHorizontalOverflow(page, 'mobile remote install')
+
+  // 移动端「测试连接」与「开始安装」按钮必须均在视口内完整可见（不被挤出裁剪）
+  const probeBtnBox = await page.getByTestId('node-install-probe-btn').boundingBox()
+  const startBtnBox = await page.getByTestId('node-install-start').boundingBox()
+  expect(probeBtnBox).not.toBeNull()
+  expect(startBtnBox).not.toBeNull()
+  expect(probeBtnBox!.x).toBeGreaterThanOrEqual(0)
+  expect(probeBtnBox!.x + probeBtnBox!.width).toBeLessThanOrEqual(390)
+  expect(startBtnBox!.x).toBeGreaterThanOrEqual(0)
+  expect(startBtnBox!.x + startBtnBox!.width).toBeLessThanOrEqual(390)
+
+  // 切换到「手动部署」Tab 同样无横向溢出
+  await page.getByTestId('node-install-mode-manual').click()
+  await expect(page.getByTestId('node-install-manual-guide')).toBeVisible()
+  await assertNoHorizontalOverflow(page, 'mobile remote install manual tab')
+  await page.getByTestId('node-install-mode-ssh').click()
 
   if (SCREENSHOT_DIR) {
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'remote-install-mobile.png'), fullPage: true, animations: 'disabled' })

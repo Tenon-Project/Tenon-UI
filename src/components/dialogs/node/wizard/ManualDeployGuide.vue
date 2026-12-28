@@ -85,11 +85,12 @@ async function fetchGuide(explicitOtp?: string) {
     return
   }
   let code = explicitOtp ?? cachedOtpCode.value
+  let promptedOtp = false
   if (!props.deployTicket && props.requireOtp && explicitOtp === undefined && !cachedOtpCode.value) {
     const collected = await collectOperationTwoFactorCode()
     if (collected === null) return
     code = collected
-    cachedOtpCode.value = collected
+    promptedOtp = true
   }
 
   loading.value = true
@@ -103,12 +104,18 @@ async function fetchGuide(explicitOtp?: string) {
       enable_docker: Boolean(safeConfig.value.docker_manager),
       ...(props.deployTicket ? { deploy_ticket: props.deployTicket } : { code }),
     })
+    if (!props.deployTicket && (promptedOtp || explicitOtp !== undefined) && code) {
+      cachedOtpCode.value = code
+    }
     guide.value = res.data as NodeManualGuideResult
     if (!guide.value.artifacts_available && !guide.value.commands.install) {
       activeTab.value = 'config'
     }
     startOnlineWatch()
   } catch (err: unknown) {
+    if (!props.deployTicket) {
+      cachedOtpCode.value = ''
+    }
     const respMsg = (err as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message
     loadError.value = respMsg || (err instanceof Error ? err.message : t('common.feedback.operationFailed'))
   } finally {
@@ -609,8 +616,24 @@ onBeforeUnmount(() => {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 12px;
   line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
   overflow-x: auto;
-  white-space: pre;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(var(--v-theme-on-surface), 0.28) transparent;
+}
+
+.manual-guide__code::-webkit-scrollbar,
+.manual-guide__toml::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.manual-guide__code::-webkit-scrollbar-thumb,
+.manual-guide__toml::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(var(--v-theme-on-surface), 0.28);
 }
 
 .manual-guide__toml {

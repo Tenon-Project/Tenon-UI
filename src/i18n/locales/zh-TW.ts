@@ -4247,6 +4247,7 @@ export default deepMergeLocale({
             summaryFailed: '失敗 {count}',
             inputSudo: '填 sudo',
             retryInstall: '重試',
+            clearList: '清空清單',
             downloadZip: '下載設定包',
             createdCount: '已建立 {count} 台節點',
             failedCount: '{count} 台失敗',

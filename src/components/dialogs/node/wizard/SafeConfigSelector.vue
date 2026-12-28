@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { getNodeSafeConfigSchemaApi } from '@/shared/api/node_install'
 import {
   applySafeConfigPreset,
   detectSafeConfigPreset,
@@ -13,6 +14,29 @@ import {
   type SafeConfigGroup,
   type SafeConfigPresetKey,
 } from '@/scripts/node/nodeConfig'
+
+let cachedBackendPresets: Record<string, Partial<NodeSafeConfig>> | null = null
+let schemaFetchPromise: Promise<void> | null = null
+
+async function ensureBackendPresetsLoaded() {
+  if (cachedBackendPresets) return
+  if (!schemaFetchPromise) {
+    schemaFetchPromise = getNodeSafeConfigSchemaApi()
+      .then((res) => {
+        const presets = res?.data?.presets
+        if (presets && typeof presets === 'object') {
+          cachedBackendPresets = presets as Record<string, Partial<NodeSafeConfig>>
+        }
+      })
+      .catch(() => {
+        // 离线或单测环境静默回退静态预设基线
+      })
+      .finally(() => {
+        schemaFetchPromise = null
+      })
+  }
+  await schemaFetchPromise
+}
 
 const props = withDefaults(defineProps<{
   modelValue: NodeSafeConfig
@@ -54,6 +78,10 @@ watch(detectedPreset, (next) => {
   }
 })
 
+onMounted(() => {
+  void ensureBackendPresetsLoaded()
+})
+
 function selectPreset(key: SafeConfigPresetKey) {
   if (key === 'custom') {
     customOpen.value = !customOpen.value || detectedPreset.value === 'custom'
@@ -61,7 +89,10 @@ function selectPreset(key: SafeConfigPresetKey) {
     return
   }
   customOpen.value = false
-  emit('update:modelValue', applySafeConfigPreset(key))
+  const base = applySafeConfigPreset(key)
+  const serverPreset = cachedBackendPresets?.[key]
+  const next = serverPreset ? normalizeSafeConfig({ ...base, ...serverPreset }) : base
+  emit('update:modelValue', next)
   emit('preset-change', key)
 }
 

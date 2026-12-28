@@ -69,6 +69,7 @@ vi.mock('@/shared/api/node_install', () => ({
   batchNodeInstallApi: (...args: unknown[]) => mocks.batchInstall(...args),
   probeNodeSshApi: (...args: unknown[]) => mocks.probeSsh(...args),
   getNodeManualGuideApi: (...args: unknown[]) => mocks.getManualGuide(...args),
+  getNodeSafeConfigSchemaApi: vi.fn().mockResolvedValue({ data: { presets: {} } }),
   getNodeInstallTaskApi: vi.fn().mockResolvedValue({ data: { status: 3 } }),
   submitNodeInstallSudoPasswordApi: vi.fn().mockResolvedValue({ data: {} }),
 }))
@@ -341,6 +342,45 @@ describe('addNode 3-step adaptive wizard', () => {
     await wrapper.get('[data-testid="back-to-batch-list-btn"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="batch-install-board"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('syncs enableDocker toggle back into safeConfig docker flags before submit', async () => {
+    mocks.addNode.mockResolvedValue({
+      data: { node_uuid: 'uuid-docker', node_name: 'docker-node', deploy_ticket: 'tk-d' },
+    })
+    mocks.startInstall.mockResolvedValue({ data: { task_id: 'task-d' } })
+
+    const wrapper = mountWizard()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="single-node-name-input"] input').setValue('docker-node')
+    await wrapper.get('[data-testid="wizard-next-btn"]').trigger('click')
+    await flushPromises()
+
+    // 在最小只读预设下，直接打开更多选项中的「启用 Docker 模块」开关
+    const sshForm = wrapper.findComponent({ name: 'SshConnectionForm' })
+    expect(sshForm.exists()).toBe(true)
+    const draft = (wrapper.vm as unknown as { sshDraft: Record<string, unknown> }).sshDraft
+    sshForm.vm.$emit('update:modelValue', {
+      ...draft,
+      host: '10.0.0.22',
+      password: 'Secret#1',
+      enableDocker: true,
+    })
+    await flushPromises()
+
+    await wrapper.get('[data-testid="add-node-submit-btn"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.startInstall).toHaveBeenCalledWith('uuid-docker', expect.objectContaining({
+      enable_docker: true,
+      safe_config: expect.objectContaining({
+        docker_manager: true,
+        docker_image_manage: true,
+        docker_container_manage: true,
+      }),
+    }))
     wrapper.unmount()
   })
 })

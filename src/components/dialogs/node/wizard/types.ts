@@ -41,6 +41,7 @@ export interface BatchNodeDraft {
   sshPort: number
   sshUsername: string
   error: string
+  importError?: string
 }
 
 export interface BatchInstallTaskRow {

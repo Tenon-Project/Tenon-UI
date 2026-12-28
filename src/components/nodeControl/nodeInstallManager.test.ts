@@ -59,6 +59,7 @@ vi.mock('@/shared/api/node_install', () => ({
   testNodeInstallCredentialApi: (...args: any[]) => apiMocks.testCredentialApi(...args),
   saveNodeInstallCredentialApi: (...args: any[]) => apiMocks.saveCredentialApi(...args),
   probeNodeSshApi: (...args: any[]) => apiMocks.probeSshApi(...args),
+  getNodeSafeConfigSchemaApi: vi.fn().mockResolvedValue({ data: { presets: {} } }),
 }))
 
 vi.mock('vue-router', () => ({
@@ -130,6 +131,10 @@ const stubs = {
   'v-expand-transition': { template: '<div><slot /></div>' },
   VExpandTransition: { template: '<div><slot /></div>' },
   ExpandTransition: { template: '<div><slot /></div>' },
+  'v-expansion-panels': { template: '<div><slot /></div>' },
+  'v-expansion-panel': { template: '<div><slot /></div>' },
+  'v-expansion-panel-title': { template: '<div><slot /></div>' },
+  'v-expansion-panel-text': { template: '<div><slot /></div>' },
   NodeAgentUpgradeBanner: { template: '<div data-testid="agent-upgrade-banner-stub" />' },
   SshCredentialDialog: { template: '<div data-testid="ssh-credential-dialog-stub" />' },
   ManualDeployGuide: {
@@ -735,5 +740,30 @@ describe('nodeInstallManager', () => {
         host_key_sha256: 'SHA256:probedKey123',
       }),
     }))
+  })
+
+  it('bidirectionally syncs form.enableDocker with safeConfig docker flags and marks safeConfigDirty', async () => {
+    apiMocks.getCredentialApi.mockResolvedValue({ data: { exists: false } })
+    apiMocks.listTasksApi.mockResolvedValue({ data: { list: [] } })
+
+    const wrapper = mount(NodeInstallManager, {
+      props: { nodeUuid: 'node-123', online: false },
+      global: { stubs },
+    })
+    await flushPromises()
+
+    const vm = wrapper.vm as any
+    vm.form.enableDocker = true
+    await nextTick()
+    expect(vm.safeConfig.docker_manager).toBe(true)
+    expect(vm.safeConfig.docker_image_manage).toBe(true)
+    expect(vm.safeConfig.docker_container_manage).toBe(true)
+    expect(vm.safeConfigDirty).toBe(true)
+
+    vm.form.enableDocker = false
+    await nextTick()
+    expect(vm.safeConfig.docker_manager).toBe(false)
+    expect(vm.safeConfig.docker_image_manage).toBe(false)
+    expect(vm.safeConfig.docker_container_manage).toBe(false)
   })
 })
