@@ -758,6 +758,8 @@ describe('nodeInstallManager', () => {
     expect(vm.safeConfig.docker_manager).toBe(true)
     expect(vm.safeConfig.docker_image_manage).toBe(true)
     expect(vm.safeConfig.docker_container_manage).toBe(true)
+    expect(vm.safeConfig.docker_network_manage).toBe(true)
+    expect(vm.safeConfig.docker_volume_manage).toBe(true)
     expect(vm.safeConfigDirty).toBe(true)
 
     vm.form.enableDocker = false
@@ -765,6 +767,62 @@ describe('nodeInstallManager', () => {
     expect(vm.safeConfig.docker_manager).toBe(false)
     expect(vm.safeConfig.docker_image_manage).toBe(false)
     expect(vm.safeConfig.docker_container_manage).toBe(false)
+    expect(vm.safeConfig.docker_network_manage).toBe(false)
+    expect(vm.safeConfig.docker_volume_manage).toBe(false)
+  })
+
+  it('disables allowUnknownHost switch and forces allow_unknown_host=false after SSH probe pins fingerprint', async () => {
+    apiMocks.getCredentialApi.mockResolvedValue({ data: { exists: false } })
+    apiMocks.listTasksApi.mockResolvedValue({ data: { list: [] } })
+    apiMocks.probeSshApi.mockResolvedValue({
+      data: {
+        ok: true,
+        host: '10.0.0.15',
+        port: 22,
+        username: 'root',
+        os: 'linux',
+        arch: 'x86_64',
+        host_key_sha256: 'SHA256:pinnedControlFp',
+        latency_ms: 12,
+        privilege_status: 'root',
+        artifact_available: true,
+        artifact_version: '0.2.0',
+      },
+    })
+    apiMocks.startApi.mockResolvedValue({ data: { task_id: 'task-pinned-fp' } })
+    apiMocks.getTaskApi.mockResolvedValue({ data: { task_id: 'task-pinned-fp', status: 2, logs: [] } })
+    ;(dialogs.confirm as any).mockResolvedValue(true)
+    twoFactorMocks.collectOperationTwoFactorCode.mockResolvedValue('222333')
+
+    const wrapper = mount(NodeInstallManager, {
+      props: { nodeUuid: 'node-123', online: false },
+      global: { stubs },
+    })
+    await flushPromises()
+
+    const vm = wrapper.vm as any
+    vm.form.ssh.host = '10.0.0.15'
+    vm.form.ssh.port = 22
+    vm.form.ssh.username = 'root'
+    vm.form.ssh.password = 'Secret#1'
+    vm.form.allowUnknownHost = true
+
+    await wrapper.get('[data-testid="node-install-probe-btn"]').trigger('click')
+    await flushPromises()
+    expect(vm.form.allowUnknownHost).toBe(false)
+    expect(wrapper.get('[data-testid="node-install-allow-unknown-host"]').attributes('disabled')).toBe('true')
+
+    // 即使程序路径把 allowUnknownHost 置回 true，提交载荷仍强制 allow_unknown_host: false
+    vm.form.allowUnknownHost = true
+    await wrapper.get('[data-testid="node-install-start"]').trigger('click')
+    await flushPromises()
+
+    expect(apiMocks.startApi).toHaveBeenCalledWith('node-123', expect.objectContaining({
+      allow_unknown_host: false,
+      ssh: expect.objectContaining({
+        host_key_sha256: 'SHA256:pinnedControlFp',
+      }),
+    }))
   })
 
   it('auto-disables provisionSshKey when saveCredential is turned off and omits provision_ssh_key on submit', async () => {

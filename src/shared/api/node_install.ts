@@ -107,6 +107,7 @@ export interface NodeManualGuideResult {
     verify: string
   }
   warnings: string[]
+  deploy_ticket?: string
 }
 
 export interface NodeSafeConfigSchemaResponse {

@@ -79,7 +79,7 @@ function handleSafeConfigUpdate(next: NodeSafeConfig) {
 function handleSshDraftUpdate(next: SshConnectionDraft) {
   const prevDocker = props.sshDraft.enableDocker
   emit('update:sshDraft', next)
-  // 反向联动：更多选项中切换「启用 Docker 模块」同步更新 safeConfig 中的 Docker 能力开关
+  // 反向联动：更多选项中切换「启用 Docker 模块」同步更新 safeConfig 中的 Docker 能力开关（与 docker_host 预设 5 键保持完全一致）
   if (next.enableDocker !== prevDocker) {
     const nextSafe = next.enableDocker
       ? normalizeSafeConfig({
@@ -87,6 +87,8 @@ function handleSshDraftUpdate(next: SshConnectionDraft) {
           docker_manager: true,
           docker_image_manage: true,
           docker_container_manage: true,
+          docker_network_manage: true,
+          docker_volume_manage: true,
         })
       : normalizeSafeConfig({
           ...props.safeConfig,

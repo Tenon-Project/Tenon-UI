@@ -55,8 +55,9 @@ import SafeConfigSelector from '@/components/dialogs/node/wizard/SafeConfigSelec
 import SshConnectionForm from '@/components/dialogs/node/wizard/SshConnectionForm.vue'
 import ManualDeployGuide from '@/components/dialogs/node/wizard/ManualDeployGuide.vue'
 import StepNodeInfoBatch from '@/components/dialogs/node/wizard/StepNodeInfoBatch.vue'
+import StepDeployConfig from '@/components/dialogs/node/wizard/StepDeployConfig.vue'
 import { createDefaultSshDraft, type BatchNodeDraft } from '@/components/dialogs/node/wizard/types'
-import { createDefaultSafeConfig } from '@/scripts/node/nodeConfig'
+import { createDefaultSafeConfig, detectSafeConfigPreset } from '@/scripts/node/nodeConfig'
 
 const vuetify = createVuetify()
 
@@ -410,6 +411,117 @@ describe('SafeConfigSelector backend schema sync & StepNodeInfoBatch Excel edit 
 
     expect(rows[0].authRestrictions.enable).toBe(false)
     expect(vm.validate()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('ManualDeployGuide reuses backend-issued session deploy_ticket instead of OTP, rolls back failed platform switch, and exposes inline retry', async () => {
+    mocks.getNodeManualGuideApi.mockReset()
+    mocks.collectTwoFactor.mockReset()
+    mocks.getNodeListApi.mockResolvedValue({ data: { list: [] } })
+    mocks.collectTwoFactor.mockResolvedValueOnce('123456')
+
+    const makeGuide = (os: 'linux' | 'windows', ticket?: string) => ({
+      data: {
+        node_uuid: 'uuid-session',
+        node_name: 'session-node',
+        target_os: os,
+        target_arch: 'x86_64',
+        install_dir: os === 'windows' ? 'C:\\TenonNode' : '/opt/node-client',
+        server_connection: { server_host: 'panel.local', server_port: 443, enable_SSL: true, origin: 'https://panel.local' },
+        safe_config: {},
+        config_toml: `client_name = "session-${os}"`,
+        panel_ca_pem: '',
+        artifacts_available: true,
+        artifact_version: '1.5.0',
+        available_targets: [{ os: 'linux', arch: 'x86_64', version: '1.5.0' }, { os: 'windows', arch: 'x86_64', version: '1.5.0' }],
+        commands: { write_config: `w-${os}`, install: `i-${os}`, verify: `v-${os}` },
+        warnings: [],
+        ...(ticket ? { deploy_ticket: ticket } : {}),
+      },
+    })
+
+    mocks.getNodeManualGuideApi
+      .mockResolvedValueOnce(makeGuide('linux', 'session-ticket-xyz'))
+      .mockResolvedValueOnce(makeGuide('windows', 'session-ticket-xyz'))
+      .mockRejectedValueOnce({ response: { data: { message: '票据已过期' } } })
+      .mockResolvedValueOnce(makeGuide('windows', 'session-ticket-2'))
+
+    const wrapper = mount(ManualDeployGuide, {
+      props: {
+        nodeUuid: 'uuid-session',
+        nodeName: 'session-node',
+        requireOtp: true,
+        canViewCredentials: true,
+      },
+      global: { plugins: [vuetify] },
+    })
+
+    // 首次加载使用 OTP，后端返回短期 deploy_ticket
+    await wrapper.get('[data-testid="manual-load-otp-btn"]').trigger('click')
+    await flushPromises()
+    expect(mocks.collectTwoFactor).toHaveBeenCalledTimes(1)
+    expect(mocks.getNodeManualGuideApi).toHaveBeenNthCalledWith(1, 'uuid-session', expect.objectContaining({ code: '123456' }))
+
+    // 切换到 Windows 使用 deploy_ticket 而非重放明文 OTP
+    await wrapper.get('[data-testid="manual-platform-windows:x86_64"]').trigger('click')
+    await flushPromises()
+    expect(mocks.collectTwoFactor).toHaveBeenCalledTimes(1)
+    const secondPayload = mocks.getNodeManualGuideApi.mock.calls[1][1] as Record<string, unknown>
+    expect(secondPayload.deploy_ticket).toBe('session-ticket-xyz')
+    expect(secondPayload.code).toBeUndefined()
+    expect(wrapper.get('[data-testid="manual-platform-windows:x86_64"]').classes()).toContain('manual-guide__plat-btn--active')
+
+    // 若后续切换平台失败，平台高亮回退为已展示的 Windows 且展示可点击的内联重试按钮
+    await wrapper.get('[data-testid="manual-platform-linux:x86_64"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="manual-platform-windows:x86_64"]').classes()).toContain('manual-guide__plat-btn--active')
+    expect(wrapper.get('[data-testid="manual-guide-error"]').text()).toContain('票据已过期')
+
+    mocks.collectTwoFactor.mockResolvedValueOnce('654321')
+    await wrapper.get('[data-testid="manual-retry-btn"]').trigger('click')
+    await flushPromises()
+    expect(mocks.collectTwoFactor).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-testid="manual-guide-error"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('StepDeployConfig enabling enableDocker sets all 5 docker_host flags without jumping to custom preset', async () => {
+    mocks.getNodeSafeConfigSchemaApi.mockResolvedValue({ data: { presets: {} } })
+    mocks.listAgentReleasesApi.mockResolvedValue({ data: { releases: [] } })
+
+    const safeConfig = createDefaultSafeConfig()
+    const sshDraft = createDefaultSshDraft()
+    const wrapper = mount(StepDeployConfig, {
+      props: {
+        mode: 'Single',
+        strategy: 'ssh',
+        sshDraft,
+        safeConfig,
+        manualPlatform: 'linux:x86_64',
+        singleNodeName: 'docker-node',
+        batchRows: [],
+        canRemoteInstall: true,
+      },
+      global: { plugins: [vuetify] },
+    })
+    await flushPromises()
+
+    const vm = wrapper.vm as unknown as { handleSshDraftUpdate: (next: typeof sshDraft) => void }
+    vm.handleSshDraftUpdate({ ...sshDraft, enableDocker: true })
+    await flushPromises()
+
+    const emittedSafe = wrapper.emitted('update:safeConfig')?.at(-1)?.[0] as typeof safeConfig
+    expect(emittedSafe.docker_manager).toBe(true)
+    expect(emittedSafe.docker_image_manage).toBe(true)
+    expect(emittedSafe.docker_container_manage).toBe(true)
+    expect(emittedSafe.docker_network_manage).toBe(true)
+    expect(emittedSafe.docker_volume_manage).toBe(true)
+    expect(detectSafeConfigPreset(emittedSafe)).toBe('docker_host')
+
+    await wrapper.setProps({ safeConfig: emittedSafe, sshDraft: { ...sshDraft, enableDocker: true } })
+    await flushPromises()
+    expect(wrapper.get('[data-testid="safe-preset-docker_host"]').attributes('aria-checked')).toBe('true')
+    expect(wrapper.find('[data-testid="safe-config-custom-panel"]').exists()).toBe(false)
     wrapper.unmount()
   })
 })

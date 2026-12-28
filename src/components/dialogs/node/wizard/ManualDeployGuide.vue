@@ -56,9 +56,12 @@ const loading = ref(false)
 const loadError = ref('')
 const guide = ref<NodeManualGuideResult | null>(null)
 const online = ref(false)
-const cachedOtpCode = ref('')
+// OTP 首次鉴权成功后由后端签发短期非破坏性 deploy_ticket，禁止在前端缓存/重放一次性明文验证码
+const sessionDeployTicket = ref('')
 let poller: PollingClient | null = null
 let checkingOnline = false
+
+const activeDeployTicket = computed(() => props.deployTicket || sessionDeployTicket.value)
 
 const platformOptions: Array<{ key: ManualPlatformKey; label: string; icon: string }> = [
   { key: 'linux:x86_64', label: 'Linux x86_64', icon: 'mdi-linux' },
@@ -78,19 +81,18 @@ const availableTargetSet = computed(() => {
 
 const hasLoopbackWarning = computed(() => Boolean(guide.value?.warnings?.includes('panel_url_loopback')))
 
-async function fetchGuide(explicitOtp?: string) {
-  if (!props.nodeUuid) return
-  if (!props.deployTicket && !props.canViewCredentials) {
+async function fetchGuide(explicitOtp?: string): Promise<boolean> {
+  if (!props.nodeUuid) return false
+  const ticket = activeDeployTicket.value
+  if (!ticket && !props.canViewCredentials) {
     loadError.value = t('node.control.install.wizard.manual.noCredentialResetPermission')
-    return
+    return false
   }
-  let code = explicitOtp ?? cachedOtpCode.value
-  let promptedOtp = false
-  if (!props.deployTicket && props.requireOtp && explicitOtp === undefined && !cachedOtpCode.value) {
+  let code = explicitOtp ?? ''
+  if (!ticket && props.requireOtp && explicitOtp === undefined) {
     const collected = await collectOperationTwoFactorCode()
-    if (collected === null) return
+    if (collected === null) return false
     code = collected
-    promptedOtp = true
   }
 
   loading.value = true
@@ -102,22 +104,25 @@ async function fetchGuide(explicitOtp?: string) {
       target_arch,
       safe_config: { ...safeConfig.value },
       enable_docker: Boolean(safeConfig.value.docker_manager),
-      ...(props.deployTicket ? { deploy_ticket: props.deployTicket } : { code }),
+      ...(ticket ? { deploy_ticket: ticket } : { code }),
     })
-    if (!props.deployTicket && (promptedOtp || explicitOtp !== undefined) && code) {
-      cachedOtpCode.value = code
+    const nextGuide = res.data as NodeManualGuideResult
+    if (!props.deployTicket && nextGuide.deploy_ticket) {
+      sessionDeployTicket.value = nextGuide.deploy_ticket
     }
-    guide.value = res.data as NodeManualGuideResult
+    guide.value = nextGuide
     if (!guide.value.artifacts_available && !guide.value.commands.install) {
       activeTab.value = 'config'
     }
     startOnlineWatch()
+    return true
   } catch (err: unknown) {
-    if (!props.deployTicket) {
-      cachedOtpCode.value = ''
+    if (!props.deployTicket && ticket) {
+      sessionDeployTicket.value = ''
     }
     const respMsg = (err as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message
     loadError.value = respMsg || (err instanceof Error ? err.message : t('common.feedback.operationFailed'))
+    return false
   } finally {
     loading.value = false
   }
@@ -190,18 +195,26 @@ function openNodeControl() {
   void router.push({ name: 'nodeControl', hash: `#${props.nodeUuid}` })
 }
 
-function handlePlatformChange(next: ManualPlatformKey) {
-  if (platform.value === next) return
+async function handlePlatformChange(next: ManualPlatformKey) {
+  if (platform.value === next && !loadError.value) return
+  const prev = platform.value
   platform.value = next
-  if (guide.value || props.deployTicket) {
-    void fetchGuide()
+  if (guide.value || activeDeployTicket.value) {
+    const ok = await fetchGuide()
+    if (!ok && guide.value) {
+      platform.value = prev
+    }
   }
 }
 
-function handleSafeConfigUpdate(next: NodeSafeConfig) {
+async function handleSafeConfigUpdate(next: NodeSafeConfig) {
+  const prev = safeConfig.value
   safeConfig.value = next
-  if (guide.value || props.deployTicket) {
-    void fetchGuide()
+  if (guide.value || activeDeployTicket.value) {
+    const ok = await fetchGuide()
+    if (!ok && guide.value) {
+      safeConfig.value = prev
+    }
   }
 }
 
@@ -217,7 +230,8 @@ watch(
     stopOnlineWatch()
     online.value = false
     guide.value = null
-    cachedOtpCode.value = ''
+    sessionDeployTicket.value = ''
+    loadError.value = ''
     if (props.deployTicket || !props.requireOtp) {
       void fetchGuide()
     }
@@ -283,7 +297,7 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- 无票据场景（已有节点续装）：按需触发 OTP 加载 -->
-    <div v-if="!guide && !loading && !deployTicket && requireOtp" class="manual-guide__gate">
+    <div v-if="!guide && !loading && !activeDeployTicket && requireOtp" class="manual-guide__gate">
       <span v-if="!canViewCredentials" class="manual-guide__err">
         {{ t('node.control.install.wizard.manual.noCredentialResetPermission') }}
       </span>
@@ -304,6 +318,16 @@ onBeforeUnmount(() => {
     <div v-if="loadError" class="manual-guide__err" data-testid="manual-guide-error">
       <v-icon icon="mdi-alert-circle-outline" size="15" />
       <span>{{ loadError }}</span>
+      <v-btn
+        v-if="!loading && (canViewCredentials || Boolean(activeDeployTicket))"
+        size="x-small"
+        variant="text"
+        color="primary"
+        data-testid="manual-retry-btn"
+        @click="fetchGuide()"
+      >
+        {{ t('common.actions.retry') }}
+      </v-btn>
     </div>
 
     <template v-if="guide">

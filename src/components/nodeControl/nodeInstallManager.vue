@@ -741,7 +741,7 @@ async function startInstall(options?: { skipConfirm?: boolean }): Promise<boolea
     const payload: NodeInstallStartPayload = {
       action: form.action,
       code,
-      allow_unknown_host: form.allowUnknownHost,
+      allow_unknown_host: probedHostKeySha256.value ? false : form.allowUnknownHost,
       ...(form.action !== 'uninstall' && form.enableDocker ? { enable_docker: true } : {}),
       ...(form.action !== 'uninstall' && safeConfigDirty.value ? { safe_config: { ...safeConfig.value } } : {}),
       ...(form.provisionSshKey && canProvisionSshKey.value && (form.useSavedCredential || form.saveCredential) ? { provision_ssh_key: true } : {}),
@@ -913,6 +913,8 @@ watch(
           docker_manager: true,
           docker_image_manage: true,
           docker_container_manage: true,
+          docker_network_manage: true,
+          docker_volume_manage: true,
         })
       : normalizeSafeConfig({
           ...safeConfig.value,
@@ -1729,11 +1731,13 @@ onBeforeUnmount(() => {
             <div class="node-install-form__option">
               <v-switch
                 v-model="form.allowUnknownHost"
+                data-testid="node-install-allow-unknown-host"
                 class="node-install-form__switch"
                 color="primary"
                 density="compact"
                 hide-details
                 inset
+                :disabled="Boolean(probedHostKeySha256)"
                 :label="t('node.control.install.form.allowUnknownHost')"
               />
             </div>

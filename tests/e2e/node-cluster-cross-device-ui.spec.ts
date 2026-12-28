@@ -181,7 +181,7 @@ async function mockNodeAndClusterApi(page: Page): Promise<void> {
     if (pathname === '/api/nodes/validate-names') {
       return route.fulfill(apiData({ duplicates: [], invalid: {} }))
     }
-    if (pathname === '/api/nodes/install/safe-config/schema') {
+    if (pathname === '/api/nodes/install/safe-config-schema') {
       return route.fulfill(apiData({ presets: {} }))
     }
     if (pathname === '/api/nodes/agent-releases') {
