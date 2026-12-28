@@ -68,13 +68,15 @@ const canProvisionKey = computed(() => (
   draft.value.authMethod === 'password' && draft.value.saveCredential
 ))
 
+const compactLabel = (raw: string) => raw.replace(/[（(][^）)]*[）)]/g, '').trim()
+
 const activeOptionsSummary = computed(() => {
   const parts: string[] = []
-  if (draft.value.saveCredential) parts.push(t('node.control.install.form.saveCredential'))
-  if (draft.value.autoElevateRoot) parts.push(t('node.control.install.form.autoElevateRoot'))
+  if (draft.value.saveCredential) parts.push(compactLabel(t('node.control.install.form.saveCredential')))
+  if (draft.value.autoElevateRoot) parts.push(compactLabel(t('node.control.install.form.autoElevateRoot')))
   if (draft.value.enableDocker) parts.push('Docker')
   if (draft.value.provisionSshKey && canProvisionKey.value) parts.push('SSH Key')
-  if (draft.value.allowUnknownHost && !draft.value.hostKeySha256) parts.push(t('node.control.install.form.allowUnknownHost'))
+  if (draft.value.allowUnknownHost && !draft.value.hostKeySha256) parts.push(compactLabel(t('node.control.install.form.allowUnknownHost')))
   return parts.join(' · ')
 })
 
@@ -237,6 +239,21 @@ async function runProbe() {
 
 function clearPinnedFingerprint() {
   patch({ hostKeySha256: '', probeResult: null })
+}
+
+type SshBooleanFlagKey =
+  | 'allowUnknownHost'
+  | 'saveCredential'
+  | 'provisionSshKey'
+  | 'autoElevateRoot'
+  | 'enableDocker'
+
+function updateBoolFlag(key: SshBooleanFlagKey, val: unknown) {
+  patch({ [key]: Boolean(val) } as Partial<SshConnectionDraft>)
+}
+
+function updateTargetVersion(val: unknown) {
+  patch({ targetVersion: String(val || '') })
 }
 
 defineExpose({ validate, runProbe })
@@ -444,7 +461,7 @@ defineExpose({ validate, runProbe })
           inset
           color="primary"
           :label="t('node.control.install.form.allowUnknownHost')"
-          @update:model-value="(val) => patch({ allowUnknownHost: Boolean(val) })"
+          @update:model-value="updateBoolFlag('allowUnknownHost', $event)"
         />
       </div>
     </div>
@@ -479,7 +496,7 @@ defineExpose({ validate, runProbe })
               hide-details
               inset
               :label="t('node.control.install.form.saveCredential')"
-              @update:model-value="(val) => patch({ saveCredential: Boolean(val) })"
+              @update:model-value="updateBoolFlag('saveCredential', $event)"
             />
             <v-switch
               v-if="draft.authMethod === 'password'"
@@ -490,7 +507,7 @@ defineExpose({ validate, runProbe })
               hide-details
               inset
               :label="t('node.control.install.form.provisionSshKey')"
-              @update:model-value="(val) => patch({ provisionSshKey: Boolean(val) })"
+              @update:model-value="updateBoolFlag('provisionSshKey', $event)"
             />
             <v-switch
               :model-value="draft.autoElevateRoot"
@@ -499,7 +516,7 @@ defineExpose({ validate, runProbe })
               hide-details
               inset
               :label="t('node.control.install.form.autoElevateRoot')"
-              @update:model-value="(val) => patch({ autoElevateRoot: Boolean(val) })"
+              @update:model-value="updateBoolFlag('autoElevateRoot', $event)"
             />
             <v-switch
               v-if="showDockerToggle"
@@ -509,7 +526,7 @@ defineExpose({ validate, runProbe })
               hide-details
               inset
               :label="t('node.control.install.wizard.enableDocker')"
-              @update:model-value="(val) => patch({ enableDocker: Boolean(val) })"
+              @update:model-value="updateBoolFlag('enableDocker', $event)"
             />
             <v-switch
               v-if="hideHost || draft.hostKeySha256"
@@ -519,7 +536,7 @@ defineExpose({ validate, runProbe })
               hide-details
               inset
               :label="t('node.control.install.form.allowUnknownHost')"
-              @update:model-value="(val) => patch({ allowUnknownHost: Boolean(val) })"
+              @update:model-value="updateBoolFlag('allowUnknownHost', $event)"
             />
           </div>
 
@@ -532,7 +549,7 @@ defineExpose({ validate, runProbe })
             hide-details
             class="ssh-form__version"
             :label="t('node.control.install.wizard.targetVersion')"
-            @update:model-value="(val) => patch({ targetVersion: String(val || '') })"
+            @update:model-value="updateTargetVersion"
           />
         </div>
       </v-expand-transition>
@@ -624,6 +641,7 @@ defineExpose({ validate, runProbe })
   align-items: center;
   gap: 6px;
   width: 100%;
+  min-width: 0;
   padding: 2px 0;
   border: 0;
   background: transparent;
@@ -634,7 +652,13 @@ defineExpose({ validate, runProbe })
   text-align: left;
 }
 
+.ssh-form__more-trigger > span:first-of-type {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .ssh-form__more-summary {
+  min-width: 0;
   margin-left: 6px;
   font-size: 11.5px;
   font-weight: 400;

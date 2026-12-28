@@ -69,7 +69,11 @@ const platformOptions: Array<{ key: ManualPlatformKey; label: string; icon: stri
 
 const availableTargetSet = computed(() => {
   const list = guide.value?.available_targets ?? []
-  return new Set(list.map((item) => `${item.os}:${item.arch}`))
+  return new Set(
+    list
+      .filter((item) => (item as { available?: boolean }).available !== false)
+      .map((item) => `${item.os}:${item.arch}`),
+  )
 })
 
 const hasLoopbackWarning = computed(() => Boolean(guide.value?.warnings?.includes('panel_url_loopback')))

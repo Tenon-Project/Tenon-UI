@@ -239,8 +239,9 @@ function close() {
   emit('close')
 }
 
-function goToStep(target: 1 | 2) {
+function goToStep(target: number) {
   if (step.value === 3 || submitting.value || validatingStep1.value) return
+  if (target !== 1 && target !== 2) return
   if (target === 1 && createdSingleNode.value) return
   if (target < step.value) {
     submitError.value = ''
@@ -301,7 +302,9 @@ async function handleNextFromStep1() {
 
 function handleApplyBatchHosts(pattern: string, startIp: number) {
   batchRows.value = batchRows.value.map((row, idx) => {
-    const host = pattern.includes('{n}') ? pattern.replace(/\{n\}/g, String(startIp + idx)) : pattern
+    const host = /\{(?:n|ip|i)\}/i.test(pattern)
+      ? pattern.replace(/\{(?:n|ip|i)\}/gi, String(startIp + idx))
+      : pattern
     const nextAuth = row.authRestrictions.enable && row.authRestrictions.method === 2 && validate.validateIpAddress(host)
       ? { ...row.authRestrictions, value: host }
       : row.authRestrictions
@@ -638,7 +641,7 @@ function continueAddAnother() {
               }"
               :disabled="!(item.num < step && step < 3 && !(item.num === 1 && createdSingleNode))"
               :data-testid="`wizard-step-indicator-${item.num}`"
-              @click="goToStep(item.num as 1 | 2)"
+              @click="goToStep(item.num)"
             >
               <span class="wizard-stepper__num">
                 <v-icon v-if="step > item.num" icon="mdi-check" size="12" />

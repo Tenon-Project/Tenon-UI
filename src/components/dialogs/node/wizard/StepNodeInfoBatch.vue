@@ -57,7 +57,7 @@ const gen = reactive({
 const importUploadBaseUrl = computed(() => apiNodesPath('/import'))
 
 const hostPatternLooksLikeIp = computed(() => {
-  const sample = gen.hostPattern.trim().replace(/\{n\}/g, String(gen.hostStart || 1))
+  const sample = gen.hostPattern.trim().replace(/\{(?:n|ip|i)\}/gi, String(gen.hostStart || 1))
   return Boolean(sample) && validate.validateIpAddress(sample)
 })
 
@@ -110,9 +110,9 @@ function generateRows() {
 
   const created: BatchNodeDraft[] = Array.from({ length: count }, (_, idx) => {
     const seq = formatIndex(start + idx, gen.zeroPad)
-    const nodeName = pattern.includes('{n}') ? pattern.replace(/\{n\}/g, seq) : `${pattern}-${seq}`
+    const nodeName = /\{(?:n|i)\}/i.test(pattern) ? pattern.replace(/\{(?:n|i)\}/gi, seq) : `${pattern}-${seq}`
     const sshHost = hostPattern
-      ? (hostPattern.includes('{n}') ? hostPattern.replace(/\{n\}/g, String(hostStart + idx)) : hostPattern)
+      ? (/\{(?:n|ip|i)\}/i.test(hostPattern) ? hostPattern.replace(/\{(?:n|ip|i)\}/gi, String(hostStart + idx)) : hostPattern)
       : ''
     const isIp = Boolean(sshHost) && validate.validateIpAddress(sshHost)
     return {
@@ -354,6 +354,7 @@ defineExpose({ validate: validateRows, applyBackendNameErrors })
       <div class="step-batch__gen-grid">
         <v-text-field
           v-model="gen.namePattern"
+          class="step-batch__col-6"
           data-testid="batch-gen-name-pattern"
           density="compact"
           variant="outlined"
@@ -363,6 +364,7 @@ defineExpose({ validate: validateRows, applyBackendNameErrors })
         />
         <v-text-field
           v-model.number="gen.count"
+          class="step-batch__col-2"
           data-testid="batch-gen-count"
           type="number"
           min="1"
@@ -374,6 +376,7 @@ defineExpose({ validate: validateRows, applyBackendNameErrors })
         />
         <v-text-field
           v-model.number="gen.startIndex"
+          class="step-batch__col-2"
           type="number"
           density="compact"
           variant="outlined"
@@ -382,6 +385,7 @@ defineExpose({ validate: validateRows, applyBackendNameErrors })
         />
         <v-text-field
           v-model.number="gen.zeroPad"
+          class="step-batch__col-2"
           type="number"
           min="0"
           max="6"
@@ -390,34 +394,37 @@ defineExpose({ validate: validateRows, applyBackendNameErrors })
           hide-details
           :label="t('node.control.install.wizard.batch.zeroPad')"
         />
-      </div>
 
-      <div class="step-batch__gen-row2">
         <SelectNodeGroup
           v-model="gen.groupId"
+          class="step-batch__col-6"
           density="compact"
           variant="outlined"
           hide-details
         />
         <v-text-field
           v-model="gen.hostPattern"
+          :class="gen.hostPattern.trim() ? 'step-batch__col-4' : 'step-batch__col-6'"
           data-testid="batch-gen-host-pattern"
           density="compact"
           variant="outlined"
           hide-details
           :label="t('node.control.install.wizard.batch.hostPattern')"
-          placeholder="10.0.0.{n}"
+          placeholder="10.0.0.{ip}"
         />
         <v-text-field
           v-if="gen.hostPattern.trim()"
           v-model.number="gen.hostStart"
+          class="step-batch__col-2"
           type="number"
           density="compact"
           variant="outlined"
           hide-details
-          class="step-batch__host-start"
           :label="t('node.control.install.wizard.batch.hostStart')"
         />
+      </div>
+
+      <div class="step-batch__gen-footer">
         <v-checkbox
           v-if="hostPatternLooksLikeIp"
           v-model="gen.bindIpRestriction"
@@ -427,6 +434,7 @@ defineExpose({ validate: validateRows, applyBackendNameErrors })
           :label="t('node.control.install.wizard.batch.bindIpRestriction')"
         />
         <v-btn
+          class="step-batch__gen-submit"
           color="primary"
           variant="tonal"
           size="small"
@@ -479,7 +487,7 @@ defineExpose({ validate: validateRows, applyBackendNameErrors })
         </thead>
         <tbody>
           <tr v-for="(row, index) in rows" :key="row.id" :data-testid="`batch-row-${index}`">
-            <td class="text-caption text-medium-emphasis">{{ index + 1 }}</td>
+            <td class="step-batch__cell-idx text-caption text-medium-emphasis">{{ index + 1 }}</td>
             <td>
               <v-text-field
                 :model-value="row.nodeName"
@@ -576,26 +584,34 @@ defineExpose({ validate: validateRows, applyBackendNameErrors })
 
 .step-batch__gen-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.8fr) 88px 88px 88px;
-  gap: 8px;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 10px 8px;
+  align-items: center;
 }
 
-.step-batch__gen-row2 {
+.step-batch__col-6 {
+  grid-column: span 6;
+}
+
+.step-batch__col-4 {
+  grid-column: span 4;
+}
+
+.step-batch__col-2 {
+  grid-column: span 2;
+}
+
+.step-batch__gen-footer {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 32px;
+  padding-top: 2px;
 }
 
-.step-batch__gen-row2 > :first-child,
-.step-batch__gen-row2 > :nth-child(2) {
-  flex: 1 1 160px;
-  min-width: 140px;
-}
-
-.step-batch__host-start {
-  width: 88px;
-  flex: 0 0 88px;
+.step-batch__gen-submit {
+  margin-left: auto;
 }
 
 .step-batch__excel {
@@ -611,18 +627,25 @@ defineExpose({ validate: validateRows, applyBackendNameErrors })
   overflow: auto;
 }
 
-.step-batch__table :deep(td) {
-  padding-top: 6px;
-  padding-bottom: 6px;
-  vertical-align: top;
+.step-batch__table :deep(th) {
+  vertical-align: middle !important;
+  white-space: nowrap;
 }
 
-.step-batch__col-idx {
-  width: 34px;
+.step-batch__table :deep(td) {
+  height: auto !important;
+  padding: 8px 10px !important;
+  vertical-align: middle !important;
+}
+
+.step-batch__col-idx,
+.step-batch__cell-idx {
+  width: 40px;
+  text-align: center;
 }
 
 .step-batch__col-act {
-  width: 36px;
+  width: 44px;
 }
 
 .step-batch__error {
@@ -635,7 +658,16 @@ defineExpose({ validate: validateRows, applyBackendNameErrors })
 
 @media (max-width: 680px) {
   .step-batch__gen-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .step-batch__col-6,
+  .step-batch__col-4 {
+    grid-column: span 6;
+  }
+
+  .step-batch__col-2 {
+    grid-column: span 2;
   }
 }
 </style>

@@ -157,6 +157,7 @@ function updateRoot(value: string) {
 
 <style scoped>
 .safe-selector {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -176,8 +177,14 @@ function updateRoot(value: string) {
 
 .safe-selector__presets {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+
+@container (min-width: 560px) {
+  .safe-selector__presets {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 .safe-selector__preset {
@@ -192,7 +199,7 @@ function updateRoot(value: string) {
   color: rgb(var(--v-theme-on-surface));
   text-align: left;
   cursor: pointer;
-  transition: border-color 140ms ease, background-color 140ms ease;
+  transition: opacity var(--tenon-motion-duration-short, 140ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .safe-selector__preset:hover {
@@ -207,10 +214,11 @@ function updateRoot(value: string) {
 .safe-selector__preset-top {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 13px;
+  gap: 5px;
+  font-size: 12.5px;
   font-weight: 600;
   line-height: 1.25;
+  white-space: nowrap;
 }
 
 .safe-selector__preset--active .safe-selector__preset-top {

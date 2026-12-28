@@ -349,6 +349,11 @@ onBeforeUnmount(() => {
   border-radius: 8px;
 }
 
+.batch-board__table :deep(th),
+.batch-board__table :deep(td) {
+  vertical-align: middle !important;
+}
+
 .batch-board__mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }

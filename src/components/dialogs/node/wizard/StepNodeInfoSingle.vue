@@ -63,6 +63,19 @@ function patchAuth(partial: Partial<WizardAuthRestrictions>) {
   })
 }
 
+function handleTagsUpdate(val: string[]) {
+  patch({ tags: val })
+}
+
+function handleAuthEnable(val: unknown) {
+  patchAuth({ enable: Boolean(val) })
+}
+
+function handleAuthMethodUpdate(val: number) {
+  authMethodError.value = ''
+  patchAuth({ method: val })
+}
+
 function validateForm(): boolean {
   localNameError.value = ''
   authMethodError.value = ''
@@ -132,7 +145,7 @@ defineExpose({ validate: validateForm })
         density="comfortable"
         variant="outlined"
         hide-details="auto"
-        @update="(val: string[]) => patch({ tags: val })"
+        @update="handleTagsUpdate"
       />
       <v-textarea
         :model-value="draft.description"
@@ -161,7 +174,7 @@ defineExpose({ validate: validateForm })
           density="compact"
           hide-details
           inset
-          @update:model-value="(val) => patchAuth({ enable: Boolean(val) })"
+          @update:model-value="handleAuthEnable"
         />
       </div>
 
@@ -171,7 +184,7 @@ defineExpose({ validate: validateForm })
             :value="draft.authRestrictions.method"
             :error-messages="authMethodError ? [authMethodError] : []"
             required
-            @update="(val: number) => { authMethodError = ''; patchAuth({ method: val }) }"
+            @update="handleAuthMethodUpdate"
           />
           <v-text-field
             :model-value="draft.authRestrictions.value"

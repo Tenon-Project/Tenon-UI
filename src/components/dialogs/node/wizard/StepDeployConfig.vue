@@ -142,7 +142,7 @@ defineExpose({ validate })
             variant="outlined"
             hide-details
             :label="t('node.control.install.wizard.batch.hostPattern')"
-            placeholder="10.0.0.{n}"
+            placeholder="10.0.0.{ip}"
           />
           <v-text-field
             v-model.number="batchHostStart"
@@ -154,7 +154,7 @@ defineExpose({ validate })
             :label="t('node.control.install.wizard.batchStartIp')"
           />
           <v-btn
-            size="small"
+            height="40"
             variant="tonal"
             color="primary"
             :disabled="!batchHostPattern.trim()"
@@ -260,7 +260,7 @@ defineExpose({ validate })
   color: rgb(var(--v-theme-on-surface));
   text-align: left;
   cursor: pointer;
-  transition: border-color 140ms ease, background-color 140ms ease;
+  transition: opacity var(--tenon-motion-duration-short, 140ms) var(--tenon-motion-ease-standard, cubic-bezier(0.25, 0.1, 0.25, 1));
 }
 
 .step-deploy__card:hover:not(:disabled) {
