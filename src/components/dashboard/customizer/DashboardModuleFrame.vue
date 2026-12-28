@@ -572,6 +572,12 @@ export default defineComponent({
   overflow: hidden;
 }
 
+.dashboard-module-frame--editable .dashboard-module-frame__header,
+.dashboard-module-frame__drag,
+.dashboard-module-frame__resize {
+  touch-action: none;
+}
+
 .dashboard-module-frame__drag {
   display: inline-flex;
   align-items: center;

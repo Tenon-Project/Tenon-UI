@@ -99,8 +99,8 @@ describe("realtime client", () => {
     await vi.advanceTimersByTimeAsync(3000)
 
     expect(FakeWebSocket.instances).toHaveLength(4)
-    expect(FakeWebSocket.instances[2].url).toContain("/ws/a")
-    expect(FakeWebSocket.instances[3].url).toContain("/ws/b")
+    expect(FakeWebSocket.instances.slice(2).map(socket => socket.url.split("?")[0]).sort())
+      .toEqual(["ws://localhost/ws/a", "ws://localhost/ws/b"])
   })
 
   it("does not reconnect a client after explicit close", async () => {
@@ -176,6 +176,8 @@ describe("realtime client", () => {
     expect(mocks.createWsTicketApi).toHaveBeenCalledTimes(2)
     expect(FakeWebSocket.instances).toHaveLength(1)
 
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(FakeWebSocket.instances).toHaveLength(1)
     await vi.advanceTimersByTimeAsync(3000)
 
     expect(mocks.createWsTicketApi).toHaveBeenCalledTimes(3)

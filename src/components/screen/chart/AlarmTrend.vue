@@ -10,88 +10,64 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import EChart from '@/shared/charts/EChart.vue'
 import { buildLineOption } from '@/shared/charts/echarts'
 import { SCREEN_AXIS_LABEL_COLOR } from '@/shared/charts/palette'
-import { trimWindow } from '@/shared/charts/series'
-import { formatBrowserDateTime } from '@/shared/time/datetime'
+import { formatBrowserDateTime, parseDateTime } from '@/shared/time/datetime'
 
-/** 单个告警趋势采样点。 */
-interface AlarmTrendPoint {
-  /** 采样时间。 */
-  time: string
-  /** 该时刻的告警数。 */
-  data: number
+/** 大屏告警趋势：每次快照携带同一授权范围的历史及当前采样。 */
+const props = withDefaults(defineProps<{
+  data?: unknown
+  onlineCount?: number
+}>(), { onlineCount: 0 })
+
+const { t } = useI18n()
+const MAX_POINTS = 10
+const seriesLabel = computed(() => t('screen.modules.stats.warningCount'))
+
+/** 只接受真实有效时间戳和非负整数；不能把空占位当成零告警记录。 */
+function parsePoint(raw: unknown) {
+  if (!raw || typeof raw !== 'object') return null
+  const { time, data } = raw as { time?: unknown; data?: unknown }
+  if (typeof time !== 'string' || typeof data !== 'number' || !Number.isSafeInteger(data) || data < 0) return null
+  const instant = parseDateTime(time)
+  if (!instant) return null
+  const label = formatBrowserDateTime(instant, {
+    hour: '2-digit', minute: '2-digit', second: undefined,
+    year: undefined, month: undefined, day: undefined,
+  })
+  return label ? { instant: instant.getTime(), label, data } : null
 }
 
 /**
- * 大屏告警趋势面积图。
- *
- * 滚动保留最近 10 个采样点；数值轴上限跟随在线节点数，步长固定为 1，
- * 让「多少个节点在告警」可以直接读数。
+ * 直接从当前完整快照计算，而不是在组件挂载后累计推送。
+ * 历史重拉、懒加载及授权范围变更不会保留旧数据；当前点覆盖同一分钟的历史点。
  */
-const props = withDefaults(
-  defineProps<{
-    /** 最新采样点。 */
-    data: AlarmTrendPoint
-    /** 在线节点数，作为数值轴上限。 */
-    onlineCount: number
-  }>(),
-  {
-    data: () => ({ time: '', data: 0 }),
-    onlineCount: 0,
-  },
-)
-
-const { t } = useI18n()
-
-/** 滚动窗口内保留的最大点数。 */
-const MAX_POINTS = 10
-
-const labels = ref<string[]>([])
-const values = ref<number[]>([])
-const seriesLabel = computed(() => t('screen.modules.stats.warningCount'))
-
-/**
- * 把时间标签格式化为时分，无法解析时回退原文。
- *
- * @param value 时间标签。
- * @returns 展示文案。
- */
-const formatTimeLabel = (value: string): string =>
-  formatBrowserDateTime(value, {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: undefined,
-    year: undefined,
-    month: undefined,
-    day: undefined,
-  }) || value
-
-/** 是否为空数据。 */
-const isEmpty = computed(() => labels.value.length === 0)
-
-watch(
-  () => props.data,
-  value => {
-    if (!value) return
-    const trimmed = trimWindow(
-      [...labels.value, formatTimeLabel(value.time)],
-      [{ data: [...values.value, Number(value.data) || 0] }],
-      MAX_POINTS,
-    )
-    labels.value = trimmed.labels
-    values.value = trimmed.series[0].data as number[]
-  },
-  { deep: true },
-)
+const points = computed(() => {
+  const raw = props.data
+  if (!raw || typeof raw !== 'object') return []
+  const history = (raw as { history?: unknown }).history
+  const candidates = [...(Array.isArray(history) ? history : []), raw]
+  const byMinute = new Map<number, NonNullable<ReturnType<typeof parsePoint>>>()
+  for (const candidate of candidates) {
+    const point = parsePoint(candidate)
+    if (!point) continue
+    const minute = Math.floor(point.instant / 60_000)
+    const previous = byMinute.get(minute)
+    if (!previous || previous.instant <= point.instant) byMinute.set(minute, point)
+  }
+  return Array.from(byMinute.values()).sort((a, b) => a.instant - b.instant).slice(-MAX_POINTS)
+})
+const labels = computed(() => points.value.map(point => point.label))
+const values = computed(() => points.value.map(point => point.data))
+const isEmpty = computed(() => points.value.length === 0)
 
 /** 图表 option。 */
 const option = computed(() => {
-  const upperBound = Math.max(props.onlineCount, 1)
+  const upperBound = Math.max(props.onlineCount, 1, ...values.value)
   const base = buildLineOption({
     labels: labels.value,
     series: [{ label: seriesLabel.value, data: values.value, color: '#FFC107', area: true, smooth: true, pointRadius: 0 }],

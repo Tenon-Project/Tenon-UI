@@ -11,6 +11,12 @@ const props = defineProps<{
 
 const main_disk_status = computed(() => get_main_disk_status())
 
+/** 少量核心保持紧凑，多核心最多四列；窄视口由网格自动减少列数。 */
+const cpu_core_grid_width = computed(() => {
+  const columns = Math.max(1, Math.min(4, Object.keys(props.status_data?.cpu_core || {}).length))
+  return `min(${columns * 118 + (columns - 1) * 6 + 35}px, calc(100vw - 24px))`
+})
+
 /** 格式化单核 CPU 标签，兼容数字索引键与旧版 ``CPU N`` 键。 */
 function cpu_core_label(cpu_index: string | number): string {
   const raw = String(cpu_index).trim()
@@ -94,13 +100,27 @@ const load_percent = computed<number>(() => {
   <div class="node-status">
     <div class="status-container" v-if="base_info.node_online">
       <div class="cpu" v-if="status_data?.cpu_core">
-        <v-tooltip location="top" max-width="250px">
-          <v-chip class="ma-1" v-for="(value, cpu_index) in status_data.cpu_core" :key="cpu_index" :color="usage_color(value)">
-            {{ cpu_core_label(cpu_index) }} : {{ value }}%
-          </v-chip>
+        <v-tooltip
+          location="top"
+          :width="cpu_core_grid_width"
+          :max-width="540"
+          :max-height="320"
+          :close-delay="180"
+          interactive
+          :content-props="{ class: 'cpu-core-tooltip-content' }">
+          <div class="cpu-core-scroll" tabindex="0">
+            <div class="cpu-core-grid">
+              <v-chip v-for="(value, cpu_index) in status_data.cpu_core" :key="cpu_index"
+                class="cpu-core-chip" size="small" :color="usage_color(value)">
+                {{ cpu_core_label(cpu_index) }} : {{ value }}%
+              </v-chip>
+            </div>
+          </div>
           <template v-slot:activator="{ props }">
             <v-progress-circular
               v-bind="props"
+              tabindex="0"
+              :aria-label="$t('node.control.status.cpuUsage')"
               :model-value="status_data.cpu_usage"
               :rotate="360"
               :size="68"
@@ -242,6 +262,34 @@ const load_percent = computed<number>(() => {
 
 .status-container :deep(.v-progress-circular) {
   filter: drop-shadow(0 6px 12px rgba(16, 24, 40, 0.08));
+}
+
+/* Tooltip 内容由 Vuetify Teleport 到 body；仅作用于 CPU 核心浮层。 */
+:global(.v-tooltip > .cpu-core-tooltip-content) {
+  padding: 8px 10px;
+}
+
+/* 滚动区独立于定位层：否则 Vuetify 会将浮层自身当成滚动边界，
+   在狭窄窗口错误地计算出零尺寸。 */
+.cpu-core-scroll {
+  max-block-size: min(288px, calc(100dvh - 64px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.cpu-core-grid {
+  display: grid;
+  inline-size: 100%;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 116px), 1fr));
+  gap: 6px;
+}
+
+.cpu-core-chip {
+  inline-size: 100%;
+  min-inline-size: 0;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
 }
 
 @media screen and (max-width: 640px) {

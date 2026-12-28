@@ -12,6 +12,7 @@ import { listNodeInstallTasksApi } from '@/shared/api/node_install'
 import type { NodeInstallTaskItem } from '@/shared/api/node_install'
 import {
   installStatusColor,
+  isInstallRunningStatus,
   installStatusIcon,
   normalizeInstallStatus,
 } from '@/shared/node/installSteps'
@@ -66,6 +67,14 @@ const installStatusKey = ref<NodeInstallStatusKey>('pending')
 const installLoadState = ref<'loading' | 'ready' | 'error'>('loading')
 let installRequestGeneration = 0
 
+// 手动安装/修复后节点已在线，旧的失败或取消记录只属于安装历史；
+// 在线时仍显示真正执行中的重装任务，且不修改任何历史任务或日志。
+const showInstallTask = computed(() => Boolean(
+  installTask.value
+  && installStatusKey.value !== 'success'
+  && (!props.online || isInstallRunningStatus(installStatusKey.value))
+))
+
 /**
  * 读取最近一次安装任务。已成功的任务不再占用状态页：节点客户端就绪后，
  * 系统状态与监控卡片本身就是结果。
@@ -88,6 +97,7 @@ async function loadInstallTask(): Promise<void> {
       && TRACKED_INSTALL_ACTIONS.has(Number(latest.action))
       && normalizeInstallStatus(latest.status) !== 'success'
     )
+    installStatusKey.value = normalizeInstallStatus(latest?.status)
     installTask.value = tracked && latest ? latest : null
     installLoadState.value = 'ready'
   } catch {
@@ -98,6 +108,7 @@ async function loadInstallTask(): Promise<void> {
 
 /** 重试会生成新任务：状态页立即跟随新任务，具体状态由进度面板读回后回报。 */
 function followRetry(taskId: string): void {
+  installStatusKey.value = 'pending'
   installTask.value = { task_id: taskId }
 }
 
@@ -163,7 +174,7 @@ const installTaskId = computed<string>(() => String(installTask.value?.task_id |
     </v-alert>
 
     <section
-      v-if="installTask"
+      v-if="showInstallTask && installTask"
       class="overview-panel__card overview-panel__card--wide"
       data-testid="overview-install-card"
     >

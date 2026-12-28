@@ -104,7 +104,11 @@ async function mockScreenPageApis(page: Page): Promise<void> {
         { name: 'node-alpha', data: 42 },
         { name: 'node-beta', data: 21 },
       ],
-      alarm_trend: { time: '2026-07-14T00:30:00+00:00', data: 1 },
+      alarm_trend: { time: '2026-07-14T00:30:00+00:00', data: 1, history: [
+        { time: '2026-07-14T00:27:00+00:00', data: 2 },
+        { time: '2026-07-14T00:28:00+00:00', data: 0 },
+        { time: '2026-07-14T00:29:00+00:00', data: 3 },
+      ] },
     },
     time: '2026-07-14T00:00:00Z',
     trends: {
@@ -187,6 +191,19 @@ test('大屏全部图表面板都用 ECharts 渲染出非空画布', async ({ pa
   // 不应再有 Chart.js 的 canvas 容器命名残留。
   const legacyContainers = await page.evaluate(() => document.querySelectorAll('.chart-container#main').length)
   expect(legacyContainers).toBe(0)
+})
+
+test('告警趋势首屏就绘制历史，工具提示不出现 undefined', async ({ page }, testInfo) => {
+  await openScreen(page)
+  const panel = page.locator('.screen-grid-item', { hasText: '告警趋势' })
+  const canvas = panel.locator('.echart canvas').first()
+  await expect(canvas).toBeVisible({ timeout: 20000 })
+  const box = (await canvas.boundingBox())!
+  await page.mouse.move(box.x + box.width * 0.45, box.y + box.height * 0.45)
+  await expect.poll(() => page.evaluate(() => document.body.innerText)).toMatch(/08:2[789]/)
+  await expect.poll(() => page.evaluate(() => document.body.innerText)).toContain('告警中')
+  expect(await page.evaluate(() => document.body.innerText)).not.toContain('undefined')
+  await page.screenshot({ path: testInfo.outputPath('alarm-history-preloaded.png') })
 })
 
 test('内存趋势按字节量级自动换算为 GB，不把原始字节拼成 MB', async ({ page }) => {

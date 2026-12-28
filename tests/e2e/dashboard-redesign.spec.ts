@@ -420,6 +420,147 @@ async function setupDashboardApi(page: Page): Promise<void> {
   })
 }
 
+test('拖动卡片跟随指针，邻卡平滑让位，松手后可一次撤销', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await loginThroughUi(page, {
+    user: { id: 1, userName: 'admin', realName: '系统管理员', email: 'admin@example.test', permissions: ADMIN_PERMISSIONS },
+    redirectTo: '/',
+  })
+  await setupDashboardApi(page)
+  await page.goto('/')
+  await page.getByRole('button', { name: '编辑布局' }).click()
+  const first = page.locator('[data-flip-id="m-1"]')
+  const second = page.locator('[data-flip-id="m-2"]')
+  const handle = first.getByRole('button', { name: '移动模块' })
+  await handle.hover()
+  const start = (await first.boundingBox())!
+  const target = (await second.boundingBox())!
+  const grip = (await handle.boundingBox())!
+  const x = grip.x + grip.width / 2
+  const y = grip.y + grip.height / 2
+  await page.mouse.down()
+  await page.mouse.move(x + 24, y)
+  expect(Math.abs((await first.boundingBox())!.x - start.x - 24)).toBeLessThan(8)
+  await page.mouse.move(x + target.x - start.x, y)
+  await expect(second).toHaveCSS('grid-column-start', '1')
+  const moving = (await second.boundingBox())!
+  expect(moving.x).toBeGreaterThan(start.x + 1)
+  await page.mouse.up()
+  await expect.poll(async () => (await second.boundingBox())!.x).toBeCloseTo(start.x, 0)
+  await expect.poll(async () => (await first.boundingBox())!.x).toBeCloseTo(target.x, 0)
+  await page.keyboard.press('Control+z')
+  await expect.poll(async () => (await first.boundingBox())!.x).toBeCloseTo(start.x, 0)
+  await expect.poll(async () => (await second.boundingBox())!.x).toBeCloseTo(target.x, 0)
+  await expect(page.locator('.dashboard-toolbar__save-btn')).toBeDisabled()
+
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + 24, y + 15)
+  await page.mouse.wheel(0, 180)
+  await expect.poll(async () => (await second.boundingBox())!.y).toBeLessThan(target.y - 100)
+  expect(Math.abs((await first.boundingBox())!.y - start.y - 15)).toBeLessThan(8)
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await expect(first).toHaveCSS('grid-row-start', '1')
+  await expect(first).toHaveCSS('grid-column-start', '1')
+  await expect(page.locator('.dashboard-canvas__drop-ghost')).toHaveCount(0)
+
+  const corner = first.locator('.dashboard-module-frame__resize--se')
+  await corner.hover()
+  const resize = (await corner.boundingBox())!
+  await page.mouse.down()
+  await page.mouse.move(resize.x - 90, resize.y + 82)
+  await page.mouse.up()
+  await expect(first).toHaveCSS('grid-row-end', 'span 5')
+  await expect.poll(async () => (await first.boundingBox())!.height).toBeCloseTo(start.height + 82, 0)
+})
+
+test('触碰画布底部时滚动有界，取消后停止，模块库按推荐尺寸拖入', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 920 })
+  await loginThroughUi(page, {
+    user: { id: 1, userName: 'admin', realName: '系统管理员', email: 'admin@example.test', permissions: ADMIN_PERMISSIONS },
+    redirectTo: '/',
+  })
+  await setupDashboardApi(page)
+  await page.goto('/')
+  await page.getByRole('button', { name: '编辑布局' }).click()
+  const canvas = page.locator('.dashboard-canvas')
+  const cells = canvas.locator('.dashboard-canvas__cell')
+  const grip = cells.first().locator('.dashboard-module-frame__drag')
+  await grip.hover()
+  const start = (await canvas.boundingBox())!
+  const handle = (await grip.boundingBox())!
+  await page.mouse.down()
+  await page.mouse.move(handle.x + 10, 910, { steps: 6 })
+  await expect.poll(async () => (await canvas.boundingBox())!.y).toBeLessThan(start.y - 100)
+  await page.waitForTimeout(450)
+  expect((await canvas.boundingBox())!.y).toBeGreaterThan(-start.height + 700)
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  const stop = (await canvas.boundingBox())!.y
+  await page.waitForTimeout(300)
+  expect((await canvas.boundingBox())!.y).toBeCloseTo(stop, 0)
+
+  await page.getByRole('button', { name: '模块库' }).click()
+  const source = page.locator('.dashboard-library__item').first()
+  const size = await source.locator('.dashboard-library__size-badge').innerText()
+  const [w, h] = size.split('×').map(Number)
+  await source.hover()
+  await page.mouse.down()
+  await page.mouse.move(530, 430)
+  await expect(page.locator('.custom-dashboard__panel-scrim')).toHaveCount(0)
+  const floating = page.locator('.library-drag-preview')
+  await expect(floating).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await expect(floating).toHaveCount(0)
+  await expect(cells).toHaveCount(8)
+  await source.hover()
+  await page.mouse.down()
+  await page.mouse.move(490, 410, { steps: 5 })
+  await expect(floating).toBeVisible()
+  await expect(canvas.locator('.dashboard-canvas__ghost-badge')).toHaveText(`${w} × ${h}`)
+  await page.mouse.up()
+  await expect(floating).toHaveCount(0)
+  await expect(cells).toHaveCount(9)
+  await expect(cells.last()).toHaveCSS('grid-column-end', `span ${w}`)
+  await expect(cells.last()).toHaveCSS('grid-row-end', `span ${h}`)
+  const discard = page.getByRole('button', { name: '放弃更改' })
+  await discard.click()
+  await page.locator('.server-confirm-dialog__cancel').click()
+  await expect(cells).toHaveCount(9)
+  await discard.click()
+  await page.locator('.server-confirm-dialog__confirm').click()
+  await expect(cells).toHaveCount(8)
+})
+
+test('手机单列排序可保存，桌面卡片坐标保持不变', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await loginThroughUi(page, {
+    user: { id: 1, userName: 'admin', realName: '系统管理员', email: 'admin@example.test', permissions: ADMIN_PERMISSIONS },
+    redirectTo: '/',
+  })
+  await setupDashboardApi(page)
+  await page.goto('/')
+  const edit = page.getByRole('button', { name: '编辑布局' })
+  await edit.click()
+  const cells = page.locator('.dashboard-canvas__cell')
+  const handle = cells.first().locator('.dashboard-module-frame__drag')
+  await handle.hover()
+  const start = (await handle.boundingBox())!
+  await page.mouse.down()
+  await page.mouse.move(start.x + 10, start.y + 350, { steps: 10 })
+  await page.mouse.up()
+  await expect(cells.first()).toHaveAttribute('data-flip-id', 'm-2')
+  await page.locator('.dashboard-toolbar__save-btn').click()
+  await expect(edit).toBeVisible()
+  await page.reload()
+  await expect(cells.first()).toHaveAttribute('data-flip-id', 'm-2')
+  await page.setViewportSize({ width: 1440, height: 920 })
+  await expect(cells.first()).toHaveCSS('grid-column-start', '7')
+  await expect(cells.nth(1)).toHaveCSS('grid-column-start', '1')
+})
+
 test('新版 1Panel/TrueNAS/iKuai 风格仪表盘在浅色、深色及移动端下正常渲染与交互', async ({ page }) => {
   const pageErrors: string[] = []
   page.on('pageerror', error => pageErrors.push(error.message))
@@ -447,7 +588,7 @@ test('新版 1Panel/TrueNAS/iKuai 风格仪表盘在浅色、深色及移动端�
 
   await page.waitForTimeout(500)
   await page.screenshot({
-    path: '/Users/fengshangji/.gemini/antigravity/brain/4290f325-3560-47d3-8262-9799255cae26/scratch/dashboard-light-desktop.png',
+    path: test.info().outputPath('dashboard-light-desktop.png'),
     fullPage: true,
   })
 
@@ -459,7 +600,7 @@ test('新版 1Panel/TrueNAS/iKuai 风格仪表盘在浅色、深色及移动端�
   await page.mouse.move(16, 16)
   await page.waitForTimeout(500)
   await page.screenshot({
-    path: '/Users/fengshangji/.gemini/antigravity/brain/4290f325-3560-47d3-8262-9799255cae26/scratch/dashboard-dark-desktop.png',
+    path: test.info().outputPath('dashboard-dark-desktop.png'),
     fullPage: true,
   })
 
@@ -471,7 +612,7 @@ test('新版 1Panel/TrueNAS/iKuai 风格仪表盘在浅色、深色及移动端�
   await expect(page.locator('.dashboard-library__used-badge').first()).toBeVisible()
   await page.waitForTimeout(450)
   await page.screenshot({
-    path: '/Users/fengshangji/.gemini/antigravity/brain/4290f325-3560-47d3-8262-9799255cae26/scratch/dashboard-library-drawer.png',
+    path: test.info().outputPath('dashboard-library-drawer.png'),
   })
 
   // 关闭抽屉、退出编辑并在移动端视口检查自适应
@@ -481,7 +622,7 @@ test('新版 1Panel/TrueNAS/iKuai 风格仪表盘在浅色、深色及移动端�
   await page.waitForTimeout(400)
   await expect(page.locator('.dashboard-module-frame').first()).toBeVisible()
   await page.screenshot({
-    path: '/Users/fengshangji/.gemini/antigravity/brain/4290f325-3560-47d3-8262-9799255cae26/scratch/dashboard-mobile.png',
+    path: test.info().outputPath('dashboard-mobile.png'),
     fullPage: true,
   })
 
@@ -607,7 +748,7 @@ test('仪表盘快捷入口与各卡片快捷交互直达正确', async ({ page 
   // 截图包含快捷入口的页面
   await page.waitForTimeout(300)
   await page.screenshot({
-    path: '/Users/fengshangji/.gemini/antigravity/brain/4290f325-3560-47d3-8262-9799255cae26/scratch/dashboard-with-shortcuts.png',
+    path: test.info().outputPath('dashboard-with-shortcuts.png'),
     fullPage: true,
   })
 

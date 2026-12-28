@@ -14,13 +14,10 @@ describe('gridFlip', () => {
   })
 
   it('inverts moved elements and ignores the actively dragged id', () => {
-    const rafCallbacks: FrameRequestCallback[] = []
-    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
-      rafCallbacks.push(cb)
-      return 1
-    })
-
     const container = document.createElement('div')
+    Object.defineProperty(container, 'offsetWidth', { value: 1920 })
+    Object.defineProperty(container, 'offsetHeight', { value: 1080 })
+    container.getBoundingClientRect = () => ({ width: 960, height: 540 } as DOMRect)
     const itemA = document.createElement('div')
     itemA.setAttribute('data-flip-id', 'mod-a')
     itemA.getBoundingClientRect = () => ({ left: 120, top: 20, width: 100, height: 80 } as DOMRect)
@@ -29,6 +26,9 @@ describe('gridFlip', () => {
     itemB.setAttribute('data-flip-id', 'mod-b')
     itemB.getBoundingClientRect = () => ({ left: 260, top: 40, width: 100, height: 80 } as DOMRect)
 
+    const cancel = vi.fn()
+    itemA.animate = vi.fn(() => ({ cancel }) as unknown as Animation)
+    itemB.animate = vi.fn()
     container.append(itemA, itemB)
 
     const prevRects = new Map([
@@ -38,13 +38,12 @@ describe('gridFlip', () => {
 
     playFlipAnimation(container, prevRects, { ignoreId: 'mod-b', duration: 220 })
 
-    expect(itemA.style.transform).toBe('translate3d(-110px, 0px, 0)')
-    expect(itemB.style.transform).toBe('')
-
-    rafCallbacks.forEach((cb) => cb(16))
-    expect(itemA.style.transform).toBe('')
-    expect(itemA.style.transition).toContain('220ms')
-
-    vi.unstubAllGlobals()
+    expect(itemA.animate).toHaveBeenCalledWith([
+      { transformOrigin: '0 0', transform: 'translate3d(-220px, 0px, 0) scale(1, 1)' },
+      { transformOrigin: '0 0', transform: 'none' },
+    ], expect.objectContaining({ duration: 220 }))
+    expect(itemB.animate).not.toHaveBeenCalled()
+    playFlipAnimation(container, prevRects, { ignoreId: 'mod-b' })
+    expect(cancel).toHaveBeenCalledOnce()
   })
 })

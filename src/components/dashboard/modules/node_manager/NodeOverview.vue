@@ -116,8 +116,7 @@ export default defineComponent({
         trackColor: dark ? 'rgba(255, 255, 255, 0.14)' : (colors['surface-variant'] || themeColorToRgba(colors['on-surface'], 0.12)),
         valueColor: onSurface,
         labelColor: themeColorToRgba(colors['on-surface'], 0.62),
-        // 82px 的圆环里 15px 数值 + 9px 说明刚好排开，字号再大就会重叠。
-        valueSize: 15,
+        valueSize: this.onlineRate === 100 ? 13 : 15,
         labelSize: 9,
         label: '在线率',
       })
@@ -541,11 +540,6 @@ export default defineComponent({
 @media (max-width: 599px) {
   .node-overview {
     gap: 6px;
-  }
-
-  .node-overview__gauge {
-    width: 72px;
-    height: 72px;
   }
 
   .node-overview__distribution {

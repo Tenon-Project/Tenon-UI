@@ -130,10 +130,13 @@ class BrowserRealtimeClient implements RealtimeClient {
     ) return
     this.reconnecting = true
     this.reconnectAttempts += 1
+    const ceiling = Math.min(30_000, this.reconnectDelayMs * 2 ** (this.reconnectAttempts - 1))
+    const delay = Math.ceil(ceiling * (0.75 + Math.random() * 0.25))
     this.reconnectTimer = setTimeout(async () => {
       this.reconnectTimer = null
       try {
         const nextUrl = await this.urlResolver()
+        if (this.closed) return
         this.replaceSocket(new WebSocket(nextUrl))
       } catch (err) {
         console.error("WebSocket reconnect auth failed", err)
@@ -142,7 +145,7 @@ class BrowserRealtimeClient implements RealtimeClient {
         return
       }
       this.reconnecting = false
-    }, this.reconnectDelayMs)
+    }, delay)
   }
 
   private clearReconnectTimer() {

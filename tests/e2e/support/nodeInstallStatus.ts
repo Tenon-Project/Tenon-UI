@@ -139,6 +139,8 @@ export interface MockInstallNodeOptions {
   state: InstallApiState
   /** 节点客户端已经上报过：概览带系统信息与最新用量。缺省为尚未上报（接口仍返回 base_info 对象）。 */
   reported?: boolean
+  /** 自定义多核心 CPU 遥测，供状态页布局验收。 */
+  reportedCpuCores?: number[] | Record<string, number>
   /** 模拟服务端拒绝安装任务流取票（用户没有 node.edit）。 */
   denyInstallStreamTicket?: boolean
 }
@@ -200,7 +202,7 @@ export async function mockOfflineNode(page: Page, options: MockInstallNodeOption
         node_online: reported,
         node_system_info: reported ? reportedSystemInfo : null,
       },
-      usage: reported ? reportedUsage : null,
+      usage: reported ? { ...reportedUsage, cpu_core: options.reportedCpuCores ?? reportedUsage.cpu_core } : null,
     }))
   })
   await page.routeWebSocket(`**/ws/node/live/${INSTALL_NODE_UUID}/**`, (socket) => {

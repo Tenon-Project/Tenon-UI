@@ -24,8 +24,16 @@ export interface FlipPlayOptions {
   idAttribute?: string
 }
 
+import { nextTick } from 'vue'
 import { isReducedMotion } from '@/shared/motion/preference'
 import { MOTION_DURATION, MOTION_EASING } from '@/shared/motion/tokens'
+
+const running = new WeakMap<HTMLElement, Animation>()
+
+export function cancelFlip(node: HTMLElement): void {
+  running.get(node)?.cancel()
+  running.delete(node)
+}
 
 const DEFAULT_DURATION = MOTION_DURATION.enter
 const DEFAULT_EASING = MOTION_EASING.enter
@@ -75,49 +83,41 @@ export function playFlipAnimation(
     idAttribute = 'data-flip-id',
   } = options
 
-  const animatedNodes: Array<{ node: HTMLElement; dx: number; dy: number }> = []
   const nodes = container.querySelectorAll<HTMLElement>(`[${idAttribute}]`)
-
-  nodes.forEach((node) => {
+  const targets = Array.from(nodes).filter(node => {
     const id = node.getAttribute(idAttribute)
-    if (!id || (ignoreId && id === ignoreId)) return
-    const prev = prevRects.get(id)
-    if (!prev) return
+    return id && id !== ignoreId && prevRects.has(id) && typeof node.animate === 'function'
+  })
+  targets.forEach(cancelFlip)
+  const bounds = container.getBoundingClientRect()
+  const scaleX = container.offsetWidth && bounds.width ? bounds.width / container.offsetWidth : 1
+  const scaleY = container.offsetHeight && bounds.height ? bounds.height / container.offsetHeight : 1
+  const frames = targets.map(node => {
+    const prev = prevRects.get(node.getAttribute(idAttribute)!)!
     const next = node.getBoundingClientRect()
-    const dx = prev.left - next.left
-    const dy = prev.top - next.top
-    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return
-    animatedNodes.push({ node, dx, dy })
+    return {
+      node,
+      dx: (prev.left - next.left) / scaleX,
+      dy: (prev.top - next.top) / scaleY,
+      sx: next.width ? prev.width / next.width : 1,
+      sy: next.height ? prev.height / next.height : 1,
+    }
   })
+  for (const { node, dx, dy, sx, sy } of frames) {
+    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && sx === 1 && sy === 1) continue
+    const animation = node.animate([
+      { transformOrigin: '0 0', transform: `translate3d(${dx}px, ${dy}px, 0) scale(${sx}, ${sy})` },
+      { transformOrigin: '0 0', transform: 'none' },
+    ], { duration, easing })
+    running.set(node, animation)
+    animation.onfinish = () => {
+      if (running.get(node) === animation) running.delete(node)
+    }
+  }
+}
 
-  if (animatedNodes.length === 0) return
-
-  // First -> Invert：立即反向定位到旧坐标
-  animatedNodes.forEach(({ node, dx, dy }) => {
-    node.style.transition = 'none'
-    node.style.transform = `translate3d(${dx}px, ${dy}px, 0)`
-    node.style.willChange = 'transform'
-  })
-
-  // 强制一次同步回流，确保初始 transform 生效
-  void container.offsetWidth
-
-  // Play：在下一帧平滑过渡到目标槽位
-  const raf = typeof requestAnimationFrame === 'function'
-    ? requestAnimationFrame
-    : (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 16)
-
-  raf(() => {
-    animatedNodes.forEach(({ node }) => {
-      node.style.transition = `transform ${duration}ms ${easing}`
-      node.style.transform = ''
-      const cleanup = () => {
-        node.style.transition = ''
-        node.style.willChange = ''
-        node.removeEventListener('transitionend', cleanup)
-      }
-      node.addEventListener('transitionend', cleanup, { once: true })
-      setTimeout(cleanup, duration + 60)
-    })
-  })
+export function moveGridPreview(container: HTMLElement | null) {
+  const idAttribute = 'data-grid-preview'
+  const prev = captureFlipRects(container, idAttribute)
+  if (prev.size) nextTick(() => playFlipAnimation(container, prev, { idAttribute, duration: 140 }))
 }

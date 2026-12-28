@@ -357,7 +357,7 @@ export class PluginStreamClient {
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null
       void this.openOnce()
-    }, delay)
+    }, Math.ceil(delay * (0.75 + Math.random() * 0.25)))
   }
 
   private clearReconnectTimer(): void {

@@ -1,6 +1,6 @@
 <template>
   <div class="screen-editor">
-    <v-alert v-if="msg.text" :type="msg.type" density="compact" class="mb-4" closable @click:close="msg.text = ''">
+    <v-alert v-if="msg.text && !fullscreen" :type="msg.type" density="compact" class="mb-4" closable @click:close="msg.text = ''">
       {{ msg.text }}
     </v-alert>
 
@@ -20,6 +20,9 @@
 
       <teleport to="body">
         <div v-if="fullscreen" class="screen-editor-fullscreen">
+          <v-alert v-if="msg.text" class="screen-editor-feedback" :type="msg.type" density="compact" closable @click:close="msg.text = ''">
+            {{ msg.text }}
+          </v-alert>
           <div class="fullscreen-header">
             <div class="fullscreen-header__left">
               <div class="text-h6 font-weight-bold">{{ t('screen.editor.layoutEditor') }}</div>
@@ -104,7 +107,7 @@
               <v-btn size="small" color="primary" prepend-icon="mdi-content-save-outline" :loading="saving" @click="save">
                 {{ t('common.actions.save') }}
               </v-btn>
-              <v-btn size="small" variant="text" icon="mdi-close" @click="closeFullscreen" />
+              <v-btn size="small" variant="text" icon="mdi-close" :aria-label="t('common.actions.close')" :disabled="saving" @click="closeFullscreen" />
             </div>
           </div>
 
@@ -130,9 +133,7 @@
                   }"
                   type="button"
                   :title="hasModule(item) ? t('screen.editor.locateModule') : item.label"
-                  :draggable="!hasModule(item)"
-                  @dragstart="startLibraryDrag($event, item)"
-                  @dragend="endLibraryDrag"
+                  @pointerdown="startLibraryDrag($event, item)"
                   @click="handleLibraryItemClick(item)"
                 >
                   <v-icon size="18">{{ item.icon }}</v-icon>
@@ -153,9 +154,6 @@
                   }"
                   :style="canvasStyle"
                   @click.self="!previewOnly && (selectedId = '')"
-                  @dragover.prevent="onCanvasDragOver"
-                  @dragleave="onCanvasDragLeave"
-                  @drop="dropOnCanvas"
                 >
                   <div v-if="!previewOnly" class="grid-lines" :style="canvasStyle">
                     <span v-for="index in gridCellCount" :key="index"></span>
@@ -166,7 +164,7 @@
                     :style="canvasStyle"
                     aria-hidden="true"
                   >
-                    <div class="drop-ghost" :style="ghostStyle(activeGhost)">
+                    <div data-grid-preview="slot" class="drop-ghost" :style="ghostStyle(activeGhost)">
                       <span class="drop-ghost__badge">{{ activeGhost.w }} × {{ activeGhost.h }}</span>
                     </div>
                   </div>
@@ -255,12 +253,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import dialogs from '@/scripts/utils/dialogs'
 import { getScreenConfigApi, saveScreenConfigApi } from '@/shared/api/setting'
 import { getScreenDataApi } from '@/shared/api/screen'
-import { captureFlipRects, playFlipAnimation } from '@/shared/ui/gridFlip'
+import { containsPointer, useLibraryDrag } from '@/shared/ui/libraryDrag'
+import { cancelFlip, captureFlipRects, moveGridPreview, playFlipAnimation } from '@/shared/ui/gridFlip'
 import {
   clearLayoutHistory,
   createLayoutHistory,
@@ -299,8 +298,9 @@ type PreviewDataBundle = {
 type InteractionState = {
   type: 'drag' | 'resize'
   id: string
-  startX: number
-  startY: number
+  pointerId: number
+  scaleX: number
+  scaleY: number
   startClientX: number
   startClientY: number
   stepX: number
@@ -310,7 +310,6 @@ type InteractionState = {
   lastX: number
   lastY: number
   activated: boolean
-  recordedHistory: boolean
   original: ScreenLayoutModule
   baseModules: ScreenLayoutModule[]
 }
@@ -321,11 +320,10 @@ type SearchOptions = {
   anchor?: ScreenLayoutModule
   preferredDelta?: GridDelta
 }
-type PointerLikeEvent = MouseEvent | PointerEvent
+
 
 const loading = ref(true)
 const saving = ref(false)
-const dirty = ref(false)
 const history = ref<LayoutHistory<ScreenLayoutModule[]>>(createLayoutHistory<ScreenLayoutModule[]>(30))
 const canUndo = computed(() => history.value.past.length > 0)
 const canRedo = computed(() => history.value.future.length > 0)
@@ -340,12 +338,18 @@ const libraryTab = ref<ScreenModuleType>('stat')
 const selectedId = ref('')
 const canvasRef = ref<HTMLElement | null>(null)
 const interaction = ref<InteractionState | null>(null)
-const libraryDragItem = ref<ModuleDefinition | null>(null)
+const savedModules = ref(JSON.stringify(layout.value.modules))
+const dirty = computed(() => JSON.stringify(interaction.value?.baseModules ?? layout.value.modules) !== savedModules.value)
+const dragFromLibrary = useLibraryDrag()
 const libraryDropGhost = ref<DropGhostRect | null>(null)
 const fullscreen = ref(true)
 const lastValidModules = ref<ScreenLayoutModule[]>([])
-const { t, te } = useI18n()
-const sampleData = computed<PreviewDataBundle>(() => createSampleScreenData(t))
+const { t, te, tm, rt } = useI18n()
+const sampleData = computed<PreviewDataBundle>(() => createSampleScreenData(key => {
+  if (key !== 'screen.charts.sample.weekdays') return t(key)
+  const days = tm(key)
+  return Array.isArray(days) ? days.map(day => rt(day)) : t(key)
+}))
 const previewData = computed<PreviewDataBundle>(() => {
   if (dataMode.value === 'live' && liveData.value) {
     return liveData.value
@@ -360,6 +364,12 @@ const activeGhost = computed<DropGhostRect | null>(() => {
   const active = layout.value.modules.find(item => item.id === interaction.value?.id)
   if (!active) return null
   return { x: active.x, y: active.y, w: active.w, h: active.h }
+})
+
+watch(activeGhost, (next, prev) => {
+  if (next && prev && (next.x !== prev.x || next.y !== prev.y || next.w !== prev.w || next.h !== prev.h)) {
+    moveGridPreview(canvasRef.value)
+  }
 })
 
 const unwrapApiResponse = (res: any) => res?.data?.status !== undefined ? res.data : res
@@ -402,7 +412,6 @@ function undo() {
       updateLegacyFields(layout.value)
       rememberValidModules()
     })
-    dirty.value = true
   }
 }
 
@@ -416,20 +425,29 @@ function redo() {
       updateLegacyFields(layout.value)
       rememberValidModules()
     })
-    dirty.value = true
   }
 }
 
 async function closeFullscreen() {
+  cancelInteraction()
   if (dirty.value) {
     const confirmed = await dialogs.confirm(
       t('screen.editor.closeUnsavedTitle'),
       t('screen.editor.closeUnsavedText'),
       'warning',
-    )
+    ).catch(error => {
+      if (error === 'close') return false
+      throw error
+    })
     if (!confirmed) return
+    layout.value.modules = JSON.parse(savedModules.value)
+    updateLegacyFields(layout.value)
+    rememberValidModules()
   }
-  endInteraction()
+  history.value = clearLayoutHistory(history.value)
+  selectedId.value = layout.value.modules[0]?.id || ''
+  previewOnly.value = false
+  msg.value.text = ''
   fullscreen.value = false
 }
 
@@ -446,6 +464,11 @@ function handleLibraryItemClick(item: ModuleDefinition) {
 
 function handleKeydown(event: KeyboardEvent) {
   if (!fullscreen.value) return
+  if (interaction.value) {
+    if (event.key === 'Escape') cancelInteraction()
+    if (event.ctrlKey || event.metaKey) event.preventDefault()
+    return
+  }
   const mod = event.metaKey || event.ctrlKey
   if (mod && event.key.toLowerCase() === 's') {
     event.preventDefault()
@@ -492,10 +515,9 @@ function handleKeydown(event: KeyboardEvent) {
     ? clampModule({ ...current, w: current.w + delta.dx, h: current.h + delta.dy })
     : clampModule({ ...current, x: current.x + delta.dx, y: current.y + delta.dy })
   const resolved = resolveLayoutMove(layout.value.modules, current.id, candidate, delta)
-  if (resolved) {
+  if (resolved && JSON.stringify(resolved) !== JSON.stringify(layout.value.modules)) {
     recordHistory()
     applyModules(resolved)
-    dirty.value = true
   }
 }
 
@@ -555,7 +577,7 @@ function setDataMode(mode: 'live' | 'sample') {
 function togglePreviewOnly() {
   previewOnly.value = !previewOnly.value
   if (previewOnly.value) {
-    endInteraction()
+    cancelInteraction()
     libraryDropGhost.value = null
   }
 }
@@ -582,6 +604,7 @@ async function loadConfig() {
         compactLayout()
       }
       selectedId.value = layout.value.modules[0]?.id || ''
+      savedModules.value = JSON.stringify(layout.value.modules)
     } else {
       msg.value = { text: getApiMessage(res, 'screen.editor.loadConfigFailed'), type: 'error' }
     }
@@ -597,6 +620,7 @@ const hasModule = (item: ModuleDefinition) => layout.value.modules.some(module =
 
 const addModule = (item: ModuleDefinition, position: GridPosition | null = null) => {
   if (hasModule(item)) return
+  msg.value.text = ''
   const size = item.defaultSize || { w: item.type === 'stat' ? 4 : 6, h: item.type === 'stat' ? 2 : 4 }
   const module: ScreenLayoutModule = {
     id: createModuleId(item.type, item.key),
@@ -620,7 +644,6 @@ const addModule = (item: ModuleDefinition, position: GridPosition | null = null)
   }
   recordHistory()
   applyModules([...layout.value.modules, available])
-  dirty.value = true
   selectedId.value = available.id
 }
 
@@ -632,7 +655,6 @@ const removeModule = (id: string) => {
     rememberValidModules()
     selectedId.value = layout.value.modules[0]?.id || ''
   })
-  dirty.value = true
 }
 
 const resetDefault = () => {
@@ -642,18 +664,17 @@ const resetDefault = () => {
     rememberValidModules()
     selectedId.value = layout.value.modules[0]?.id || ''
   })
-  dirty.value = true
 }
 
 const compactLayout = () => {
+  const modules = compactModules(sortModules(layout.value.modules))
+  if (!isLayoutValid(modules)) {
+    msg.value = { text: t('screen.editor.noSpace'), type: 'warning' }
+    return
+  }
+  if (JSON.stringify(modules) === JSON.stringify(layout.value.modules)) return
   recordHistory()
-  runWithFlip(() => {
-    const modules = compactModules(sortModules(layout.value.modules))
-    layout.value.modules = modules
-    updateLegacyFields(layout.value)
-    rememberValidModules()
-  })
-  dirty.value = true
+  applyModules(modules)
 }
 
 const compactModules = (modules: ScreenLayoutModule[]): ScreenLayoutModule[] => {
@@ -705,6 +726,7 @@ const restoreLastValidModules = () => {
 }
 
 const save = async () => {
+  if (saving.value || interaction.value) return
   saving.value = true
   msg.value = { text: '', type: 'success' }
   try {
@@ -713,7 +735,7 @@ const save = async () => {
     if (res.status === 1) {
       layout.value = payload
       rememberValidModules()
-      dirty.value = false
+      savedModules.value = JSON.stringify(layout.value.modules)
       history.value = clearLayoutHistory(history.value)
       msg.value = { text: t('screen.editor.saveSuccess'), type: 'success' }
     } else {
@@ -735,7 +757,7 @@ const moduleStyle = (module: ScreenLayoutModule) => {
     gridRow: `${module.y + 1} / span ${module.h}`,
   }
   if (interaction.value && interaction.value.activated && interaction.value.type === 'drag' && interaction.value.id === module.id) {
-    style.transform = `translate3d(${interaction.value.offsetX}px, ${interaction.value.offsetY}px, 0) scale(1.016)`
+    style.transform = `translate3d(${interaction.value.offsetX}px, ${interaction.value.offsetY}px, 0)`
   }
   return style
 }
@@ -765,7 +787,6 @@ const normalizeSelected = () => {
   }
   recordHistory(lastValidModules.value)
   applyModules(modules)
-  dirty.value = true
 }
 
 const findNextSlot = (w: number, h: number): GridPosition => {
@@ -779,237 +800,147 @@ const findNextSlot = (w: number, h: number): GridPosition => {
   return { x: 0, y: 0 }
 }
 
-const positionFromEvent = (event: PointerEvent | DragEvent | MouseEvent): GridPosition => {
-  if (!canvasRef.value) return { x: 0, y: 0 }
-  const rect = canvasRef.value.getBoundingClientRect()
-  const logicalWidth = canvasRef.value.offsetWidth || rect.width
-  const logicalHeight = canvasRef.value.offsetHeight || rect.height
-  const localX = rect.width ? (event.clientX - rect.left) * (logicalWidth / rect.width) : 0
-  const localY = rect.height ? (event.clientY - rect.top) * (logicalHeight / rect.height) : 0
-  const trackWidth = (logicalWidth - SCREEN_GRID_GAP * (SCREEN_GRID_COLUMNS - 1)) / SCREEN_GRID_COLUMNS
-  const trackHeight = (logicalHeight - SCREEN_GRID_GAP * (SCREEN_GRID_ROWS - 1)) / SCREEN_GRID_ROWS
-  const stepX = trackWidth + SCREEN_GRID_GAP
-  const stepY = trackHeight + SCREEN_GRID_GAP
+function canvasMetrics(canvas: HTMLElement) {
+  const rect = canvas.getBoundingClientRect()
   return {
-    x: Math.min(Math.max(Math.floor(localX / stepX), 0), SCREEN_GRID_COLUMNS - 1),
-    y: Math.min(Math.max(Math.floor(localY / stepY), 0), SCREEN_GRID_ROWS - 1),
+    rect,
+    scaleX: rect.width / canvas.offsetWidth || 1,
+    scaleY: rect.height / canvas.offsetHeight || 1,
+    stepX: (canvas.clientWidth + SCREEN_GRID_GAP) / SCREEN_GRID_COLUMNS,
+    stepY: (canvas.clientHeight + SCREEN_GRID_GAP) / SCREEN_GRID_ROWS,
   }
 }
 
-const capturePointer = (event: PointerLikeEvent) => {
-  if (!(event instanceof PointerEvent)) return
-  const target = event.currentTarget
-  if (target instanceof HTMLElement) {
-    target.setPointerCapture(event.pointerId)
-  }
+function startDrag(event: PointerEvent, module: ScreenLayoutModule) {
+  startInteraction(event, module, 'drag')
 }
 
-const getCanvasStepMetrics = () => {
-  if (!canvasRef.value) return { stepX: 40, stepY: 40 }
-  const rect = canvasRef.value.getBoundingClientRect()
-  const trackWidth = (rect.width - SCREEN_GRID_GAP * (SCREEN_GRID_COLUMNS - 1)) / SCREEN_GRID_COLUMNS
-  const trackHeight = (rect.height - SCREEN_GRID_GAP * (SCREEN_GRID_ROWS - 1)) / SCREEN_GRID_ROWS
-  return {
-    stepX: Math.max(1, trackWidth + SCREEN_GRID_GAP),
-    stepY: Math.max(1, trackHeight + SCREEN_GRID_GAP),
-  }
+function startResize(event: PointerEvent, module: ScreenLayoutModule) {
+  startInteraction(event, module, 'resize')
 }
 
-const attachWindowInteraction = () => {
+function startInteraction(event: PointerEvent, module: ScreenLayoutModule, type: InteractionState['type']) {
+  if (interaction.value || !canvasRef.value || !event.isPrimary || event.button !== 0 || saving.value) return
+  const target = event.currentTarget as HTMLElement
+  const cell = target.closest<HTMLElement>('.layout-module')
+  if (cell) cancelFlip(cell)
+  selectedId.value = module.id
+  const { stepX, stepY, scaleX, scaleY } = canvasMetrics(canvasRef.value)
+  interaction.value = {
+    type, id: module.id, pointerId: event.pointerId,
+    startClientX: event.clientX, startClientY: event.clientY,
+    stepX, stepY, scaleX, scaleY,
+    offsetX: 0, offsetY: 0, lastX: 0, lastY: 0,
+    activated: false,
+    original: { ...module },
+    baseModules: layout.value.modules.map(item => ({ ...item })),
+  }
   window.addEventListener('pointermove', onPointerMove)
   window.addEventListener('pointerup', endInteraction)
-  window.addEventListener('pointercancel', endInteraction)
-  window.addEventListener('blur', endInteraction)
+  window.addEventListener('pointercancel', cancelInteraction)
+  window.addEventListener('blur', cancelInteraction)
+  event.preventDefault()
+  target.setPointerCapture(event.pointerId)
 }
 
-const detachWindowInteraction = () => {
+function detachWindowInteraction() {
   window.removeEventListener('pointermove', onPointerMove)
   window.removeEventListener('pointerup', endInteraction)
-  window.removeEventListener('pointercancel', endInteraction)
-  window.removeEventListener('blur', endInteraction)
+  window.removeEventListener('pointercancel', cancelInteraction)
+  window.removeEventListener('blur', cancelInteraction)
 }
 
-const startDrag = (event: PointerLikeEvent, module: ScreenLayoutModule) => {
-  if (interaction.value) return
-  selectedId.value = module.id
-  const pos = positionFromEvent(event)
-  const { stepX, stepY } = getCanvasStepMetrics()
-  const baseModules = layout.value.modules.map(item => ({ ...item }))
-  const original = baseModules.find(item => item.id === module.id) || module
-  interaction.value = {
-    type: 'drag',
-    id: module.id,
-    startX: pos.x,
-    startY: pos.y,
-    startClientX: event.clientX,
-    startClientY: event.clientY,
-    stepX,
-    stepY,
-    offsetX: 0,
-    offsetY: 0,
-    lastX: pos.x,
-    lastY: pos.y,
-    activated: false,
-    recordedHistory: false,
-    original: { ...original },
-    baseModules,
-  }
-  attachWindowInteraction()
-  event.preventDefault()
-  capturePointer(event)
-}
-
-const startResize = (event: PointerLikeEvent, module: ScreenLayoutModule) => {
-  if (interaction.value) return
-  selectedId.value = module.id
-  const pos = positionFromEvent(event)
-  const { stepX, stepY } = getCanvasStepMetrics()
-  const baseModules = layout.value.modules.map(item => ({ ...item }))
-  const original = baseModules.find(item => item.id === module.id) || module
-  interaction.value = {
-    type: 'resize',
-    id: module.id,
-    startX: pos.x,
-    startY: pos.y,
-    startClientX: event.clientX,
-    startClientY: event.clientY,
-    stepX,
-    stepY,
-    offsetX: 0,
-    offsetY: 0,
-    lastX: pos.x,
-    lastY: pos.y,
-    activated: true,
-    recordedHistory: false,
-    original: { ...original },
-    baseModules,
-  }
-  attachWindowInteraction()
-  event.preventDefault()
-  capturePointer(event)
-}
-
-const onPointerMove = (event: PointerEvent) => {
-  if (!interaction.value) return
+function onPointerMove(event: PointerEvent) {
   const state = interaction.value
-  const sourceModules = state.baseModules || layout.value.modules
-  const target = sourceModules.find(item => item.id === state.id)
-  if (!target) return
-
-  const rawDx = event.clientX - state.startClientX
-  const rawDy = event.clientY - state.startClientY
-
-  if (!state.activated) {
-    if (Math.hypot(rawDx, rawDy) < 4) return
-    state.activated = true
-  }
-
-  if (state.type === 'drag') {
-    const current = layout.value.modules.find(item => item.id === state.id) || state.original
-    const snappedDx = (current.x - state.original.x) * state.stepX
-    const snappedDy = (current.y - state.original.y) * state.stepY
-    state.offsetX = Math.max(-state.stepX * 0.75, Math.min(state.stepX * 0.75, rawDx - snappedDx))
-    state.offsetY = Math.max(-state.stepY * 0.75, Math.min(state.stepY * 0.75, rawDy - snappedDy))
-  }
-
-  const pos = positionFromEvent(event)
-  if (pos.x === state.lastX && pos.y === state.lastY) return
-  const dx = pos.x - state.startX
-  const dy = pos.y - state.startY
-  let next: ScreenLayoutModule
-  if (state.type === 'drag') {
-    next = clampModule({ ...target, x: state.original.x + dx, y: state.original.y + dy })
-    const resolved = resolveLayoutMove(sourceModules, target.id, next, { dx, dy })
-    if (resolved && applyModules(resolved, target.id)) {
-      if (!state.recordedHistory) {
-        recordHistory(state.baseModules)
-        state.recordedHistory = true
-      }
-      dirty.value = true
-      state.lastX = pos.x
-      state.lastY = pos.y
-      const updated = resolved.find(item => item.id === state.id)
-      if (updated) {
-        const snappedDx = (updated.x - state.original.x) * state.stepX
-        const snappedDy = (updated.y - state.original.y) * state.stepY
-        state.offsetX = Math.max(-state.stepX * 0.75, Math.min(state.stepX * 0.75, rawDx - snappedDx))
-        state.offsetY = Math.max(-state.stepY * 0.75, Math.min(state.stepY * 0.75, rawDy - snappedDy))
-      }
+  if (!state || state.pointerId !== event.pointerId) return
+  const px = event.clientX - state.startClientX
+  const py = event.clientY - state.startClientY
+  if (!state.activated && Math.hypot(px, py) < 4) return
+  state.activated = true
+  const { original, stepX, stepY } = state
+  const drag = state.type === 'drag'
+  const x = px / state.scaleX
+  const y = py / state.scaleY
+  const dx = Math.round(x / stepX)
+  const dy = Math.round(y / stepY)
+  if (dx !== state.lastX || dy !== state.lastY) {
+    state.lastX = dx
+    state.lastY = dy
+    const candidate = clampModule(drag
+      ? { ...original, x: original.x + dx, y: original.y + dy }
+      : { ...original, w: original.w + dx, h: original.h + dy })
+    const resolved = resolveLayoutMove(state.baseModules, state.id, candidate, { dx, dy })
+    if (resolved && isLayoutValid(resolved)) {
+      runWithFlip(() => { layout.value.modules = resolved }, drag ? state.id : null)
     }
-    return
-  } else {
-    next = clampModule({ ...target, w: state.original.w + dx, h: state.original.h + dy })
   }
-  const resolved = resolveLayoutMove(sourceModules, target.id, next, { dx: Math.max(0, dx), dy: Math.max(0, dy) })
-  if (resolved && applyModules(resolved)) {
-    if (!state.recordedHistory) {
-      recordHistory(state.baseModules)
-      state.recordedHistory = true
-    }
-    dirty.value = true
-    state.lastX = pos.x
-    state.lastY = pos.y
+  if (drag) {
+    const current = layout.value.modules.find(item => item.id === state.id) || original
+    const left = Math.max(0, Math.min((SCREEN_GRID_COLUMNS - original.w) * stepX, original.x * stepX + x))
+    const top = Math.max(0, Math.min((SCREEN_GRID_ROWS - original.h) * stepY, original.y * stepY + y))
+    state.offsetX = left - current.x * stepX
+    state.offsetY = top - current.y * stepY
   }
 }
 
-const endInteraction = () => {
+function cancelInteraction(event?: Event) {
+  const state = interaction.value
+  if (!state || (event instanceof PointerEvent && event.pointerId !== state.pointerId)) return
   detachWindowInteraction()
-  interaction.value = null
-}
-
-const onCanvasDragOver = (event: DragEvent) => {
-  if (previewOnly.value || !libraryDragItem.value) return
-  const item = libraryDragItem.value
-  const size = item.defaultSize || { w: item.type === 'stat' ? 4 : 6, h: item.type === 'stat' ? 2 : 4 }
-  const pos = positionFromEvent(event)
-  const candidate = clampModule({
-    id: createModuleId(item.type, item.key),
-    type: item.type,
-    key: item.key,
-    x: pos.x,
-    y: pos.y,
-    w: size.w,
-    h: size.h,
+  runWithFlip(() => {
+    interaction.value = null
+    layout.value.modules = state.baseModules
   })
-  const available = findNearestAvailable(candidate, null)
-  if (available) {
-    libraryDropGhost.value = { x: available.x, y: available.y, w: available.w, h: available.h }
-  }
 }
 
-const onCanvasDragLeave = (event: DragEvent) => {
-  if (!canvasRef.value?.contains(event.relatedTarget as Node | null)) {
+function endInteraction(event: PointerEvent) {
+  const state = interaction.value
+  if (!state || state.pointerId !== event.pointerId) return
+  detachWindowInteraction()
+  const rect = state.type === 'drag' && state.activated ? captureFlipRects(canvasRef.value).get(state.id) : null
+  interaction.value = null
+  if (rect) nextTick(() => playFlipAnimation(canvasRef.value, new Map([[state.id, rect]])))
+  if (JSON.stringify(state.baseModules) === JSON.stringify(layout.value.modules)) return
+  recordHistory(state.baseModules)
+  updateLegacyFields(layout.value)
+  rememberValidModules()
+}
+
+function startLibraryDrag(event: PointerEvent, item: ModuleDefinition) {
+  const canvas = canvasRef.value
+  if (!canvas || hasModule(item) || previewOnly.value || saving.value) return
+  const size = item.defaultSize || { w: item.type === 'stat' ? 4 : 6, h: item.type === 'stat' ? 2 : 4 }
+  let lastCell = ''
+  const preview = (point: PointerEvent) => {
+    if (!containsPointer(canvas, point)) {
+      lastCell = ''
+      libraryDropGhost.value = null
+      return
+    }
+    const { rect, scaleX, scaleY, stepX, stepY } = canvasMetrics(canvas)
+    const x = Math.floor(((point.clientX - rect.left) / scaleX - canvas.clientLeft) / stepX)
+    const y = Math.floor(((point.clientY - rect.top) / scaleY - canvas.clientTop) / stepY)
+    const key = x + ':' + y
+    if (key === lastCell) return
+    lastCell = key
+    libraryDropGhost.value = findNearestAvailable(clampModule({
+      id: createModuleId(item.type, item.key), type: item.type, key: item.key,
+      x, y, w: size.w, h: size.h,
+    }))
+  }
+  dragFromLibrary(event, preview, async point => {
+    if (point) preview(point)
+    const slot = libraryDropGhost.value
     libraryDropGhost.value = null
-  }
-}
-
-const dropOnCanvas = (event: DragEvent) => {
-  libraryDropGhost.value = null
-  libraryDragItem.value = null
-  if (previewOnly.value) return
-  const transfer = event.dataTransfer
-  if (!transfer) return
-  const raw = transfer.getData('application/json')
-  if (!raw) return
-  try {
-    const item = JSON.parse(raw)
-    const pos = positionFromEvent(event)
-    addModule(item, pos)
-  } catch {}
-}
-
-const startLibraryDrag = (event: DragEvent, item: ModuleDefinition) => {
-  if (hasModule(item)) return
-  const transfer = event.dataTransfer
-  if (!transfer) return
-  libraryDragItem.value = item
-  transfer.setData('application/json', JSON.stringify(item))
-  transfer.effectAllowed = 'copy'
-}
-
-const endLibraryDrag = () => {
-  libraryDragItem.value = null
-  libraryDropGhost.value = null
+    if (!point || previewOnly.value || !containsPointer(canvas, point)) return null
+    if (!slot) {
+      msg.value = { text: t('screen.editor.noSpace'), type: 'warning' }
+      return null
+    }
+    addModule(item, slot)
+    await nextTick()
+    return canvas.querySelector<HTMLElement>('.layout-module.active')?.getBoundingClientRect() || null
+  })
 }
 
 const overlaps = (a: ScreenLayoutModule, b: ScreenLayoutModule) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
@@ -1078,13 +1009,9 @@ const findNearestAvailable = (module: ScreenLayoutModule, ignoreId: string | nul
 
   ;(options.seeds || []).forEach(addCandidate)
   addCandidate(module)
-  for (let radius = 1; radius < SCREEN_GRID_COLUMNS + SCREEN_GRID_ROWS; radius++) {
-    for (let dy = -radius; dy <= radius; dy++) {
-      for (let dx = -radius; dx <= radius; dx++) {
-        if (Math.abs(dx) !== radius && Math.abs(dy) !== radius) continue
-        addCandidate({ ...module, x: module.x + dx, y: module.y + dy })
-        ;(options.seeds || []).forEach(seed => addCandidate({ ...module, x: seed.x + dx, y: seed.y + dy }))
-      }
+  for (let y = 0; y <= SCREEN_GRID_ROWS - module.h; y++) {
+    for (let x = 0; x <= SCREEN_GRID_COLUMNS - module.w; x++) {
+      addCandidate({ ...module, x, y })
     }
   }
   return candidates
@@ -1193,11 +1120,19 @@ const resolveLayoutMove = (sourceModules: ScreenLayoutModule[], movingId: string
 .screen-editor-fullscreen {
   position: fixed;
   inset: 0;
-  z-index: 2600;
+  z-index: 1990;
   display: flex;
   flex-direction: column;
   background: rgb(var(--v-theme-background));
   color: rgb(var(--v-theme-on-background));
+}
+
+.screen-editor-feedback {
+  position: absolute;
+  z-index: 12;
+  top: 76px;
+  left: 50%;
+  transform: translateX(-50%);
 }
 
 .fullscreen-header {
@@ -1297,6 +1232,8 @@ const resolveLayoutMove = (sourceModules: ScreenLayoutModule[], movingId: string
 }
 
 .module-option {
+  touch-action: pan-y;
+  user-select: none;
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr) 16px;
   align-items: center;
@@ -1418,14 +1355,13 @@ const resolveLayoutMove = (sourceModules: ScreenLayoutModule[], movingId: string
   z-index: 2;
   cursor: grab;
   pointer-events: auto;
-  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
+  touch-action: none;
 }
 
 .layout-module--preview-only {
   cursor: default;
 }
 
-.layout-module-move,
 .layout-module-enter-active,
 .layout-module-leave-active {
   transition:

@@ -26,12 +26,12 @@ export default defineComponent({
       default: false,
     },
   },
-  emits: ['add', 'feedback', 'close'],
+  emits: ['drag-module', 'add', 'feedback', 'close'],
   data() {
     return {
       search: '',
       category: 'all',
-      draggingModuleType: '',
+
     }
   },
   computed: {
@@ -97,16 +97,6 @@ export default defineComponent({
       }
       this.$emit('add', this.createModuleItem(definition, slot))
     },
-    startDrag(definition, event) {
-      this.draggingModuleType = definition.moduleType
-      const payload = JSON.stringify({ moduleType: definition.moduleType })
-      event.dataTransfer.effectAllowed = 'copy'
-      event.dataTransfer.setData('application/x-dashboard-module', payload)
-      event.dataTransfer.setData('text/plain', definitionTitle(definition))
-    },
-    endDrag() {
-      this.draggingModuleType = ''
-    },
     colorFor(definition) {
       return definitionColor(definition)
     },
@@ -171,14 +161,11 @@ export default defineComponent({
         :key="module.moduleType"
         class="dashboard-library__item"
         :class="{
-          'dashboard-library__item--dragging': draggingModuleType === module.moduleType,
           'dashboard-library__item--used': usedTypes.has(module.moduleType),
         }"
         type="button"
-        draggable="true"
         @click="addModule(module)"
-        @dragstart="startDrag(module, $event)"
-        @dragend="endDrag"
+        @pointerdown="$emit('drag-module', $event, module)"
       >
         <span class="dashboard-library__icon" :class="`dashboard-library__icon--${colorFor(module)}`">
           <v-icon :icon="iconFor(module)" size="19" />
@@ -266,6 +253,8 @@ export default defineComponent({
 }
 
 .dashboard-library__item {
+  touch-action: pan-y;
+  user-select: none;
   position: relative;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -303,11 +292,6 @@ export default defineComponent({
   background: rgba(var(--v-theme-primary), 0.06);
 }
 
-.dashboard-library__item--dragging {
-  border-color: rgba(var(--v-theme-primary), 0.45);
-  background: rgba(var(--v-theme-primary), 0.1);
-  opacity: 0.72;
-}
 
 .dashboard-library__item:hover::before {
   opacity: 1;

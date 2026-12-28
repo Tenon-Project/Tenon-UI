@@ -2,6 +2,7 @@
 // @ts-nocheck
 import StateIllustration from '@/components/common/StateIllustration.vue'
 import { defineComponent } from 'vue'
+import { useLibraryDrag } from '@/shared/ui/libraryDrag'
 import {
   activateDashboardConfigApi,
   createDashboardConfigApi,
@@ -95,6 +96,7 @@ interface LayoutRepairOptions {
 }
 
 interface CanvasDropPayload {
+  modules?: DashboardLayoutItem[]
   moduleType?: string
   slot?: {
     x: number
@@ -117,6 +119,9 @@ function fallbackErrorMessage(error: unknown, fallback: string): string {
 
 export default defineComponent({
   name: 'CustomDashboard',
+  setup() {
+    return { dragFromLibrary: useLibraryDrag() }
+  },
   components: {
     StateIllustration,
     DashboardCanvas,
@@ -134,6 +139,7 @@ export default defineComponent({
       previewMode: 'live' as 'live' | 'sample',
       libraryOpen: false,
       inspectorOpen: false,
+      draggingModuleType: '',
       dirty: false,
       configs: [] as DashboardConfig[],
       activeConfig: null as DashboardConfig | null,
@@ -163,6 +169,9 @@ export default defineComponent({
     }
   },
   computed: {
+    libraryDrag() {
+      return this.libraryOpen ? this.draggingModuleType : ''
+    },
     layout() {
       return this.activeConfig?.layout || { modules: [] }
     },
@@ -224,6 +233,9 @@ export default defineComponent({
     document.body.classList.remove('dashboard-layout-editing')
   },
   watch: {
+    libraryOpen(value) {
+      if (!value) this.draggingModuleType = ''
+    },
     editMode(value) {
       document.body.classList.toggle('dashboard-layout-editing', Boolean(value))
     },
@@ -399,7 +411,10 @@ export default defineComponent({
         this.$t('screen.editor.discardConfirmTitle'),
         this.$t('screen.editor.discardConfirmText'),
         'warning',
-      )
+      ).catch(error => {
+        if (error === 'close') return false
+        throw error
+      })
       if (!confirmed) return
       this.setLayout(JSON.parse(JSON.stringify(this.savedLayoutSnapshot)), false)
       this.selectedId = ''
@@ -417,7 +432,9 @@ export default defineComponent({
         ...this.activeConfig,
         layout: result.layout,
       }
-      if (markDirty && !this.initializing) this.dirty = true
+      if (markDirty && !this.initializing) {
+        this.dirty = JSON.stringify(result.layout) !== JSON.stringify(this.savedLayoutSnapshot)
+      }
     },
     handleCanvasLayout(layout: DashboardLayout): void {
       const result = this.validatedLayout(layout)
@@ -430,10 +447,10 @@ export default defineComponent({
       }
       this.setLayout(result.layout, this.editMode && !this.initializing)
     },
-    addModule(item: DashboardLayoutItem): void {
+    addModule(item: DashboardLayoutItem, modules = this.layout.modules): void {
       const result = this.validatedLayout({
         ...this.layout,
-        modules: [...(this.layout.modules || []), item],
+        modules: [...(modules || []), item],
       })
       if (result.error) {
         this.showFeedback(result.error, 'warning')
@@ -444,7 +461,20 @@ export default defineComponent({
       this.selectedId = item.id
       this.showFeedback(this.$t('dashboard.customizer.feedback.moduleAdded'), 'info')
     },
+    startLibraryDrag(event: PointerEvent, definition: DashboardLayoutDefinition) {
+      const canvas = this.$refs.dashboardCanvas
+      if (!canvas) return
+      this.dragFromLibrary(event, point => {
+        this.draggingModuleType = definition.moduleType
+        canvas.previewLibraryDrop(point, definition)
+      }, point => {
+        this.draggingModuleType = ''
+        return canvas.finishLibraryDrop(point, definition)
+      })
+    },
     addModuleFromCanvasDrop(payload: CanvasDropPayload): void {
+      this.draggingModuleType = ''
+      this.libraryOpen = false
       const definition = this.modules.find(item => item.moduleType === payload?.moduleType)
       if (!definition || !payload?.slot) {
         this.showFeedback(this.$t('dashboard.customizer.feedback.moduleUnavailable'), 'warning')
@@ -469,7 +499,7 @@ export default defineComponent({
         },
         dataConfig: {},
         hidden: false,
-      })
+      }, payload.modules)
     },
     removeModule(itemId: string): void {
       this.recordHistory()
@@ -497,9 +527,10 @@ export default defineComponent({
       const modules = this.layout.modules || []
       const current = modules.find(item => item.id === nextItem.id)
       if (!current) return
-      this.recordHistory()
       const layoutChanged = ['x', 'y', 'w', 'h'].some(key => Number(current[key]) !== Number(nextItem[key]))
       if (!layoutChanged) {
+        if (JSON.stringify(current) === JSON.stringify(nextItem)) return
+        this.recordHistory()
         this.setLayout({
           ...this.layout,
           modules: modules.map(item => item.id === nextItem.id ? nextItem : item),
@@ -516,6 +547,7 @@ export default defineComponent({
           dy: Number(nextItem.y || 0) - Number(current.y || 0),
         },
         this.modules,
+        { swapOnContact: true },
       )
       if (!resolved) {
         this.showFeedback(this.$t('dashboard.customizer.feedback.noSpaceAdjust'), 'warning')
@@ -526,10 +558,12 @@ export default defineComponent({
         this.showFeedback(validation.message, 'warning')
         return
       }
+      if (JSON.stringify(resolved) === JSON.stringify(modules)) return
+      this.recordHistory()
       this.setLayout({ ...this.layout, modules: resolved })
     },
     async saveDashboard() {
-      if (!this.activeConfig?.id) return
+      if (this.saving || !this.activeConfig?.id) return
       const repaired = this.validatedLayout(this.layout)
       if (repaired.error) {
         this.showFeedback(repaired.error, 'warning')
@@ -1019,7 +1053,7 @@ export default defineComponent({
         </nav>
 
         <button
-          v-if="editMode && (libraryOpen || inspectorOpen)"
+          v-if="editMode && !libraryDrag && (libraryOpen || inspectorOpen)"
           class="custom-dashboard__panel-scrim"
           type="button"
           aria-label="关闭编辑面板"
@@ -1032,6 +1066,8 @@ export default defineComponent({
           :closable="true"
           :modules="modules"
           :layout="layout"
+          :class="{ 'custom-dashboard__editor-panel--dragging': libraryDrag }"
+          @drag-module="startLibraryDrag"
           @add="addModule"
           @close="libraryOpen = false"
           @feedback="showFeedback"
@@ -1059,6 +1095,7 @@ export default defineComponent({
             :module-data="moduleData"
             :edit-mode="editMode"
             :preview-mode="previewMode"
+            ref="dashboardCanvas"
             :selected-id="selectedId"
             :live-paused="livePaused"
             @update-layout="handleCanvasLayout"
@@ -1210,6 +1247,13 @@ export default defineComponent({
   max-height: calc(100vh - 92px);
   overflow: auto;
   animation: inspector-slide-in 0.18s ease both;
+}
+
+.custom-dashboard__editor-panel--dragging {
+  pointer-events: none;
+  opacity: 0;
+  animation: none;
+  transition: opacity 140ms ease;
 }
 
 .custom-dashboard__canvas {

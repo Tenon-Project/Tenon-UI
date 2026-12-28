@@ -2,12 +2,14 @@
 // @ts-nocheck
 import StateIllustration from '@/components/common/StateIllustration.vue'
 import { defineComponent } from 'vue'
+import { containsPointer } from '@/shared/ui/libraryDrag'
 import {
   DEFAULT_GRID,
   GRID_COLUMNS,
   GRID_MAX_ROWS,
   clampItemToGrid,
   findOpenSlot,
+  makeRoomForDrop,
   layoutGeometrySignature,
   layoutRenderSignature,
   repairLayout,
@@ -16,8 +18,8 @@ import {
   toInt,
 } from '@/modules/dashboard/layout'
 import { buildDashboardSampleData, isDashboardModuleDataEmpty } from '@/modules/dashboard/sampleData'
-import { captureFlipRects, playFlipAnimation } from '@/shared/ui/gridFlip'
-import { staggerCardsEnter } from '@/shared/motion/animePresets'
+import { cancelFlip, captureFlipRects, moveGridPreview, playFlipAnimation } from '@/shared/ui/gridFlip'
+import { MOTION_STAGGER } from '@/shared/motion/tokens'
 import DashboardModuleFrame from './DashboardModuleFrame.vue'
 import { visibleDashboardModules } from '@/modules/dashboard/visibleLayout'
 
@@ -70,11 +72,7 @@ export default defineComponent({
       syncingRenderLayout: false,
       dropPreview: null,
       sampleCache: {},
-      initialStaggerPlayed: false,
     }
-  },
-  mounted() {
-    this.playInitialCardEntrance()
   },
   watch: {
     layout: {
@@ -90,8 +88,14 @@ export default defineComponent({
         this.syncRenderLayout()
       },
     },
+    activeGhost(next, previous) {
+      if (next && previous && (next.x !== previous.x || next.y !== previous.y || next.w !== previous.w || next.h !== previous.h)) {
+        moveGridPreview(this.$refs.canvas)
+      }
+    },
     editMode(val) {
       if (!val) {
+        this.cancelInteraction()
         this.dropPreview = null
       }
     },
@@ -102,7 +106,7 @@ export default defineComponent({
     },
     visibleModules() {
       const modules = Array.isArray(this.renderLayout?.modules) ? this.renderLayout.modules : []
-      return this.editMode ? modules : visibleDashboardModules(modules, this.modules, this.moduleData)
+      return this.editMode ? (this.dropPreview?.modules || modules) : visibleDashboardModules(modules, this.modules, this.moduleData)
     },
     moduleMap() {
       return this.modules.reduce((result, item) => {
@@ -162,17 +166,6 @@ export default defineComponent({
     this.detachInteraction()
   },
   methods: {
-    playInitialCardEntrance() {
-      if (this.initialStaggerPlayed || this.editMode) return
-      this.$nextTick(() => {
-        const container = this.$refs.canvasRef
-        if (!(container instanceof HTMLElement)) return
-        const cells = container.querySelectorAll('.dashboard-canvas__cell')
-        if (cells.length === 0) return
-        this.initialStaggerPlayed = true
-        staggerCardsEnter(cells)
-      })
-    },
     definitionFor(item) {
       return this.moduleMap[item.moduleType] || null
     },
@@ -215,9 +208,10 @@ export default defineComponent({
     isItemBeingResized(item) {
       return Boolean(this.interaction && this.interaction.activated && this.interaction.type === 'resize' && this.interaction.itemId === item.id)
     },
-    styleFor(item) {
+    styleFor(item, index) {
       const mobileHeight = this.mobileHeightFor(item)
       const style = {
+        '--entrance-delay': this.editMode ? '0ms' : `${Math.min(index * MOTION_STAGGER.step, MOTION_STAGGER.cap)}ms`,
         gridColumn: `${item.x + 1} / span ${item.w}`,
         gridRow: `${item.y + 1} / span ${item.h}`,
         '--dashboard-mobile-min-height': `${mobileHeight}px`,
@@ -225,7 +219,7 @@ export default defineComponent({
       if (this.isItemBeingDragged(item)) {
         const ox = this.interaction.offsetX || 0
         const oy = this.interaction.offsetY || 0
-        style.transform = `translate3d(${ox}px, ${oy}px, 0) scale(1.015)`
+        style.transform = `translate3d(${ox}px, ${oy}px, 0)`
       }
       return style
     },
@@ -246,15 +240,8 @@ export default defineComponent({
       const currentSignature = layoutRenderSignature(this.renderLayout)
       const nextSignature = layoutRenderSignature(next)
       if (currentSignature !== nextSignature) {
-        const shouldAnimate = this.editMode && Boolean(this.$refs.canvas) && (this.renderLayout?.modules?.length || 0) > 0
-        const prevRects = shouldAnimate ? captureFlipRects(this.$refs.canvas) : null
-        this.renderLayout = next
-        if (prevRects && prevRects.size > 0) {
-          const ignoreId = this.interaction?.type === 'move' ? this.interaction.itemId : null
-          this.$nextTick(() => {
-            playFlipAnimation(this.$refs.canvas, prevRects, { ignoreId })
-          })
-        }
+        if (this.interaction) this.cancelInteraction()
+        this.applyLayout(next)
       }
       if (result.repaired && layoutGeometrySignature(this.layout) !== layoutGeometrySignature(next)) {
         this.syncingRenderLayout = true
@@ -267,87 +254,80 @@ export default defineComponent({
     copyModules() {
       return (this.renderLayout?.modules || []).map(item => ({ ...item }))
     },
-    emitModules(modules) {
-      const result = repairLayout({ ...this.renderLayout, modules }, this.modules)
-      if (!result.layout) {
-        this.$emit('feedback', result.error || this.$t('dashboard.customizer.feedback.invalidLayoutAdjust'))
-        return false
-      }
+    applyLayout(layout) {
       const prevRects = this.editMode ? captureFlipRects(this.$refs.canvas) : null
-      this.renderLayout = result.layout
+      this.renderLayout = layout
       if (prevRects && prevRects.size > 0) {
         const ignoreId = this.interaction?.type === 'move' ? this.interaction.itemId : null
         this.$nextTick(() => {
           playFlipAnimation(this.$refs.canvas, prevRects, { ignoreId })
         })
       }
-      this.$emit('update-layout', {
-        ...result.layout,
-        modules: result.layout.modules.map(item => ({ ...item })),
-      })
-      return true
     },
     cellMetrics() {
-      const rect = this.$refs.canvas.getBoundingClientRect()
+      const canvas = this.$refs.canvas
+      const bounds = canvas.getBoundingClientRect()
+      const css = getComputedStyle(canvas)
+      const left = parseFloat(css.paddingLeft) || 0
+      const top = parseFloat(css.paddingTop) || 0
+      const rect = {
+        left: bounds.left + canvas.clientLeft + left,
+        top: bounds.top + canvas.clientTop + top,
+        width: canvas.clientWidth - left - (parseFloat(css.paddingRight) || 0),
+      }
       const gap = Number(this.grid.gap || 10)
       const cellWidth = (rect.width - gap * 11) / 12
       const cellHeight = Number(this.grid.rowHeight || 72)
       return { rect, gap, cellWidth, cellHeight }
     },
-    eventToGridPosition(event, size = { w: 1, h: 1 }) {
-      const { rect, gap, cellWidth, cellHeight } = this.cellMetrics()
-      const unitWidth = cellWidth + gap
-      const unitHeight = cellHeight + gap
-      const x = Math.max(0, Math.min(GRID_COLUMNS - size.w, Math.floor((event.clientX - rect.left - gap) / unitWidth)))
-      const y = Math.max(0, Math.min(GRID_MAX_ROWS - size.h, Math.floor((event.clientY - rect.top - gap) / unitHeight)))
-      return { x, y }
+    setDropPreview(next) {
+      if (!next && !this.dropPreview) return
+      const canvas = this.$refs.canvas
+      const previous = captureFlipRects(canvas)
+      this.dropPreview = next
+      this.$nextTick(() => playFlipAnimation(canvas, previous))
     },
-    droppedModuleDefinition(event) {
-      const raw = event.dataTransfer?.getData('application/x-dashboard-module')
-      if (!raw) return null
-      try {
-        const payload = JSON.parse(raw)
-        return this.moduleMap[payload.moduleType] || null
-      } catch {
-        return null
-      }
-    },
-    onDragOver(event) {
-      if (!this.editMode) return
-      if (!event.dataTransfer?.types?.includes('application/x-dashboard-module')) return
-      event.preventDefault()
-      event.dataTransfer.dropEffect = 'copy'
-      const defaultW = 4
-      const defaultH = 3
-      const preferred = this.eventToGridPosition(event, { w: defaultW, h: defaultH })
-      const slot = findOpenSlot(defaultW, defaultH, this.renderLayout?.modules || [], preferred)
-      if (slot) {
-        this.dropPreview = { x: slot.x, y: slot.y, w: defaultW, h: defaultH }
-      }
-    },
-    onDragLeave(event) {
-      if (!this.$refs.canvas?.contains(event.relatedTarget)) {
-        this.dropPreview = null
-      }
-    },
-    onDrop(event) {
-      this.dropPreview = null
-      if (!this.editMode) return
-      const definition = this.droppedModuleDefinition(event)
-      if (!definition) return
-      event.preventDefault()
-      const sized = clampItemToGrid({
-        moduleType: definition.moduleType,
-        w: definition.layoutConstraints?.defaultW,
-        h: definition.layoutConstraints?.defaultH,
-      }, definition.layoutConstraints || {})
-      const preferred = this.eventToGridPosition(event, { w: sized.w, h: sized.h })
-      const slot = findOpenSlot(sized.w, sized.h, this.renderLayout?.modules || [], preferred)
-      if (!slot) {
-        this.$emit('feedback', this.$t('dashboard.customizer.feedback.noSpaceAdd'))
+    previewLibraryDrop(event, definition) {
+      if (!this.editMode || !containsPointer(this.$refs.canvas, event)) {
+        this.setDropPreview(null)
         return
       }
-      this.$emit('add-module', { moduleType: definition.moduleType, slot, size: { w: sized.w, h: sized.h } })
+      const constraints = definition.layoutConstraints || {}
+      const { w, h } = clampItemToGrid({
+        moduleType: definition.moduleType,
+        w: constraints.defaultW,
+        h: constraints.defaultH,
+      }, constraints)
+      const { rect, gap, cellWidth, cellHeight } = this.cellMetrics()
+      const x = Math.max(0, Math.min(GRID_COLUMNS - w, Math.round((event.clientX - rect.left) / (cellWidth + gap) - w / 2)))
+      const y = Math.max(0, Math.min(GRID_MAX_ROWS - h, Math.round((event.clientY - rect.top) / (cellHeight + gap) - h / 2)))
+      if (this.dropPreview?.preferredX === x && this.dropPreview?.preferredY === y) return
+      const base = this.renderLayout.modules
+      const slot = { x, y, w, h }
+      const mobile = getComputedStyle(this.$refs.canvas).display === 'flex'
+      const shifted = mobile ? null : makeRoomForDrop(base, slot)
+      const available = shifted ? slot : findOpenSlot(w, h, base, slot)
+      this.setDropPreview(available ? {
+        ...available, w, h, preferredX: x, preferredY: y, modules: shifted || base,
+      } : null)
+    },
+    async finishLibraryDrop(event, definition) {
+      if (!event || !this.editMode || !containsPointer(this.$refs.canvas, event)) {
+        this.setDropPreview(null)
+        return null
+      }
+      this.previewLibraryDrop(event, definition)
+      const slot = this.dropPreview
+      if (!slot) {
+        this.$emit('feedback', this.$t('dashboard.customizer.feedback.noSpaceAdd'))
+        return null
+      }
+      this.dropPreview = null
+      this.$emit('add-module', { moduleType: definition.moduleType, modules: slot.modules, slot, size: { w: slot.w, h: slot.h } })
+      await this.$nextTick()
+      const added = this.$refs.canvas?.querySelector('.dashboard-canvas__cell:last-child')
+      added?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+      return added?.getBoundingClientRect() || null
     },
     startMove(item, event) {
       if (!this.editMode) return
@@ -363,49 +343,104 @@ export default defineComponent({
       this.startInteraction('resize', item, event, payload?.direction || 'se')
     },
     startInteraction(type, item, event, resizeDirection = 'se') {
-      if (this.interaction) {
-        this.onPointerUp()
-      }
+      if (this.interaction || event.button !== 0 || event.isPrimary === false) return
+      const cell = event.currentTarget?.closest('.dashboard-canvas__cell')
+      if (cell) cancelFlip(cell)
       const metrics = this.cellMetrics()
+      const mobile = getComputedStyle(this.$refs.canvas).display === 'flex'
+      const cells = mobile ? Array.from(this.$refs.canvas.querySelectorAll('.dashboard-canvas__cell')) : []
+      const scrollHost = this.scrollHost()
       const baseModules = this.copyModules()
       const origin = baseModules.find(module => module.id === item.id) || item
       this.interaction = {
         type,
         itemId: item.id,
+        scrollHost,
+        scrollLimit: scrollHost ? scrollHost.scrollHeight - scrollHost.clientHeight : 0,
+        mobile,
+        mobileIndex: cells.indexOf(cell),
+        mobileTops: cells.map(node => node.offsetTop),
+        mobileHeights: cells.map(node => node.offsetHeight),
+        pointerId: event.pointerId,
+        clientX: event.clientX,
+        clientY: event.clientY,
         startX: event.clientX,
         startY: event.clientY,
         origin: { ...origin },
         resizeDirection,
         metrics,
         baseModules,
+        lastRow: Math.max(...baseModules.map(module => module.y + module.h)),
         lastDeltaCols: 0,
         lastDeltaRows: 0,
         offsetX: 0,
         offsetY: 0,
         activated: type === 'resize',
-        notifiedStart: false,
+        baseLayout: this.renderLayout,
       }
-      window.addEventListener('pointermove', this.onPointerMove)
-      window.addEventListener('pointerup', this.onPointerUp, { once: true })
-      window.addEventListener('pointercancel', this.onPointerUp, { once: true })
-      window.addEventListener('mousemove', this.onPointerMove)
-      window.addEventListener('mouseup', this.onPointerUp, { once: true })
-      window.addEventListener('blur', this.onPointerUp, { once: true })
+      if (event.pointerId !== undefined) {
+        window.addEventListener('pointermove', this.onPointerMove)
+        window.addEventListener('pointerup', this.onPointerUp)
+        window.addEventListener('pointercancel', this.cancelInteraction)
+      } else {
+        window.addEventListener('mousemove', this.onPointerMove)
+        window.addEventListener('mouseup', this.onPointerUp)
+      }
+      window.addEventListener('keydown', this.onInteractionKey)
+      window.addEventListener('scroll', this.onCanvasScroll, true)
+      window.addEventListener('blur', this.cancelInteraction)
       event.preventDefault()
       if (event.pointerId !== undefined) {
         event.currentTarget?.setPointerCapture?.(event.pointerId)
       }
     },
+    scrollHost() {
+      let node = this.$refs.canvas.parentElement
+      while (node && node !== document.body) {
+        if (/(auto|scroll)/.test(getComputedStyle(node).overflowY) && node.scrollHeight > node.clientHeight) return node
+        node = node.parentElement
+      }
+      return document.scrollingElement
+    },
+    scrollAtEdge() {
+      const drag = this.interaction
+      if (!drag?.activated || !drag.scrollHost) return
+      drag.frame = null
+      const host = drag.scrollHost
+      const bounds = host === document.scrollingElement ? { top: 0, bottom: window.innerHeight } : host.getBoundingClientRect()
+      const top = Math.max(0, bounds.top)
+      const bottom = Math.min(window.innerHeight, bounds.bottom)
+      const edge = 54
+      const distance = drag.clientY < top + edge
+        ? drag.clientY - top - edge
+        : Math.max(0, drag.clientY - bottom + edge)
+      if (!distance) return
+      const previous = host.scrollTop
+      const step = Math.sign(distance) * Math.ceil(Math.min(16, Math.abs(distance) / 3))
+      host.scrollTop = step > 0 ? Math.max(previous, Math.min(drag.scrollLimit, previous + step)) : previous + step
+      if (host.scrollTop !== previous) drag.frame = requestAnimationFrame(this.scrollAtEdge)
+    },
     detachInteraction() {
+      if (this.interaction?.frame != null) cancelAnimationFrame(this.interaction.frame)
       window.removeEventListener('pointermove', this.onPointerMove)
       window.removeEventListener('pointerup', this.onPointerUp)
-      window.removeEventListener('pointercancel', this.onPointerUp)
+      window.removeEventListener('pointercancel', this.cancelInteraction)
       window.removeEventListener('mousemove', this.onPointerMove)
       window.removeEventListener('mouseup', this.onPointerUp)
-      window.removeEventListener('blur', this.onPointerUp)
+      window.removeEventListener('keydown', this.onInteractionKey)
+      window.removeEventListener('scroll', this.onCanvasScroll, true)
+      window.removeEventListener('blur', this.cancelInteraction)
+    },
+    onInteractionKey(event) {
+      if (event.key === 'Escape') this.cancelInteraction()
+    },
+    onCanvasScroll() {
+      if (this.interaction?.activated) this.onPointerMove(this.interaction)
     },
     onPointerMove(event) {
-      if (!this.interaction) return
+      if (!this.interaction || event.pointerId !== this.interaction.pointerId) return
+      this.interaction.clientX = event.clientX
+      this.interaction.clientY = event.clientY
       if (event.buttons !== undefined && event.buttons === 0) {
         this.onPointerUp()
         return
@@ -413,8 +448,12 @@ export default defineComponent({
       const { type, origin, metrics, itemId } = this.interaction
       const unitWidth = metrics.cellWidth + metrics.gap
       const unitHeight = metrics.cellHeight + metrics.gap
-      const rawDx = event.clientX - this.interaction.startX
-      const rawDy = event.clientY - this.interaction.startY
+      const { rect } = this.cellMetrics()
+      const dx = event.clientX - this.interaction.startX + metrics.rect.left - rect.left
+      const dy = event.clientY - this.interaction.startY + metrics.rect.top - rect.top
+      const rawDx = type === 'move' ? Math.max(-origin.x * unitWidth, Math.min((GRID_COLUMNS - origin.x - origin.w) * unitWidth, dx)) : dx
+      const maxRow = Math.min(this.interaction.lastRow, GRID_MAX_ROWS - origin.h)
+      const rawDy = type === 'move' ? Math.max(-origin.y * unitHeight, Math.min((maxRow - origin.y) * unitHeight, dy)) : dy
 
       if (!this.interaction.activated) {
         if (Math.hypot(rawDx, rawDy) < 4) {
@@ -424,6 +463,13 @@ export default defineComponent({
         this.$emit('select', itemId)
       }
 
+      if (this.interaction.frame == null && event !== this.interaction) {
+        this.interaction.frame = requestAnimationFrame(this.scrollAtEdge)
+      }
+      if (this.interaction.mobile && type === 'move') {
+        this.moveMobile(dy)
+        return
+      }
       const deltaCols = Math.round(rawDx / unitWidth)
       const deltaRows = Math.round(rawDy / unitHeight)
 
@@ -431,8 +477,8 @@ export default defineComponent({
         const currentItem = (this.renderLayout?.modules || []).find(m => m.id === itemId) || origin
         const snappedDx = (toInt(currentItem.x, 0) - toInt(origin.x, 0)) * unitWidth
         const snappedDy = (toInt(currentItem.y, 0) - toInt(origin.y, 0)) * unitHeight
-        this.interaction.offsetX = Math.max(-unitWidth * 0.65, Math.min(unitWidth * 0.65, rawDx - snappedDx))
-        this.interaction.offsetY = Math.max(-unitHeight * 0.65, Math.min(unitHeight * 0.65, rawDy - snappedDy))
+        this.interaction.offsetX = rawDx - snappedDx
+        this.interaction.offsetY = rawDy - snappedDy
       }
 
       if (
@@ -443,7 +489,7 @@ export default defineComponent({
       }
       this.interaction.lastDeltaCols = deltaCols
       this.interaction.lastDeltaRows = deltaRows
-      const modules = (this.interaction.baseModules || this.copyModules()).map(item => ({ ...item }))
+      const modules = this.interaction.baseModules
       const index = modules.findIndex(item => item.id === itemId)
       if (index < 0) return
       const definition = this.definitionFor(modules[index])
@@ -464,47 +510,68 @@ export default defineComponent({
         }, constraints)
       }
 
-      let resolvedModules
-      if (type === 'move') {
-        resolvedModules = resolveLayoutMove(
-          modules,
-          itemId,
-          candidate,
-          { dx: deltaCols, dy: deltaRows },
-          this.modules,
-        )
-      } else {
-        resolvedModules = resolveLayoutMove(
-          modules,
-          itemId,
-          candidate,
-          { dx: deltaCols, dy: Math.max(0, deltaRows) },
-          this.modules,
-        )
-      }
-
+      const resolvedModules = resolveLayoutMove(
+        modules,
+        itemId,
+        candidate,
+        { dx: deltaCols, dy: type === 'move' ? deltaRows : Math.max(0, deltaRows) },
+        this.modules,
+      )
       if (!resolvedModules) {
         this.$emit('feedback', this.$t('dashboard.customizer.feedback.noSpacePlace'))
         return
       }
-      if (!this.interaction.notifiedStart) {
-        this.interaction.notifiedStart = true
-        this.$emit('interaction-start')
+      const preview = { ...this.renderLayout, modules: resolvedModules }
+      if (layoutGeometrySignature(preview) !== layoutGeometrySignature(this.renderLayout)) {
+        this.applyLayout(preview)
       }
-      this.emitModules(resolvedModules)
       if (type === 'move') {
         const updatedItem = resolvedModules.find(m => m.id === itemId)
         if (updatedItem) {
           const snappedDx = (toInt(updatedItem.x, 0) - toInt(origin.x, 0)) * unitWidth
           const snappedDy = (toInt(updatedItem.y, 0) - toInt(origin.y, 0)) * unitHeight
-          this.interaction.offsetX = Math.max(-unitWidth * 0.65, Math.min(unitWidth * 0.65, rawDx - snappedDx))
-          this.interaction.offsetY = Math.max(-unitHeight * 0.65, Math.min(unitHeight * 0.65, rawDy - snappedDy))
+          this.interaction.offsetX = rawDx - snappedDx
+          this.interaction.offsetY = rawDy - snappedDy
         }
       }
     },
-    onPointerUp() {
+    moveMobile(dy) {
+      const drag = this.interaction
+      const { mobileIndex: from, mobileTops: tops, mobileHeights: heights, baseModules } = drag
+      if (from < 0) return
+      const center = tops[from] + heights[from] / 2 + dy
+      let to = from
+      while (to > 0 && center < tops[to - 1] + heights[to - 1] / 2) to--
+      while (to < tops.length - 1 && center > tops[to + 1] + heights[to + 1] / 2) to++
+      const shift = tops[to] - tops[from] + (to > from ? heights[to] - heights[from] : 0)
+      drag.offsetY = Math.max(tops[0] - tops[from], Math.min(tops.at(-1) + heights.at(-1) - heights[from] - tops[from], dy)) - shift
+      if (drag.lastDeltaRows === to - from) return
+      drag.lastDeltaRows = to - from
+      const modules = [...baseModules]
+      const [item] = modules.splice(from, 1)
+      modules.splice(to, 0, item)
+      this.applyLayout({ ...this.renderLayout, modules })
+    },
+    cancelInteraction(event) {
+      if (!this.interaction || (event?.pointerId != null && event.pointerId !== this.interaction.pointerId)) return
+      const { baseLayout } = this.interaction
       this.detachInteraction()
       this.interaction = null
+      this.applyLayout(baseLayout)
+    },
+    onPointerUp(event) {
+      if (!this.interaction || (event && event.pointerId !== this.interaction.pointerId)) return
+      const { baseLayout, type, itemId, activated } = this.interaction
+      if (activated && type === 'move') {
+        const rects = captureFlipRects(this.$refs.canvas)
+        const rect = rects.get(itemId)
+        if (rect) this.$nextTick(() => playFlipAnimation(this.$refs.canvas, new Map([[itemId, rect]])))
+      }
+      this.detachInteraction()
+      this.interaction = null
+      if (layoutGeometrySignature(baseLayout) === layoutGeometrySignature(this.renderLayout)) return
+      this.$emit('interaction-start')
+      this.$emit('update-layout', this.renderLayout)
     },
   },
 })
@@ -517,16 +584,14 @@ export default defineComponent({
     :class="{
       'dashboard-canvas--edit': editMode,
       'sm-panel': editMode && !visibleModules.length,
-      'dashboard-canvas--interacting': Boolean(interaction && interaction.activated),
+      'dashboard-canvas--interacting': Boolean(dropPreview || interaction?.activated),
     }"
     :style="canvasStyle"
     @click.self="editMode && $emit('select', '')"
-    @dragover="onDragOver"
-    @dragleave="onDragLeave"
-    @drop="onDrop"
   >
     <div
       v-if="editMode && activeGhost"
+      data-grid-preview="slot"
       class="dashboard-canvas__drop-ghost"
       :class="`dashboard-canvas__drop-ghost--${activeGhost.mode}`"
       :style="ghostStyle(activeGhost)"
@@ -536,7 +601,7 @@ export default defineComponent({
     </div>
 
     <div
-      v-for="item in visibleModules"
+      v-for="(item, index) in visibleModules"
       :key="item.id"
       :data-flip-id="item.id"
       class="dashboard-canvas__cell"
@@ -544,7 +609,7 @@ export default defineComponent({
         'dashboard-canvas__cell--dragging': isItemBeingDragged(item),
         'dashboard-canvas__cell--resizing': isItemBeingResized(item),
       }"
-      :style="styleFor(item)"
+      :style="styleFor(item, index)"
     >
       <dashboard-module-frame
         :item="item"
@@ -591,6 +656,7 @@ export default defineComponent({
 }
 
 .dashboard-canvas--interacting {
+  overflow-anchor: none;
   user-select: none;
 }
 
@@ -626,8 +692,7 @@ export default defineComponent({
   min-width: 0;
   min-height: 0;
   container-type: size;
-  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
-  animation: dashboard-cell-enter 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: dashboard-cell-enter 0.26s cubic-bezier(0.22, 1, 0.36, 1) var(--entrance-delay) backwards;
 }
 
 .dashboard-canvas__cell--dragging {
@@ -658,11 +723,11 @@ export default defineComponent({
 @keyframes dashboard-cell-enter {
   from {
     opacity: 0;
-    transform: scale(0.96);
+    translate: 0 4px;
   }
   to {
     opacity: 1;
-    transform: scale(1);
+    translate: 0 0;
   }
 }
 
@@ -675,9 +740,14 @@ export default defineComponent({
   }
 }
 
+:global(html[data-motion="reduced"] .dashboard-canvas__cell),
+:global(html[data-motion="reduced"] .dashboard-canvas__drop-ghost) {
+  animation: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .dashboard-canvas__cell,
-  .dashboard-canvas__drop-ghost {
+  :global(html:not([data-motion="full"]) .dashboard-canvas__cell),
+  :global(html:not([data-motion="full"]) .dashboard-canvas__drop-ghost) {
     animation: none;
     transition: none;
   }
@@ -693,6 +763,11 @@ export default defineComponent({
   .dashboard-canvas__cell {
     height: var(--dashboard-mobile-min-height, 280px);
     min-height: var(--dashboard-mobile-min-height, 280px);
+  }
+
+  .dashboard-canvas__drop-ghost,
+  .dashboard-canvas :deep(.dashboard-module-frame__resize) {
+    display: none;
   }
 
   .dashboard-canvas--edit {

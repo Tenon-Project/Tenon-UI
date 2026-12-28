@@ -35,7 +35,7 @@ import {useRouter} from "vue-router";
 import {ScreenPluginHook} from "@/scripts/screen/screenPluginHook";
 import {getScreenConfigApi} from "@/shared/api/setting";
 import {getScreenDataApi} from "@/shared/api/screen";
-import { displayBrowserDateTime } from '@/shared/time/datetime'
+import { displayBrowserDateTime, parseDateTime } from '@/shared/time/datetime'
 import {
   createScreenStreamClient,
   isScreenRefreshEvent,
@@ -65,7 +65,16 @@ const screenConfig = ref<Record<string, any> | null>(null)
 
 const unwrapApiResponse = (res: any) => res?.data?.status !== undefined ? res.data : res
 
+let appliedSnapshotVersion = 0
+let latestSnapshotTime: number | null = null
+let disposed = false
+
 const onmessage = (data: ScreenUpdateEvent) => {
+  if (disposed || (!data.top && !data.body)) return
+  const timestamp = parseDateTime(data.time)?.getTime() ?? null
+  if (timestamp !== null && latestSnapshotTime !== null && timestamp < latestSnapshotTime) return
+  if (timestamp !== null) latestSnapshotTime = timestamp
+  appliedSnapshotVersion++
   isLoading.value = false
   topData.value = data.top || {}
   if (!data.body || Object.keys(data.body).length < 1) {
@@ -103,15 +112,23 @@ const loadScreenSnapshot = (): Promise<void> => {
     return Promise.resolve()
   }
   lastSnapshotAt = now
+  const requestedVersion = appliedSnapshotVersion
   snapshotRequest = (async () => {
     try {
       const res = unwrapApiResponse(await getScreenDataApi())
       if (res.status === 1) {
-        onmessage(res.data || {})
+        const data = res.data || {}
+        const timestamp = parseDateTime(data.time)?.getTime() ?? null
+        // 较早发出的首屏请求不得覆盖已收到的新 SSE 快照。
+        if (requestedVersion !== appliedSnapshotVersion &&
+          (timestamp === null || (latestSnapshotTime !== null && timestamp <= latestSnapshotTime))) return
+        onmessage(data)
       }
     } catch (_error) {
-      isLoading.value = true
-      loadingText.value = t('screen.loading.disconnected')
+      if (!disposed && appliedSnapshotVersion === 0) {
+        isLoading.value = true
+        loadingText.value = t('screen.loading.disconnected')
+      }
     } finally {
       snapshotRequest = null
     }
@@ -209,6 +226,7 @@ const init = async () => {
 }
 onMounted(init)
 onUnmounted(() => {
+  disposed = true
   screenStreamClient?.close()
   screenStreamClient = null
   try {

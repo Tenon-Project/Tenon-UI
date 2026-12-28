@@ -204,6 +204,49 @@ describe('OverviewPanel install status', () => {
     expect(wrapper.find('[data-testid="overview-install-error"]').exists()).toBe(false)
   })
 
+  it.each([4, 5])('does not show a historical failed or canceled install (status %s) on an online node', async (status) => {
+    apiMocks.listTasksApi.mockResolvedValue({ data: { list: [buildTask({ status })] } })
+    apiMocks.getTaskApi.mockResolvedValue({ data: buildTask({ status }) })
+    const wrapper = mountPanel({ connected: true, online: true, baseInfo: { node_uuid: NODE_UUID } })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="overview-install-card"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="stub-node-status"]').exists()).toBe(true)
+    expect(apiMocks.cancelApi).not.toHaveBeenCalled()
+    expect(apiMocks.startApi).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('clears the old failure when a manually recovered node comes online', async () => {
+    const wrapper = mountPanel({ connected: true, online: false })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="overview-install-card"]').exists()).toBe(true)
+    await wrapper.setProps({ online: true })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="overview-install-card"]').exists()).toBe(false)
+    expect(apiMocks.cancelApi).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it.each([1, 2, 6, 7])('keeps a real active install (status %s) visible even if the node is online', async (status) => {
+    apiMocks.listTasksApi.mockResolvedValue({ data: { list: [buildTask({ status })] } })
+    apiMocks.getTaskApi.mockResolvedValue({ data: buildTask({ status }) })
+    const wrapper = mountPanel({ online: true })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="overview-install-card"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('clears a completed active install immediately without reopening the page', async () => {
+    apiMocks.listTasksApi.mockResolvedValue({ data: { list: [buildTask({ status: 2 })] } })
+    apiMocks.getTaskApi.mockResolvedValue({ data: buildTask({ status: 2 }) })
+    const wrapper = mountPanel({ online: true })
+    await flushPromises()
+    wrapper.findComponent(InstallProgressPanel).vm.$emit('status-change', 'success')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="overview-install-card"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('ignores a task that belongs to another node', async () => {
     apiMocks.listTasksApi.mockResolvedValue({
       data: { list: [buildTask({ node_uuid: '11111111-2222-3333-4444-555555555555' })] },

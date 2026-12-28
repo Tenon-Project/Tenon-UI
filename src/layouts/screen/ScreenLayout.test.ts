@@ -123,6 +123,27 @@ describe('ScreenLayout', () => {
     expect(mocks.streamClose).toHaveBeenCalled()
   })
 
+  it('keeps the newer SSE snapshot when an older initial HTTP snapshot returns late', async () => {
+    let resolveSnapshot!: (value: unknown) => void
+    mocks.getScreenDataApi.mockImplementationOnce(
+      () => new Promise(resolve => { resolveSnapshot = resolve }),
+    )
+    const wrapper = mount(ScreenLayout, {
+      global: { stubs: {
+        ScreenHeader: true,
+        ScreenContent: { props: ['topData'], template: '<div data-testid="screen-content">{{ topData.total_count }}</div>' },
+        OverlayLoading: true,
+      } },
+    })
+    await flushPromises()
+    mocks.streamHandler?.({ top: { total_count: 7 }, body: {}, time: '2026-07-03T20:00:20Z' })
+    await nextTick()
+    resolveSnapshot({ status: 1, data: { top: { total_count: 1 }, body: {}, time: '2026-07-03T20:00:00Z' } })
+    await flushPromises()
+    expect(wrapper.get('[data-testid="screen-content"]').text()).toBe('7')
+    wrapper.unmount()
+  })
+
   it('re-fetches the authorized snapshot on refresh markers with throttle and in-flight guard', async () => {
     const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1_000_000)
     const wrapper = mount(ScreenLayout, {

@@ -245,6 +245,21 @@ export function sortLayoutItems<T extends DashboardLayoutItem>(items: T[] = []):
   })
 }
 
+export function makeRoomForDrop(modules: DashboardLayoutItem[], slot: GridRect): DashboardLayoutItem[] | null {
+  const placed = [slot]
+  const updated = new Map<DashboardLayoutItem, GridRect>()
+  for (const item of sortLayoutItems(modules)) {
+    const rect = { ...item, x: toInt(item.x), y: toInt(item.y), w: toInt(item.w), h: toInt(item.h) }
+    for (const blocker of sortLayoutItems(placed)) {
+      if (rectsOverlap(rect, blocker)) rect.y = blocker.y + blocker.h
+    }
+    if (rect.y + rect.h > GRID_MAX_ROWS) return null
+    placed.push(rect)
+    updated.set(item, rect)
+  }
+  return modules.map(item => updated.get(item)!)
+}
+
 function definitionForItem(item: DashboardLayoutItem, definitions: DashboardLayoutDefinition[] = []): DashboardLayoutDefinition | null {
   return (definitions || []).find(definition => definition.moduleType === item?.moduleType) || null
 }
@@ -320,10 +335,10 @@ function scoreCandidate(
   const anchorCenterX = anchorRect.x + anchorRect.w / 2
   const anchorCenterY = anchorRect.y + anchorRect.h / 2
   const directionalPenalty =
-    (preferredDelta.dx > 0 && centerX < anchorCenterX ? 24 : 0) +
-    (preferredDelta.dx < 0 && centerX > anchorCenterX ? 24 : 0) +
-    (preferredDelta.dy > 0 && centerY < anchorCenterY ? 24 : 0) +
-    (preferredDelta.dy < 0 && centerY > anchorCenterY ? 24 : 0)
+    (preferredDelta.dx > 0 && centerX < anchorCenterX ? 0.25 : 0) +
+    (preferredDelta.dx < 0 && centerX > anchorCenterX ? 0.25 : 0) +
+    (preferredDelta.dy > 0 && centerY < anchorCenterY ? 0.25 : 0) +
+    (preferredDelta.dy < 0 && centerY > anchorCenterY ? 0.25 : 0)
 
   return originScore + directionalPenalty
 }
@@ -336,37 +351,24 @@ function findNearestAvailableItem(
   options: CandidateOptions = {},
 ): GridRect | null {
   const origin = options.origin || item
-  const candidates: GridRect[] = []
-  const seen = new Set()
-  const addCandidate = (candidate: DashboardLayoutItem) => {
-    const clamped = clampItemWithDefinitions(candidate, definitions)
-    const key = `${clamped.x}:${clamped.y}:${clamped.w}:${clamped.h}`
-    if (seen.has(key)) return
-    seen.add(key)
-    candidates.push(clamped)
+  const rect = clampItemWithDefinitions(item, definitions)
+  let best: GridRect | null = null
+  let bestScore = Infinity
+  const consider = (candidate: GridRect) => {
+    const score = scoreCandidate(candidate, origin, options.anchor, options.preferredDelta)
+    if (score >= bestScore || hasCollision(candidate, ignoreId, modules)) return
+    best = candidate
+    bestScore = score
   }
 
-  ;(options.seeds || []).forEach(addCandidate)
-  addCandidate(item)
-  for (let radius = 1; radius < GRID_COLUMNS + Math.min(GRID_MAX_ROWS, 24); radius += 1) {
-    for (let dy = -radius; dy <= radius; dy += 1) {
-      for (let dx = -radius; dx <= radius; dx += 1) {
-        if (Math.abs(dx) !== radius && Math.abs(dy) !== radius) continue
-        addCandidate({ ...item, x: toInt(item.x, 0) + dx, y: toInt(item.y, 0) + dy })
-        ;(options.seeds || []).forEach(seed => addCandidate({ ...item, x: toInt(seed.x, 0) + dx, y: toInt(seed.y, 0) + dy }))
-      }
+  for (const seed of options.seeds || []) consider(clampItemWithDefinitions(seed, definitions))
+  for (let y = 0; y <= GRID_MAX_ROWS - rect.h; y += 1) {
+    if (Math.abs(y - toInt(origin.y)) >= bestScore) continue
+    for (let x = 0; x <= GRID_COLUMNS - rect.w; x += 1) {
+      consider({ ...rect, x, y })
     }
   }
-  const itemRect = clampItemToGrid(item)
-  for (let y = 0; y <= GRID_MAX_ROWS - itemRect.h; y += 1) {
-    for (let x = 0; x <= GRID_COLUMNS - itemRect.w; x += 1) {
-      addCandidate({ ...item, x, y })
-    }
-  }
-
-  return candidates
-    .filter(candidate => !hasCollision(candidate, ignoreId, modules))
-    .sort((a, b) => scoreCandidate(a, origin, options.anchor, options.preferredDelta || { dx: 0, dy: 0 }) - scoreCandidate(b, origin, options.anchor, options.preferredDelta || { dx: 0, dy: 0 }))[0] || null
+  return best
 }
 
 function compactLayoutItems(modules: DashboardLayoutItem[] = [], definitions: DashboardLayoutDefinition[] = []): GridRect[] {
@@ -411,6 +413,7 @@ function createSwapLayout(
   movingId: string,
   movedItem: DashboardLayoutItem,
   definitions: DashboardLayoutDefinition[] = [],
+  swapOnContact = false,
 ): GridRect[] | null {
   const moving = sourceModules.find(module => module.id === movingId)
   if (!moving) return null
@@ -422,6 +425,9 @@ function createSwapLayout(
   const target = colliders[0]
   const sameSize = moving.w === target.w && moving.h === target.h
   if (!sameSize) return null
+  if (!swapOnContact && rectsOverlap(moving, movedItem) && distanceToItem(moving, movedItem) < distanceToItem(target, movedItem)) {
+    return validLayoutOrNull(sourceModules.map(module => clampItemWithDefinitions(module, definitions)))
+  }
 
   const swapped = sourceModules.map(module => {
     if (module.id === movingId) return clampItemWithDefinitions({ ...module, x: target.x, y: target.y }, definitions)
@@ -462,9 +468,10 @@ export function resolveLayoutMove(
   movedItem: DashboardLayoutItem,
   delta: GridDelta = { dx: 0, dy: 0 },
   definitions: DashboardLayoutDefinition[] = [],
+  options: { swapOnContact?: boolean } = {},
 ): GridRect[] | null {
   const moved = clampItemWithDefinitions(movedItem, definitions)
-  const swapped = createSwapLayout(sourceModules, movingId, moved, definitions)
+  const swapped = createSwapLayout(sourceModules, movingId, moved, definitions, options.swapOnContact)
   if (swapped) return swapped
 
   const modules = sourceModules.map(module => module.id === movingId ? moved : clampItemWithDefinitions(module, definitions))
@@ -496,7 +503,7 @@ export function resolveLayoutMove(
       definitions,
     )
     const available = findNearestAvailableItem(displaced, displaced.id, modules, definitions, {
-      origin: seeds[0] || original,
+      origin: original,
       seeds,
       anchor,
       preferredDelta: delta,

@@ -126,6 +126,28 @@ test('节点详情默认进入状态页：离线节点也能看到安装状态�
   expect(pageErrors).toEqual([])
 })
 
+test('手动恢复上线后自动隐藏历史安装失败，安装记录仍可查看', async ({ page }) => {
+  await seedUser(page, installOperatorPermissions)
+  const state: InstallApiState = { latestTask: failedInstallTask() }
+  const handles = await mockOfflineNode(page, { permissions: installOperatorPermissions, state })
+  await page.goto(`/node_manager/node?uuid=${INSTALL_NODE_UUID}`)
+  const card = page.getByTestId('overview-install-card')
+  await expect(card).toContainText(INSTALL_FAILURE)
+
+  // 不触发远程重试或取消，只模拟已通过手动方式恢复的在线节点。
+  handles.setReported(true)
+  handles.pushNodeEvent('node:online', { node_uuid: INSTALL_NODE_UUID, node_online: true })
+  await expect(page.getByRole('heading', { name: '系统状态' })).toBeVisible()
+  await expect(card).toHaveCount(0)
+  expect(handles.calls.startPayloads).toEqual([])
+
+  await page.locator('[data-operation-id="install"]').click()
+  const progress = page.getByTestId('node-install-progress')
+  await expect(page.getByRole('row').filter({ has: progress })).toContainText('失败')
+  await progress.click()
+  await expect(page.getByTestId('node-install-progress-dialog')).toContainText(INSTALL_FAILURE)
+})
+
 test('链接明确指定功能域时恢复该功能域，切换后地址栏与当前功能域一致', async ({ page }) => {
   await seedUser(page, installOperatorPermissions)
   const state: InstallApiState = { latestTask: failedInstallTask() }

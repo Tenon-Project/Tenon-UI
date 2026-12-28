@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import {
   clampItemToGrid,
   findOpenSlot,
+  makeRoomForDrop,
   hasOverlap,
   layoutRenderSignature,
   normalizeLayout,
@@ -173,6 +174,28 @@ test('layout move displaces collided modules instead of requiring manual sliding
   assert.equal(resolved.some(item => item.id === 'b' && item.x !== 4), true)
 })
 
+test('a small overlap keeps adjacent cards in place until the drag reaches the midpoint', () => {
+  const modules = [
+    { id: 'a', x: 0, y: 0, w: 6, h: 4 },
+    { id: 'b', x: 6, y: 0, w: 6, h: 4 },
+  ]
+  const drag = x => resolveLayoutMove(modules, 'a', { ...modules[0], x }, { dx: x, dy: 0 })
+  assert.deepEqual(drag(1), modules)
+  assert.deepEqual(drag(3).map(item => item.x), [6, 0])
+})
+
+test('displaced cards use nearby space before moving past a full row', () => {
+  const modules = [
+    { id: 'a', x: 0, y: 0, w: 6, h: 4 },
+    { id: 'b', x: 0, y: 4, w: 6, h: 3 },
+    { id: 'c', x: 6, y: 0, w: 6, h: 7 },
+    { id: 'd', x: 0, y: 7, w: 12, h: 6 },
+  ]
+  const result = resolveLayoutMove(modules, 'a', { ...modules[0], y: 3 }, { dx: 0, dy: 3 })
+  assert.equal(result.find(item => item.id === 'b').y, 0)
+  assert.equal(validateLayout({ modules: result }).valid, true)
+})
+
 test('continuous drag stays stable when every frame resolves from pointerdown layout', () => {
   const definitions = [{ moduleType: 'm', layoutConstraints: { minW: 2, minH: 2, maxW: 12, maxH: 12 } }]
   const modules = [
@@ -332,4 +355,18 @@ test('real dashboard modules remain non-overlapping when a module is pushed into
   assert.equal(validateLayout({ modules: resolved }).valid, true)
   assert.deepEqual(resolved.find(item => item.id === 'web-status'), { id: 'web-status', moduleType: 'builtin.recent_events', x: 0, y: 3, w: 6, h: 4 })
   assert.equal(resolved.some(item => item.id === 'node-list' && item.y >= 7), true)
+})
+
+test('library insert opens the target row without altering the original or the mobile order', () => {
+  const modules = [
+    { id: 'b', x: 6, y: 0, w: 6, h: 4 },
+    { id: 'a', x: 0, y: 0, w: 6, h: 4 },
+    { id: 'c', x: 0, y: 4, w: 12, h: 3 },
+  ]
+  const slot = { id: 'added', x: 0, y: 0, w: 6, h: 5 }
+  const shifted = makeRoomForDrop(modules, slot)
+  assert.deepEqual(shifted.map(item => [item.id, item.y]), [['b', 0], ['a', 5], ['c', 9]])
+  assert.deepEqual(modules.map(item => item.y), [0, 0, 4])
+  assert.equal(validateLayout({ modules: [...shifted, slot] }).valid, true)
+  assert.equal(makeRoomForDrop(modules, { ...slot, h: 96 }), null)
 })
