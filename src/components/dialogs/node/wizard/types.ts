@@ -1,9 +1,14 @@
 import type { NodeInstallAuthMethod, NodeSshProbeResult } from '@/shared/api/node_install'
-import type { NodeAuthRestrictions } from '@/types/node'
 
 export type WizardAddMode = 'Single' | 'Multiple'
 export type DeployStrategy = 'ssh' | 'manual' | 'defer'
 export type ManualPlatformKey = 'linux:x86_64' | 'linux:aarch64' | 'linux:loongarch64' | 'windows:x86_64'
+
+export type WizardAuthRestrictions = {
+  enable: boolean
+  method: number
+  value: string | null
+}
 
 export interface SshConnectionDraft {
   host: string
@@ -31,7 +36,7 @@ export interface BatchNodeDraft {
   description: string
   groupId: number | null
   groupName: string
-  authRestrictions: NodeAuthRestrictions
+  authRestrictions: WizardAuthRestrictions
   sshHost: string
   sshPort: number
   sshUsername: string

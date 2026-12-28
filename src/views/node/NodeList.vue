@@ -21,22 +21,12 @@ const nodeConfigGuide = ref<NodeConfigGuideState>({ flag: false, node: null, mod
 
 function show_token(type: string, token: any) {
   if (!token?.token) return
-  switch (type) {
-    case "new_node":
-      show_msg.value.key = "node.list.tokenCreated"
-      nodeToken.value = token.token
-      show_msg.value.flag = true
-      nodeConfigGuide.value.node = token
-      nodeConfigGuide.value.mode = 'create'
-      nodeConfigGuide.value.flag = true
-      break
-    case "reset_token":
-      show_msg.value.key = "node.list.tokenReset"
-      nodeToken.value = token.token
-      show_msg.value.flag = true
-      nodeConfigGuide.value.node = token
-      nodeConfigGuide.value.mode = 'reset'
-      break
+  if (type === 'reset_token') {
+    show_msg.value.key = 'node.list.tokenReset'
+    nodeToken.value = token.token
+    show_msg.value.flag = true
+    nodeConfigGuide.value.node = token
+    nodeConfigGuide.value.mode = 'reset'
   }
 }
 
