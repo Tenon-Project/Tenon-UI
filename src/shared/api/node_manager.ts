@@ -45,8 +45,9 @@ function get_node_info(node_uuid: string) {
   return axios.get(apiNodesPath(node_uuid))
 }
 
-function get_base_node_list(search = "", pageIndex = 1, pageSize = 20) {
+function get_base_node_list(search = "", pageIndex = 1, pageSize = 20, config: Record<string, unknown> = {}) {
   return axios.get(apiNodesPath('/base-list'), {
+    ...config,
     params: {
       page: pageIndex,
       pageSize,

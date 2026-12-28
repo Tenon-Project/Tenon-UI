@@ -1444,12 +1444,18 @@ describe('setting_layout', () => {
     },
   })
 
-  it.each(['agent.skill.manage', 'agent.use'])('按任一管理权限过滤内嵌分区 %s', async held => {
-    mocks.embedRoutes = [embedRoute({permission: ['agent.manage', 'agent.skill.manage'], titleKey: 'routes.agentSettings'})]
+  it.each(['agent.manage', 'agent.skill.manage', 'agent.mcp.manage', 'agent.use', ''])('按 Agent 设置的真实任一管理权限过滤内嵌分区 %s', async held => {
+    const { agentModule } = await import('@/modules/agent/manifest')
+    const route = agentModule.routes?.find(item => item.name === 'agent-settings')
+    const embed = route?.meta?.settingsEmbed
+    if (!embed || typeof embed !== 'object' || !('permission' in embed) || !Array.isArray(embed.permission)) throw new Error('Agent设置权限声明缺失')
+    expect(embed.permission).toEqual(['agent.manage', 'agent.skill.manage', 'agent.mcp.manage'])
+    const permission = embed.permission
+    mocks.embedRoutes = [embedRoute({permission, titleKey: 'routes.agentSettings'})]
     mocks.hasPermission.mockImplementation(code => code === held)
     const wrapper = mountLayout()
     await settle()
-    expect(wrapper.findAll('.setting-sidebar__item').some(node => node.text() === 'settings.nav.plugin')).toBe(held === 'agent.skill.manage')
+    expect(wrapper.findAll('.setting-sidebar__item').some(node => node.text() === 'settings.nav.plugin')).toBe(permission.includes(held))
     wrapper.unmount()
   })
 

@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import permissionApi from '@/shared/api/permission'
 import message from '@/scripts/utils/message'
 import { showRequestError } from '@/scripts/utils/apiError'
 import { usePermissionEditorMode } from '@/composables/usePermissionEditorMode'
+import { usePermissionContextLookup } from '@/composables/usePermissionContextLookup'
 import { displayBrowserDateTime } from '@/shared/time/datetime'
+import PermissionContextPicker from '@/components/permission/PermissionContextPicker.vue'
+import ExpiryPresetInput from '@/components/permission/ExpiryPresetInput.vue'
 import {
   applySimpleToggle,
   buildInheritedEffectivePermissions,
@@ -20,7 +23,6 @@ import {
   type EditorItemState,
 } from '@/shared/auth/permissionEditor'
 import type {
-  GroupCreatePayload,
   GroupInheritanceLink,
   GroupUpdatePayload,
   LocalizedText,
@@ -31,13 +33,20 @@ import type {
   PermissionPreset,
 } from '@/types/permission'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   modelValue: boolean
   groupId: number | null
+  cloneFromGroupId?: number | null
   allGroups: PermissionGroupSummary[]
   catalog: PermissionCatalogItem[]
   presets: PermissionPreset[]
-}>()
+  isOperatorSuperuser?: boolean
+  operatorMaxWeight?: number | null
+}>(), {
+  cloneFromGroupId: null,
+  isOperatorSuperuser: true,
+  operatorMaxWeight: null,
+})
 
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
@@ -46,12 +55,20 @@ const emit = defineEmits<{
 
 const { locale, t, te } = useI18n()
 const { mode: editorMode, setMode: setEditorMode } = usePermissionEditorMode()
+const { warmContextLabels, formatContextBadge } = usePermissionContextLookup()
+
+function resolveGroupTitle(group: Pick<PermissionGroupSummary, 'name' | 'nameKey'>): string {
+  if (group.nameKey && te(group.nameKey)) return t(group.nameKey)
+  return group.name
+}
 
 const activeTab = ref<'basic' | 'tree' | 'nodes'>('basic')
 const loading = ref(false)
 const saving = ref(false)
+const bodyRef = ref<HTMLElement | null>(null)
 
 const formName = ref('')
+const nameError = ref('')
 const formKey = ref('')
 const formDescription = ref('')
 const formWeight = ref(100)
@@ -82,9 +99,11 @@ const parentDetailMap = ref<Record<number, PermissionGroupDetail>>({})
 
 const treeSearch = ref('')
 const riskFilter = ref('all')
+const onlySelected = ref(false)
+const expandedBranches = ref<string[]>([])
 
 // 新增高级节点表单（专业模式）
-const newNodeExpr = ref('')
+const newNodeExpr = ref<string | { code: string; label: string }>('')
 const newNodeValue = ref(true)
 const newNodeCtxKey = ref('')
 const newNodeCtxVal = ref('')
@@ -92,7 +111,22 @@ const newNodeExpiry = ref('')
 const newNodeRemark = ref('')
 
 const isCreateMode = computed(() => !props.groupId)
-const isReadOnly = computed(() => isSuperAdminGroup.value)
+const defaultNewWeight = computed(() => {
+  if (props.isOperatorSuperuser) return 100
+  if (props.operatorMaxWeight != null) {
+    return Math.min(100, Math.max(0, props.operatorMaxWeight - 1))
+  }
+  return 0
+})
+const isReadOnly = computed(() => {
+  if (isSuperAdminGroup.value) return true
+  if (isCreateMode.value || props.isOperatorSuperuser) return false
+  if (isBuiltin.value) return true
+  if (props.operatorMaxWeight != null) {
+    return loadedBasic.value.weight >= props.operatorMaxWeight
+  }
+  return true
+})
 const isSimpleMode = computed(() => editorMode.value === 'simple')
 const canSave = computed(
   () =>
@@ -102,7 +136,15 @@ const canSave = computed(
     (isCreateMode.value || (loadSucceeded.value && loadedGroupId.value === props.groupId)),
 )
 
-const badgeColorOptions = ['primary', 'info', 'success', 'warning', 'error', 'secondary', 'default']
+const badgeColorOptions = computed(() => [
+  { value: 'primary', title: t('permissionManagement.colors.primary') },
+  { value: 'info', title: t('permissionManagement.colors.info') },
+  { value: 'success', title: t('permissionManagement.colors.success') },
+  { value: 'warning', title: t('permissionManagement.colors.warning') },
+  { value: 'error', title: t('permissionManagement.colors.error') },
+  { value: 'secondary', title: t('permissionManagement.colors.secondary') },
+  { value: 'default', title: t('permissionManagement.colors.default') },
+])
 
 const availableParentGroups = computed(() =>
   props.allGroups.filter((g) => g.id !== props.groupId && g.key !== 'super_admin'),
@@ -157,6 +199,11 @@ function resolveLocalized(val: LocalizedText | undefined): string {
   return val[loc] || val['zh-CN'] || val.en || Object.values(val)[0] || ''
 }
 
+const catalogComboboxItems = computed(() => props.catalog.map((item) => ({
+  code: item.code,
+  label: `${resolveItemLabel(item)} (${item.code})`,
+})))
+
 interface TreeBranch {
   key: string
   wildcard: string
@@ -165,12 +212,52 @@ interface TreeBranch {
   items: PermissionCatalogItem[]
 }
 
+/** 编辑中快照的求值上下文，与后端 LP 裁决顺序保持一致。 */
+const activeGlobalParentIds = computed(() =>
+  Array.from(
+    new Set(
+      parentLinks.value
+        .filter((link) => isEmptyContexts(link.contexts) && !isNodeExpired(link.expiresAt, nowTick.value))
+        .map((link) => link.parentId),
+    ),
+  ),
+)
+
+const allActiveParentsLoaded = computed(() =>
+  activeGlobalParentIds.value.every((id) => Boolean(parentDetailMap.value[id])),
+)
+
+const liveInheritedEffective = computed(() =>
+  buildInheritedEffectivePermissions(parentLinks.value, parentDetailMap.value, nowTick.value),
+)
+
+const editorContext = computed<EditorEvaluationContext>(() => ({
+  groupWeight: Number(formWeight.value) || 0,
+  localNodes: nodes.value,
+  effective: effectivePermissions.value,
+  inheritedEffective:
+    allActiveParentsLoaded.value || parentLoadError.value || isCreateMode.value
+      ? liveInheritedEffective.value
+      : undefined,
+  ownGroupKey: formKey.value,
+  nowTs: nowTick.value,
+}))
+
+function evaluateItem(item: PermissionCatalogItem): EditorItemState {
+  return evaluateEditorItem(item.code, editorContext.value)
+}
+
+function isSimpleItemChecked(item: PermissionCatalogItem): boolean {
+  return evaluateItem(item).allowed
+}
+
 const groupedBranches = computed<TreeBranch[]>(() => {
-  const q = treeSearch.value.trim().toLowerCase()
+  const q = String(treeSearch.value ?? '').trim().toLowerCase()
   const map = new Map<string, TreeBranch>()
   for (const item of props.catalog) {
     if (item.code === '*') continue
     if (riskFilter.value !== 'all' && item.riskLevel !== riskFilter.value) continue
+    if (onlySelected.value && !isSimpleItemChecked(item)) continue
     const label = resolveItemLabel(item)
     const desc = resolveItemDescription(item)
     if (
@@ -207,6 +294,32 @@ const groupedBranches = computed<TreeBranch[]>(() => {
   })
 })
 
+const allEffectiveSelectedCount = computed(() =>
+  props.catalog.filter((item) => item.code !== '*' && isSimpleItemChecked(item)).length,
+)
+
+const isAllExpanded = computed(
+  () => groupedBranches.value.length > 0 && expandedBranches.value.length >= groupedBranches.value.length,
+)
+
+function toggleExpandAll(): void {
+  if (isAllExpanded.value) {
+    expandedBranches.value = []
+  } else {
+    expandedBranches.value = groupedBranches.value.map((b) => b.key)
+  }
+}
+
+function onTreeSearchInput(val: string | null): void {
+  treeSearch.value = val ?? ''
+}
+
+function resetTreeFilters(): void {
+  treeSearch.value = ''
+  riskFilter.value = 'all'
+  onlySelected.value = false
+}
+
 /**
  * 统计当前组中仅专业模式可编辑的高级配置数量（拒绝规则、上下文、临时过期、通配符、父组继承）。
  * 简易模式保存时会原样保留，绝不丢失。
@@ -242,26 +355,6 @@ function setGlobalNodeState(code: string, state: 'allow' | 'deny' | 'unset'): vo
     nodes.value.push({ node: code, value: val, contexts: {}, expiresAt: null, remark: '' })
   }
 }
-
-// ===== 简易模式勾选辅助逻辑 =====
-
-const activeGlobalParentIds = computed(() =>
-  Array.from(
-    new Set(
-      parentLinks.value
-        .filter((link) => isEmptyContexts(link.contexts) && !isNodeExpired(link.expiresAt, nowTick.value))
-        .map((link) => link.parentId),
-    ),
-  ),
-)
-
-const allActiveParentsLoaded = computed(() =>
-  activeGlobalParentIds.value.every((id) => Boolean(parentDetailMap.value[id])),
-)
-
-const liveInheritedEffective = computed(() =>
-  buildInheritedEffectivePermissions(parentLinks.value, parentDetailMap.value, nowTick.value),
-)
 
 async function fetchMissingParents(forceIds: number[] = []): Promise<void> {
   if (!props.modelValue || activeGlobalParentIds.value.length === 0) {
@@ -312,6 +405,12 @@ watch(
   },
   { immediate: true },
 )
+
+watch([treeSearch, onlySelected], ([q, sel]) => {
+  if (String(q ?? '').trim() || sel) {
+    expandedBranches.value = groupedBranches.value.map((b) => b.key)
+  }
+})
 
 function scheduleNextExpiryRefresh(): void {
   if (expiryTimer !== null) {
@@ -373,32 +472,6 @@ onBeforeUnmount(() => {
   }
 })
 
-/** 编辑中快照的求值上下文，与后端 LP 裁决顺序保持一致。 */
-const editorContext = computed<EditorEvaluationContext>(() => ({
-  groupWeight: Number(formWeight.value) || 0,
-  localNodes: nodes.value,
-  effective: effectivePermissions.value,
-  inheritedEffective:
-    allActiveParentsLoaded.value || parentLoadError.value || isCreateMode.value
-      ? liveInheritedEffective.value
-      : undefined,
-  ownGroupKey: formKey.value,
-  nowTs: nowTick.value,
-}))
-
-function evaluateItem(item: PermissionCatalogItem): EditorItemState {
-  return evaluateEditorItem(item.code, editorContext.value)
-}
-
-function isSimpleItemChecked(item: PermissionCatalogItem): boolean {
-  return evaluateItem(item).allowed
-}
-
-/**
- * 勾选框是否禁用。
- *
- * 仅当结果由更高权重的继承规则决定、本组无法覆盖时禁用，避免出现"点了也不生效"的配置。
- */
 function isSimpleItemDisabled(item: PermissionCatalogItem): boolean {
   if (isReadOnly.value) return true
   const state = evaluateItem(item)
@@ -490,8 +563,13 @@ const simpleTotalSelectedCount = computed(() =>
 // ===== 专业模式自定义节点 =====
 
 function addCustomNode(): void {
-  const expr = newNodeExpr.value.trim()
+  const raw = newNodeExpr.value
+  const expr = (typeof raw === 'string' ? raw : raw?.code || '').trim()
   if (!expr) return
+  if (newNodeCtxKey.value && !newNodeCtxVal.value.trim()) {
+    message.showWarning(null, t('permissionManagement.validation.contextValueRequired'))
+    return
+  }
   const contexts: Record<string, string> = {}
   if (newNodeCtxKey.value && newNodeCtxVal.value.trim()) {
     contexts[newNodeCtxKey.value] = newNodeCtxVal.value.trim()
@@ -508,10 +586,13 @@ function addCustomNode(): void {
   }
   if (idx >= 0) {
     nodes.value[idx] = entry
+    message.showInfo(null, t('permissionManagement.messages.duplicateNodeReplaced', { node: expr }))
   } else {
     nodes.value.push(entry)
   }
   newNodeExpr.value = ''
+  newNodeValue.value = true
+  newNodeCtxKey.value = ''
   newNodeCtxVal.value = ''
   newNodeExpiry.value = ''
   newNodeRemark.value = ''
@@ -545,9 +626,10 @@ function resetDialogState(): void {
   parentFetchSeq += 1
   saving.value = false
   formName.value = ''
+  nameError.value = ''
   formKey.value = ''
   formDescription.value = ''
-  formWeight.value = 100
+  formWeight.value = defaultNewWeight.value
   formBadgeColor.value = 'primary'
   formDisable.value = false
   isBuiltin.value = false
@@ -564,24 +646,63 @@ function resetDialogState(): void {
   loadSucceeded.value = false
   loadError.value = false
   parentLoadError.value = false
-  loadedBasic.value = { name: '', description: '', weight: 100, badgeColor: 'primary', disable: false }
+  loadedBasic.value = { name: '', description: '', weight: defaultNewWeight.value, badgeColor: 'primary', disable: false }
+  treeSearch.value = ''
+  riskFilter.value = 'all'
+  onlySelected.value = false
+  newNodeExpr.value = ''
+  newNodeValue.value = true
+  newNodeCtxKey.value = ''
+  newNodeCtxVal.value = ''
+  newNodeExpiry.value = ''
+  newNodeRemark.value = ''
 }
 
 async function loadDetail(): Promise<void> {
   const seq = ++loadSeq
   const targetGroupId = props.groupId
+  const cloneId = !targetGroupId ? props.cloneFromGroupId : null
   resetDialogState()
-  if (!targetGroupId) {
+
+  if (!targetGroupId && !cloneId) {
     loading.value = false
     loadSucceeded.value = true
     return
   }
+
   loading.value = true
   try {
-    const detail = await permissionApi.getGroupDetail(targetGroupId)
-    if (seq !== loadSeq || !props.modelValue || props.groupId !== targetGroupId || detail.id !== targetGroupId) {
+    const fetchId = targetGroupId || cloneId!
+    const detail = await permissionApi.getGroupDetail(fetchId)
+    if (seq !== loadSeq || !props.modelValue || props.groupId !== targetGroupId || detail.id !== fetchId) {
       return
     }
+    if (cloneId) {
+      const baseName = detail.nameKey && te(detail.nameKey) ? t(detail.nameKey) : detail.name
+      formName.value = `${baseName} - ${t('permissionManagement.detail.cloneSuffix')}`
+      formKey.value = ''
+      formDescription.value = detail.description || ''
+      const weightCeiling = props.isOperatorSuperuser
+        ? 400
+        : (props.operatorMaxWeight != null
+            ? Math.max(0, props.operatorMaxWeight - 1)
+            : 0)
+      formWeight.value = Math.min(detail.weight, weightCeiling)
+      formBadgeColor.value = detail.badgeColor || 'primary'
+      formDisable.value = false
+      isBuiltin.value = false
+      isSuperAdminGroup.value = false
+      parentLinks.value = (detail.parentLinks || [])
+        .filter((link) => !isNodeExpired(link.expiresAt))
+        .map((link) => ({ ...link, id: undefined, contexts: { ...(link.contexts || {}) } }))
+      nodes.value = (detail.nodes || [])
+        .filter((rule) => !isNodeExpired(rule.expiresAt))
+        .map((rule) => ({ ...rule, id: undefined, contexts: { ...(rule.contexts || {}) } }))
+      loadSucceeded.value = true
+      warmContextLabels(nodes.value.map((n) => n.contexts))
+      return
+    }
+
     formName.value = detail.name
     formKey.value = detail.key
     formDescription.value = detail.description || ''
@@ -606,6 +727,7 @@ async function loadDetail(): Promise<void> {
       badgeColor: detail.badgeColor || 'primary',
       disable: detail.disable,
     }
+    warmContextLabels(nodes.value.map((n) => n.contexts))
   } catch (err) {
     if (seq === loadSeq) {
       resetDialogState()
@@ -637,7 +759,6 @@ function basicSnapshotFromForm(): BasicSnapshot {
   }
 }
 
-/** 生成从 current 变更到 target 的最小补丁，未改动的字段不提交。 */
 function diffBasic(current: BasicSnapshot, target: BasicSnapshot): GroupUpdatePayload {
   const patch: GroupUpdatePayload = {}
   if (current.name !== target.name) patch.name = target.name
@@ -648,7 +769,6 @@ function diffBasic(current: BasicSnapshot, target: BasicSnapshot): GroupUpdatePa
   return patch
 }
 
-/** 生成父组继承链路载荷：完整保留既有记录（后端允许保持未改动的历史过期时间戳）。 */
 function parentPayload(
   links: GroupInheritanceLink[],
 ): Array<Pick<GroupInheritanceLink, 'parentId' | 'contexts' | 'expiresAt'>> {
@@ -674,7 +794,12 @@ function parentLinksChanged(): boolean {
 async function save(): Promise<void> {
   if (saving.value || !canSave.value) return
   if (!formName.value.trim()) {
+    nameError.value = t('permissionManagement.validation.nameRequired')
     message.showWarning(null, t('permissionManagement.validation.nameRequired'))
+    if (!isSimpleMode.value) activeTab.value = 'basic'
+    void nextTick(() => {
+      bodyRef.value?.querySelector<HTMLElement>('[data-field="groupName"] input')?.focus()
+    })
     return
   }
   const sessionSeq = loadSeq
@@ -687,6 +812,13 @@ async function save(): Promise<void> {
     if (isCreateMode.value) {
       const createNodes = nodes.value.filter((rule) => !isNodeExpired(rule.expiresAt))
       const droppedCount = nodes.value.length - createNodes.length
+      const createParents = parentLinks.value
+        .filter((link) => !isNodeExpired(link.expiresAt))
+        .map((link) => ({
+          parentId: link.parentId,
+          contexts: link.contexts || {},
+          expiresAt: link.expiresAt || null,
+        }))
       await permissionApi.createGroup({
         name: formName.value.trim(),
         key: formKey.value.trim() || undefined,
@@ -694,7 +826,7 @@ async function save(): Promise<void> {
         weight: Number(formWeight.value),
         badgeColor: formBadgeColor.value,
         disable: formDisable.value,
-        parentIds: selectedParentIds.value,
+        parents: createParents,
         nodes: createNodes.map((rule) => ({
           node: rule.node,
           value: rule.value,
@@ -769,12 +901,14 @@ async function save(): Promise<void> {
 }
 
 watch(
-  () => [props.modelValue, props.groupId],
+  () => [props.modelValue, props.groupId, props.cloneFromGroupId],
   ([open]) => {
     if (open) {
       activeTab.value = 'basic'
       treeSearch.value = ''
       riskFilter.value = 'all'
+      onlySelected.value = false
+      expandedBranches.value = []
       void loadDetail()
     } else {
       loadSeq += 1
@@ -796,8 +930,11 @@ watch(
     <v-card :loading="loading">
       <v-card-title class="d-flex flex-wrap align-center justify-space-between ga-2">
         <div class="d-flex align-center ga-2">
+          <v-icon icon="mdi-shield-edit-outline" color="primary" size="20" />
           <span>
-            {{ isCreateMode ? t('permissionManagement.actions.addGroup') : t('permissionManagement.actions.editGroup') }}
+            {{ isCreateMode
+              ? t('permissionManagement.actions.addGroup')
+              : (isReadOnly ? t('permissionManagement.actions.viewGroup') : t('permissionManagement.actions.editGroup')) }}
           </span>
           <v-chip v-if="formKey && !isSimpleMode" size="x-small" variant="tonal">{{ formKey }}</v-chip>
         </div>
@@ -818,7 +955,13 @@ watch(
               {{ t('permissionManagement.mode.pro') }}
             </v-btn>
           </v-btn-toggle>
-          <v-btn icon="mdi-close" variant="text" size="small" @click="emit('update:modelValue', false)" />
+          <v-btn
+            icon="mdi-close"
+            variant="text"
+            size="small"
+            :aria-label="t('common.actions.close')"
+            @click="emit('update:modelValue', false)"
+          />
         </div>
       </v-card-title>
 
@@ -836,6 +979,7 @@ watch(
       <v-divider />
 
       <v-card-text v-if="!loading" style="max-height: 70vh; overflow-y: auto">
+        <div ref="bodyRef">
         <v-alert v-if="loadError" type="error" variant="tonal" density="compact" class="mb-3">
           <div class="d-flex align-center justify-space-between ga-2">
             <span>{{ t('common.feedback.operationFailed') }}</span>
@@ -852,6 +996,7 @@ watch(
             </v-btn>
           </div>
         </v-alert>
+
         <!-- ==================== 简易模式 ==================== -->
         <div v-if="isSimpleMode" class="pt-1">
           <div class="text-caption text-medium-emphasis mb-3">
@@ -876,17 +1021,21 @@ watch(
           </v-alert>
 
           <v-row dense class="mb-2">
-            <v-col cols="12" sm="5">
+            <v-col cols="12" sm="4">
               <v-text-field
                 v-model="formName"
+                data-field="groupName"
+                required
                 :label="t('permissionManagement.fields.groupName')"
+                :error-messages="nameError ? [nameError] : []"
                 :disabled="isReadOnly"
                 density="compact"
                 variant="outlined"
                 hide-details="auto"
+                @update:model-value="nameError = ''"
               />
             </v-col>
-            <v-col cols="12" sm="5">
+            <v-col cols="12" :sm="isBuiltin ? 6 : 4">
               <v-text-field
                 v-model="formDescription"
                 :label="t('permissionManagement.fields.description')"
@@ -896,10 +1045,38 @@ watch(
                 hide-details="auto"
               />
             </v-col>
-            <v-col v-if="!isBuiltin" cols="12" sm="2" class="d-flex align-center">
+            <v-col cols="6" sm="2">
+              <v-select
+                v-model="formBadgeColor"
+                :items="badgeColorOptions"
+                item-title="title"
+                item-value="value"
+                :label="t('permissionManagement.fields.badgeColor')"
+                :disabled="isReadOnly"
+                density="compact"
+                variant="outlined"
+                hide-details
+              >
+                <template #selection="{ item }">
+                  <div class="d-flex align-center ga-2">
+                    <span class="color-swatch" :class="`bg-${item.value}`" aria-hidden="true" />
+                    <span class="text-truncate">{{ item.title }}</span>
+                  </div>
+                </template>
+                <template #item="{ props: itemProps, item }">
+                  <v-list-item v-bind="itemProps">
+                    <template #prepend>
+                      <span class="color-swatch mr-2" :class="`bg-${item.value}`" aria-hidden="true" />
+                    </template>
+                  </v-list-item>
+                </template>
+              </v-select>
+            </v-col>
+            <v-col v-if="!isBuiltin" cols="6" sm="2" class="d-flex align-center">
               <v-switch
                 v-model="formDisable"
                 :label="t('permissionManagement.fields.disable')"
+                :disabled="isReadOnly"
                 color="error"
                 density="compact"
                 hide-details
@@ -913,17 +1090,26 @@ watch(
               {{ t('permissionManagement.filters.rolePreset') }}
             </div>
             <div class="d-flex flex-wrap ga-2">
-              <v-chip
+              <v-tooltip
                 v-for="preset in presets"
                 :key="preset.key"
-                :prepend-icon="preset.icon || 'mdi-shield-key-outline'"
-                variant="tonal"
-                color="primary"
-                size="small"
-                @click="applyPreset(preset)"
+                :text="resolveLocalized(preset.description) || resolveLocalized(preset.title)"
+                location="top"
               >
-                {{ resolveLocalized(preset.title) }}
-              </v-chip>
+                <template #activator="{ props: tipProps }">
+                  <v-chip
+                    v-bind="tipProps"
+                    :prepend-icon="preset.icon || 'mdi-shield-key-outline'"
+                    variant="tonal"
+                    color="primary"
+                    size="small"
+                    class="cursor-pointer"
+                    @click="applyPreset(preset)"
+                  >
+                    {{ resolveLocalized(preset.title) }}
+                  </v-chip>
+                </template>
+              </v-tooltip>
             </div>
           </div>
 
@@ -932,14 +1118,15 @@ watch(
           <!-- 搜索与筛选 -->
           <div class="d-flex flex-wrap align-center ga-2 mb-3">
             <v-text-field
-              v-model="treeSearch"
+              :model-value="treeSearch"
               :label="t('permissionManagement.filters.searchPermission')"
               prepend-inner-icon="mdi-magnify"
               density="compact"
               variant="outlined"
               hide-details
               clearable
-              style="min-width: 220px; flex: 1"
+              style="min-width: 200px; flex: 1"
+              @update:model-value="onTreeSearchInput"
             />
             <v-select
               v-model="riskFilter"
@@ -953,16 +1140,38 @@ watch(
               density="compact"
               variant="outlined"
               hide-details
-              style="max-width: 160px"
+              style="max-width: 150px"
             />
-            <v-chip size="small" color="primary" variant="tonal">
-              {{ t('permissionManagement.mode.selectedCount', { count: simpleTotalSelectedCount }) }}
+            <v-chip
+              size="small"
+              :color="onlySelected ? 'primary' : undefined"
+              :variant="onlySelected ? 'flat' : 'tonal'"
+              class="cursor-pointer"
+              @click="onlySelected = !onlySelected"
+            >
+              {{ onlySelected ? t('permissionManagement.extraActions.onlySelected') : t('permissionManagement.mode.selectedCount', { count: simpleTotalSelectedCount }) }}
             </v-chip>
+            <v-btn
+              v-if="groupedBranches.length > 0"
+              size="small"
+              variant="text"
+              :prepend-icon="isAllExpanded ? 'mdi-unfold-less-horizontal' : 'mdi-unfold-more-horizontal'"
+              @click="toggleExpandAll"
+            >
+              {{ isAllExpanded ? t('permissionManagement.extraActions.collapseAll') : t('permissionManagement.extraActions.expandAll') }}
+            </v-btn>
+          </div>
+
+          <div v-if="groupedBranches.length === 0" class="text-center py-6 text-medium-emphasis">
+            <div class="text-body-2 mb-2">{{ t('permissionManagement.empty.noPermissionsMatched') }}</div>
+            <v-btn size="small" variant="tonal" color="primary" @click="resetTreeFilters">
+              {{ t('permissionManagement.extraActions.resetFilters') }}
+            </v-btn>
           </div>
 
           <!-- 按模块直接勾选 -->
-          <v-expansion-panels variant="accordion" multiple>
-            <v-expansion-panel v-for="branch in groupedBranches" :key="branch.key">
+          <v-expansion-panels v-else v-model="expandedBranches" variant="accordion" multiple>
+            <v-expansion-panel v-for="branch in groupedBranches" :key="branch.key" :value="branch.key">
               <v-expansion-panel-title>
                 <div class="d-flex align-center justify-space-between w-100 pr-2">
                   <div class="d-flex align-center ga-2" @click.stop>
@@ -995,8 +1204,13 @@ watch(
                     sm="6"
                   >
                     <div
-                      class="d-flex align-start justify-space-between pa-2 rounded border"
+                      class="perm-tile"
+                      :class="{
+                        'perm-tile--checked': isSimpleItemChecked(item),
+                        'perm-tile--disabled': isSimpleItemDisabled(item),
+                      }"
                       :title="item.code"
+                      @click="!isSimpleItemDisabled(item) && toggleSimpleItem(item, !isSimpleItemChecked(item))"
                     >
                       <div class="d-flex align-start ga-2" style="min-width: 0; flex: 1">
                         <v-checkbox-btn
@@ -1004,7 +1218,8 @@ watch(
                           :disabled="isSimpleItemDisabled(item)"
                           color="primary"
                           density="compact"
-                          class="mt-n1"
+                          class="mt-n1 perm-tile__checkbox"
+                          @click.stop
                           @update:model-value="(val) => toggleSimpleItem(item, Boolean(val))"
                         />
                         <div style="min-width: 0">
@@ -1053,10 +1268,16 @@ watch(
               <v-col cols="12" sm="6">
                 <v-text-field
                   v-model="formName"
+                  data-field="groupName"
+                  required
                   :label="t('permissionManagement.fields.groupName')"
+                  :error-messages="nameError ? [nameError] : []"
                   :disabled="isReadOnly"
                   density="compact"
                   variant="outlined"
+                  hide-details="auto"
+                  class="mb-2"
+                  @update:model-value="nameError = ''"
                 />
               </v-col>
               <v-col cols="12" sm="6">
@@ -1066,6 +1287,11 @@ watch(
                   :disabled="!isCreateMode"
                   density="compact"
                   variant="outlined"
+                  hide-details="auto"
+                  autocorrect="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  class="mb-2"
                 />
               </v-col>
               <v-col cols="12" sm="4">
@@ -1074,26 +1300,47 @@ watch(
                   type="number"
                   :label="t('permissionManagement.fields.weight')"
                   :hint="t('permissionManagement.hints.weight')"
-                  :disabled="isBuiltin"
+                  persistent-hint
+                  :disabled="isBuiltin || isReadOnly"
                   density="compact"
                   variant="outlined"
+                  hide-details="auto"
+                  class="mb-2"
                 />
               </v-col>
               <v-col cols="12" sm="4">
                 <v-select
                   v-model="formBadgeColor"
                   :items="badgeColorOptions"
+                  item-title="title"
+                  item-value="value"
                   :label="t('permissionManagement.fields.badgeColor')"
                   :disabled="isReadOnly"
                   density="compact"
                   variant="outlined"
-                />
+                  hide-details="auto"
+                  class="mb-2"
+                >
+                  <template #selection="{ item }">
+                    <div class="d-flex align-center ga-2">
+                      <span class="color-swatch" :class="`bg-${item.value}`" aria-hidden="true" />
+                      <span>{{ item.title }}</span>
+                    </div>
+                  </template>
+                  <template #item="{ props: itemProps, item }">
+                    <v-list-item v-bind="itemProps">
+                      <template #prepend>
+                        <span class="color-swatch mr-2" :class="`bg-${item.value}`" aria-hidden="true" />
+                      </template>
+                    </v-list-item>
+                  </template>
+                </v-select>
               </v-col>
               <v-col cols="12" sm="4" class="d-flex align-center">
                 <v-switch
                   v-model="formDisable"
                   :label="t('permissionManagement.fields.disable')"
-                  :disabled="isBuiltin"
+                  :disabled="isBuiltin || isReadOnly"
                   color="error"
                   density="compact"
                   hide-details
@@ -1106,40 +1353,53 @@ watch(
                   :disabled="isReadOnly"
                   density="compact"
                   variant="outlined"
+                  hide-details="auto"
+                  class="mb-2"
                 />
               </v-col>
               <v-col cols="12">
                 <v-autocomplete
                   v-model="selectedParentIds"
                   :items="availableParentGroups"
-                  item-title="name"
+                  :item-title="resolveGroupTitle"
                   item-value="id"
                   :label="t('permissionManagement.fields.parentGroups')"
                   :hint="t('permissionManagement.hints.parentGroups')"
+                  persistent-hint
                   :disabled="isReadOnly"
                   multiple
                   chips
                   closable-chips
                   density="compact"
                   variant="outlined"
+                  hide-details="auto"
                 />
               </v-col>
-              <v-col v-if="presets.length > 0 && !isReadOnly" cols="12">
+              <v-col v-if="presets.length > 0 && !isReadOnly" cols="12" class="mt-2">
                 <div class="text-caption text-medium-emphasis mb-2">
                   {{ t('permissionManagement.filters.rolePreset') }}
                 </div>
                 <div class="d-flex flex-wrap ga-2">
-                  <v-chip
+                  <v-tooltip
                     v-for="preset in presets"
                     :key="preset.key"
-                    :prepend-icon="preset.icon || 'mdi-shield-key-outline'"
-                    variant="tonal"
-                    color="primary"
-                    size="small"
-                    @click="applyPreset(preset)"
+                    :text="resolveLocalized(preset.description) || resolveLocalized(preset.title)"
+                    location="top"
                   >
-                    {{ resolveLocalized(preset.title) }}
-                  </v-chip>
+                    <template #activator="{ props: tipProps }">
+                      <v-chip
+                        v-bind="tipProps"
+                        :prepend-icon="preset.icon || 'mdi-shield-key-outline'"
+                        variant="tonal"
+                        color="primary"
+                        size="small"
+                        class="cursor-pointer"
+                        @click="applyPreset(preset)"
+                      >
+                        {{ resolveLocalized(preset.title) }}
+                      </v-chip>
+                    </template>
+                  </v-tooltip>
                 </div>
               </v-col>
             </v-row>
@@ -1147,16 +1407,17 @@ watch(
 
           <!-- Tab 2: Permission Tree -->
           <v-window-item value="tree">
-            <div class="d-flex flex-wrap ga-2 my-2">
+            <div class="d-flex flex-wrap align-center ga-2 my-2">
               <v-text-field
-                v-model="treeSearch"
+                :model-value="treeSearch"
                 :label="t('permissionManagement.filters.searchPermission')"
                 prepend-inner-icon="mdi-magnify"
                 density="compact"
                 variant="outlined"
                 hide-details
                 clearable
-                style="min-width: 240px; flex: 1"
+                style="min-width: 220px; flex: 1"
+                @update:model-value="onTreeSearchInput"
               />
               <v-select
                 v-model="riskFilter"
@@ -1170,12 +1431,28 @@ watch(
                 density="compact"
                 variant="outlined"
                 hide-details
-                style="max-width: 180px"
+                style="max-width: 160px"
               />
+              <v-btn
+                v-if="groupedBranches.length > 0"
+                size="small"
+                variant="text"
+                :prepend-icon="isAllExpanded ? 'mdi-unfold-less-horizontal' : 'mdi-unfold-more-horizontal'"
+                @click="toggleExpandAll"
+              >
+                {{ isAllExpanded ? t('permissionManagement.extraActions.collapseAll') : t('permissionManagement.extraActions.expandAll') }}
+              </v-btn>
             </div>
 
-            <v-expansion-panels variant="accordion" multiple>
-              <v-expansion-panel v-for="branch in groupedBranches" :key="branch.key">
+            <div v-if="groupedBranches.length === 0" class="text-center py-6 text-medium-emphasis">
+              <div class="text-body-2 mb-2">{{ t('permissionManagement.empty.noPermissionsMatched') }}</div>
+              <v-btn size="small" variant="tonal" color="primary" @click="resetTreeFilters">
+                {{ t('permissionManagement.extraActions.resetFilters') }}
+              </v-btn>
+            </div>
+
+            <v-expansion-panels v-else v-model="expandedBranches" variant="accordion" multiple>
+              <v-expansion-panel v-for="branch in groupedBranches" :key="branch.key" :value="branch.key">
                 <v-expansion-panel-title>
                   <div class="d-flex align-center justify-space-between w-100 pr-2">
                     <div class="d-flex align-center ga-2">
@@ -1204,7 +1481,7 @@ watch(
                   <v-table density="compact">
                     <tbody>
                       <tr v-for="item in branch.items" :key="item.code">
-                        <td style="width: 38%">
+                        <td style="width: 34%">
                           <code class="text-caption">{{ item.code }}</code>
                         </td>
                         <td>
@@ -1226,7 +1503,7 @@ watch(
                             }}
                           </div>
                         </td>
-                        <td style="width: 84px">
+                        <td style="width: 80px">
                           <v-chip size="x-small" :color="riskColor(item.riskLevel)" variant="tonal">
                             {{ riskLabel(item.riskLevel) }}
                           </v-chip>
@@ -1255,11 +1532,14 @@ watch(
 
           <!-- Tab 3: Advanced Node Rules (Wildcards / Contexts / Expiry) -->
           <v-window-item value="nodes">
-            <v-card v-if="!isReadOnly" variant="outlined" class="pa-3 my-2">
+            <div v-if="!isReadOnly" class="advanced-rule-composer my-2">
               <v-row dense align="center">
                 <v-col cols="12" sm="4">
-                  <v-text-field
+                  <v-combobox
                     v-model="newNodeExpr"
+                    :items="catalogComboboxItems"
+                    item-title="label"
+                    item-value="code"
                     :label="t('permissionManagement.fields.nodeExpression')"
                     placeholder="node.*.read / plugin.example.*"
                     density="compact"
@@ -1293,31 +1573,23 @@ watch(
                   />
                 </v-col>
                 <v-col cols="12" sm="2">
-                  <v-text-field
+                  <PermissionContextPicker
                     v-model="newNodeCtxVal"
-                    :disabled="!newNodeCtxKey"
-                    :label="t('permissionManagement.fields.contextValue')"
+                    :context-key="newNodeCtxKey"
                     density="compact"
-                    variant="outlined"
-                    hide-details
                   />
                 </v-col>
                 <v-col cols="12" sm="2">
-                  <v-btn color="primary" block @click="addCustomNode">
+                  <v-btn color="primary" variant="flat" block @click="addCustomNode">
                     {{ t('permissionManagement.actions.addNode') }}
                   </v-btn>
                 </v-col>
-                <v-col cols="12" sm="6">
-                  <v-text-field
-                    v-model="newNodeExpiry"
-                    type="datetime-local"
-                    :label="t('permissionManagement.fields.expiresAt')"
-                    density="compact"
-                    variant="outlined"
-                    hide-details
-                  />
+              </v-row>
+              <v-row dense align="start" class="mt-1">
+                <v-col cols="12" sm="7">
+                  <ExpiryPresetInput v-model="newNodeExpiry" density="compact" />
                 </v-col>
-                <v-col cols="12" sm="6">
+                <v-col cols="12" sm="5">
                   <v-text-field
                     v-model="newNodeRemark"
                     :label="t('permissionManagement.fields.remark')"
@@ -1327,16 +1599,16 @@ watch(
                   />
                 </v-col>
               </v-row>
-            </v-card>
+            </div>
 
             <v-table density="compact">
               <thead>
                 <tr>
-                  <th>{{ t('permissionManagement.fields.nodeExpression') }}</th>
-                  <th>{{ t('permissionManagement.fields.effect') }}</th>
-                  <th>{{ t('permissionManagement.fields.contexts') }}</th>
-                  <th>{{ t('permissionManagement.fields.expiresAt') }}</th>
-                  <th v-if="!isReadOnly" class="text-right">{{ t('common.fields.actions') }}</th>
+                  <th scope="col">{{ t('permissionManagement.fields.nodeExpression') }}</th>
+                  <th scope="col">{{ t('permissionManagement.fields.effect') }}</th>
+                  <th scope="col">{{ t('permissionManagement.fields.contexts') }}</th>
+                  <th scope="col">{{ t('permissionManagement.detail.expiresAtColumn') }}</th>
+                  <th v-if="!isReadOnly" scope="col" class="text-right">{{ t('common.fields.actions') }}</th>
                 </tr>
               </thead>
               <tbody>
@@ -1352,10 +1624,12 @@ watch(
                       v-for="(v, k) in item.contexts"
                       :key="k"
                       size="x-small"
-                      variant="outlined"
+                      color="secondary"
+                      variant="tonal"
                       class="mr-1"
+                      :title="`${k}=${v}`"
                     >
-                      {{ k }}={{ v }}
+                      {{ formatContextBadge(String(k), String(v), t) }}
                     </v-chip>
                     <span v-if="!Object.keys(item.contexts || {}).length" class="text-caption text-medium-emphasis">
                       {{ t('permissionManagement.contexts.global') }}
@@ -1374,11 +1648,18 @@ watch(
                     </v-chip>
                   </td>
                   <td v-if="!isReadOnly" class="text-right">
-                    <v-btn icon="mdi-delete-outline" size="x-small" variant="text" color="error" @click="removeNodeAt(idx)" />
+                    <v-btn
+                      icon="mdi-delete-outline"
+                      size="x-small"
+                      variant="text"
+                      color="error"
+                      :aria-label="t('common.actions.delete')"
+                      @click="removeNodeAt(idx)"
+                    />
                   </td>
                 </tr>
                 <tr v-if="nodes.length === 0">
-                  <td colspan="5" class="text-center text-medium-emphasis py-6">
+                  <td :colspan="isReadOnly ? 4 : 5" class="text-center text-medium-emphasis py-6">
                     {{ t('permissionManagement.empty.noNodes') }}
                   </td>
                 </tr>
@@ -1386,16 +1667,66 @@ watch(
             </v-table>
           </v-window-item>
         </v-window>
+        </div>
       </v-card-text>
 
       <v-divider />
-      <v-card-actions>
+      <v-card-actions class="flex-wrap ga-2">
+        <span class="text-caption text-medium-emphasis">
+          {{ t('permissionManagement.detail.rulesSummary', { rules: nodes.length, effective: allEffectiveSelectedCount }) }}
+        </span>
         <v-spacer />
-        <v-btn variant="text" @click="emit('update:modelValue', false)">{{ t('common.actions.cancel') }}</v-btn>
-        <v-btn v-if="!isReadOnly" color="primary" variant="flat" :loading="saving" :disabled="!canSave" @click="save">
+        <v-btn type="button" variant="text" @click="emit('update:modelValue', false)">{{ t('common.actions.cancel') }}</v-btn>
+        <v-btn v-if="!isReadOnly" type="button" color="primary" variant="flat" :loading="saving" :disabled="!canSave" @click="save">
           {{ t('common.actions.save') }}
         </v-btn>
       </v-card-actions>
     </v-card>
   </v-dialog>
 </template>
+
+<style scoped>
+.color-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.perm-tile {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 10px;
+  border-radius: var(--sm-radius, 8px);
+  border: 1px solid rgba(var(--v-border-color), var(--sm-card-border-opacity, 0.14));
+  cursor: pointer;
+}
+
+.perm-tile:hover:not(.perm-tile--disabled) {
+  border-color: rgba(var(--v-theme-primary), 0.45);
+  background: rgba(var(--v-theme-primary), 0.04);
+}
+
+.perm-tile--checked {
+  border-color: rgba(var(--v-theme-primary), 0.42);
+  background: rgba(var(--v-theme-primary), 0.05);
+}
+
+.perm-tile--disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.perm-tile__checkbox {
+  flex: 0 0 auto !important;
+}
+
+.advanced-rule-composer {
+  padding: 12px;
+  border-radius: var(--sm-radius, 8px);
+  border: 1px solid rgba(var(--v-border-color), var(--sm-card-border-opacity, 0.14));
+  background: rgba(var(--v-theme-surface-variant), 0.25);
+}
+</style>

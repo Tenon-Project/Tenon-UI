@@ -98,7 +98,7 @@
         </div>
 
         <div v-else-if="items.length === 0" class="inbox-list-empty">
-          <v-icon :icon="keyword.trim() ? 'mdi-email-search-outline' : 'mdi-inbox-outline'" size="40" />
+          <StateIllustration :name="keyword.trim() || selectedCategory ? 'no-search-results' : 'no-messages'" :width="160" />
           <strong>{{ keyword.trim() ? t('common.feedback.noRelatedData') : t('messages.empty.listTitle') }}</strong>
           <v-btn
             v-if="keyword.trim() || selectedCategory"
@@ -156,6 +156,7 @@
 </template>
 
 <script setup lang="ts">
+import StateIllustration from '@/components/common/StateIllustration.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -226,7 +227,7 @@ const allSelected = computed(
   () => items.value.length > 0 && items.value.every((i) => selectedIds.value.includes(i.id)),
 )
 
-const loadList = async (autoSelect = false) => {
+const loadList = async (mode: 'refresh' | 'select' | 'filter' = 'refresh') => {
   const seq = ++listSeq
   listLoading.value = true
   try {
@@ -253,7 +254,16 @@ const loadList = async (autoSelect = false) => {
     setUnreadCount(stats.value.unread)
     selectedIds.value = selectedIds.value.filter((id) => items.value.some((it) => it.id === id))
 
-    if (autoSelect && !currentId.value && items.value.length > 0) {
+    if (mode === 'filter' && currentId.value && !items.value.some(item => item.id === currentId.value)) {
+      detailSeq++
+      currentId.value = null
+      detail.value = null
+      detailLoading.value = false
+      detailLoadFailed.value = false
+      mobileShowDetail.value = false
+    }
+
+    if (mode === 'select' && !currentId.value && items.value.length > 0) {
       const target = items.value.find((it) => !it.read) || items.value[0]
       if (target) void selectMessage(target.id, false)
     }
@@ -348,14 +358,14 @@ const handleDeleteCurrent = (target: MessageItem) => {
     detail.value = null
     currentId.value = null
     mobileShowDetail.value = false
-    await loadList(true)
+    await loadList('select')
   })
 }
 
 const markAllRead = async () => {
   const res = await readAllApi()
   message.showApiSuccess(null, res, 'api.message.readAll')
-  await loadList(false)
+  await loadList()
   if (detail.value) detail.value.read = true
 }
 
@@ -365,7 +375,7 @@ const deleteAllRead = () => {
     message.showApiSuccess(null, res, 'api.message.deletedRead')
     detail.value = null
     currentId.value = null
-    await loadList(true)
+    await loadList('select')
   })
 }
 
@@ -373,19 +383,19 @@ const setMethod = (next: MessageFilterMethod) => {
   if (!next || next === method.value) return
   method.value = next
   currentPage.value = 1
-  void loadList(false)
+  void loadList('filter')
 }
 
 const setCategory = (catId: string) => {
   if (selectedCategory.value === catId) return
   selectedCategory.value = catId
   currentPage.value = 1
-  void loadList(false)
+  void loadList('filter')
 }
 
 const debouncedSearch = debounce(() => {
   currentPage.value = 1
-  void loadList(false)
+  void loadList('filter')
 }, 300)
 
 const handleKeywordInput = (val: string | null) => {
@@ -396,14 +406,14 @@ const handleKeywordInput = (val: string | null) => {
 const clearKeyword = () => {
   keyword.value = ''
   currentPage.value = 1
-  void loadList(false)
+  void loadList('filter')
 }
 
 const resetFilters = () => {
   keyword.value = ''
   selectedCategory.value = ''
   currentPage.value = 1
-  void loadList(false)
+  void loadList('filter')
 }
 
 const toggleSelectionMode = () => {
@@ -432,7 +442,7 @@ const runBatch = async (action: MessageBatchAction) => {
     }
     selectedIds.value = []
     selectionMode.value = false
-    await loadList(false)
+    await loadList()
   }
   if (action === 'delete') {
     confirmDialog(t('messages.dialogs.batchDeleteTitle'), t('messages.dialogs.deleteText'), () => { void execute() })
@@ -470,13 +480,13 @@ onMounted(async () => {
   await refreshMeta()
   const queryId = Number(route.query.id)
   if (Number.isInteger(queryId) && queryId > 0) {
-    await loadList(false)
+    await loadList()
     void selectMessage(queryId, true)
   } else {
-    await loadList(true)
+    await loadList('select')
   }
   unsubscribeRealtime = subscribeRealtime((ev) => {
-    if (ev.type === 'newMessage') void loadList(false)
+    if (ev.type === 'newMessage') void loadList()
   })
 })
 
@@ -486,7 +496,7 @@ onUnmounted(() => {
 })
 
 defineExpose({
-  refresh: () => loadList(false),
+  refresh: () => loadList(),
   markAllRead,
   deleteAllRead,
   stats,
@@ -592,6 +602,16 @@ defineExpose({
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+}
+
+@media screen and (min-width: 961px) {
+  .inbox-list-empty {
+    min-height: 100%;
+  }
+
+  .inbox-list-empty > .state-illustration {
+    display: none;
+  }
 }
 
 @media screen and (max-width: 960px) {

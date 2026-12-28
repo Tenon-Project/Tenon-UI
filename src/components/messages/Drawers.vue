@@ -84,7 +84,7 @@
     </div>
     <v-row class="content">
       <div v-if="messageList.length === 0 && keyword.trim()" class="message-empty-state">
-        <v-icon icon="mdi-email-search-outline" size="34" />
+        <StateIllustration name="no-search-results" :width="116" />
         <strong>{{ t('common.feedback.noRelatedData') }}</strong>
         <v-btn
           size="small"
@@ -111,6 +111,7 @@
 </template>
 
 <script setup lang="ts">
+import StateIllustration from '@/components/common/StateIllustration.vue'
 import {computed, nextTick, ref, onMounted, onUnmounted} from "vue";
 import MTable from "@/components/messages/MTable.vue";
 import message from "@/scripts/utils/message";

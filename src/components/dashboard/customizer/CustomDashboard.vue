@@ -1,5 +1,6 @@
 <script lang="ts">
 // @ts-nocheck
+import StateIllustration from '@/components/common/StateIllustration.vue'
 import { defineComponent } from 'vue'
 import {
   activateDashboardConfigApi,
@@ -117,6 +118,7 @@ function fallbackErrorMessage(error: unknown, fallback: string): string {
 export default defineComponent({
   name: 'CustomDashboard',
   components: {
+    StateIllustration,
     DashboardCanvas,
     DashboardInspector,
     DashboardModuleLibrary,
@@ -1036,8 +1038,8 @@ export default defineComponent({
         />
 
         <main class="custom-dashboard__canvas">
-          <div v-if="!editMode && isLayoutEmpty" class="custom-dashboard__empty">
-            <v-icon icon="mdi-view-dashboard-edit-outline" size="58" />
+          <div v-if="!editMode && isLayoutEmpty" class="custom-dashboard__empty sm-panel">
+            <StateIllustration name="dashboard-not-configured" />
             <h2>{{ $t('dashboard.customizer.empty.title') }}</h2>
             <p>{{ $t('dashboard.customizer.empty.text') }}</p>
             <v-btn
@@ -1225,9 +1227,6 @@ export default defineComponent({
   gap: 12px;
   min-height: 420px;
   padding: 32px;
-  border: 1px dashed rgba(var(--v-border-color), 0.18);
-  border-radius: 8px;
-  background: rgba(var(--v-theme-surface-variant), 0.08);
   color: rgba(var(--v-theme-on-surface), 0.64);
   text-align: center;
 }
@@ -1245,10 +1244,6 @@ export default defineComponent({
   margin: 0 0 4px;
   font-size: 14px;
   line-height: 1.7;
-}
-
-.custom-dashboard__empty .v-icon {
-  opacity: 0.65;
 }
 
 @keyframes inspector-slide-in {

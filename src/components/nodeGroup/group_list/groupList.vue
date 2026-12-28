@@ -60,5 +60,5 @@ defineEmits<{
       </tr>
     </tbody>
   </v-table>
-  <not-data v-else />
+  <not-data illustration="no-clusters" v-else />
 </template>

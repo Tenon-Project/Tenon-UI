@@ -100,6 +100,7 @@ export default defineConfig({
       'tests/security/agent-message-rendering-vitest.spec.ts',
       'tests/security/agent-attachment-scope-vitest.spec.ts',
       'tests/security/agent-settings-navigation.test.ts',
+      'tests/security/state-illustration.test.ts',
       'tests/security/agent-share-credential.test.ts',
       'tests/security/plugin-page-query-lifecycle.spec.ts',
       'tests/security/plugin-page-navigation.spec.ts',

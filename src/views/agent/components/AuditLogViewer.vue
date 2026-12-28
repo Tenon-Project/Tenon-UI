@@ -136,7 +136,7 @@
       </div>
 
       <div v-else-if="!activities.length" class="llm-audit-viewer__empty">
-        <v-icon size="32" class="mb-2">mdi-text-box-remove-outline</v-icon>
+        <StateIllustration name="no-audit-events" :width="144" />
         <div>{{ tr('agent.config.audit.noRequests', '暂无 LLM 请求记录') }}</div>
       </div>
 
@@ -295,7 +295,7 @@
       </div>
 
       <div v-else-if="!sessions.length" class="llm-audit-viewer__empty">
-        <v-icon size="32" class="mb-2">mdi-wrench-outline</v-icon>
+        <StateIllustration name="no-audit-events" :width="144" />
         <div>{{ tr('agent.config.audit.emptySessions', '暂无会话工具审计') }}</div>
       </div>
 
@@ -396,6 +396,7 @@
 </template>
 
 <script setup lang="ts">
+import StateIllustration from '@/components/common/StateIllustration.vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -849,8 +850,6 @@ onBeforeUnmount(() => {
   justify-content: center;
   gap: 8px;
   padding: 40px 16px;
-  border: 1px dashed rgba(var(--v-border-color), var(--v-border-opacity));
-  border-radius: 8px;
   color: rgba(var(--v-theme-on-surface), 0.62);
   font-size: 13px;
 }

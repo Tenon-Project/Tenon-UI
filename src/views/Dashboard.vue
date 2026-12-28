@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import Dashboard_layout from "@/layouts/dashboard/dashboard_layout.vue"
 import HostSlot from "@/shared/plugin-sdk/HostSlot.vue"
+import { useSessionUserStore } from "@/shared/session/user"
+
+const sessionUser = useSessionUserStore()
 </script>
 
 <template>
   <section class="dashboard-page">
     <dashboard_layout/>
-    <host-slot slot-id="dashboard.sections" class="dashboard-page__plugin-sections" />
+    <host-slot v-if="sessionUser.id != null" :key="sessionUser.id" slot-id="dashboard.sections" class="dashboard-page__plugin-sections" />
   </section>
 </template>
 

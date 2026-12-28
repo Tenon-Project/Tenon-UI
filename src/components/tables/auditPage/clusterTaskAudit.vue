@@ -9,7 +9,7 @@
         @click:select="handleTreeSelect"
       />
       <div v-else class="audit-split-panel__sidebar-empty">
-        <not-data />
+        <not-data illustration="no-audit-events" />
       </div>
     </aside>
     <section class="audit-split-panel__main">

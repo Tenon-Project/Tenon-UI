@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 /**
  * SystemUsersPanel — 节点系统用户管理。
  *
@@ -597,11 +598,11 @@ const tagColor = (tag: string): string => {
       </v-btn>
     </v-alert>
 
-    <v-empty-state
+    <AppEmptyState
       v-else-if="!users.length"
-      icon="mdi-account-off-outline"
+      compact illustration="no-users"
       :title="t('node.control.systemUsers.empty.title')"
-      :text="t('node.control.systemUsers.empty.text')"
+      :description="t('node.control.systemUsers.empty.text')"
       data-test="system-users-empty"
     />
 

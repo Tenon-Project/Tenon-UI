@@ -76,7 +76,7 @@
             :empty="visibleRows.length === 0"
             :loading="loading"
             :rows="3"
-            icon="mdi-tray-remove"
+            illustration="no-failed-jobs"
             :title="$t('workers.dlq.empty')"
           />
         </template>
@@ -434,7 +434,7 @@ onMounted(loadPage)
 </script>
 
 <style scoped>
-.worker-dlq-page { min-width: 0; gap: 16px; }
+.worker-dlq-page { min-width: 0; gap: 12px; }
 .worker-page-description { margin: 4px 0 0; color: rgba(var(--v-theme-on-surface), .66); font-size: .875rem; line-height: 1.5; }
 .worker-summary-grid { display: grid; gap: 12px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .worker-summary-tile,
@@ -462,7 +462,11 @@ onMounted(loadPage)
 .worker-list-heading { padding: 16px 20px 14px; border-bottom: 1px solid rgba(var(--v-border-color), .12); }
 .worker-list-heading h2 { font-size: 1.05rem; font-weight: 650; margin: 0; }
 .worker-list-heading p { margin: 4px 0 0; color: rgba(var(--v-theme-on-surface), .64); font-size: .8125rem; }
-.worker-dlq-table { background: transparent; }
+.worker-dlq-table {
+  /* This page has a summary row and a list heading above its scroll region. */
+  --sm-page-table-height: max(280px, calc(100dvh - 320px));
+  background: transparent;
+}
 .worker-dlq-table :deep(th) { font-size: .8125rem; color: rgba(var(--v-theme-on-surface), .76); }
 .worker-dlq-table :deep(td) { font-size: .875rem; padding-block: 10px !important; vertical-align: middle; }
 .worker-dlq-table :deep(.v-data-table__wrapper) { overflow-x: auto; }

@@ -48,6 +48,12 @@ export interface MessageMetaResponse {
   canManageTemplates: boolean
 }
 
+export interface PluginNoticePresentation {
+  body: string
+  icon: string
+  facts: { labels: Record<string, string>; value: string }[]
+}
+
 export interface MessageItem {
   id: number
   title: string
@@ -56,6 +62,7 @@ export interface MessageItem {
   level: MessageLevel
   source: string
   templateKey: string
+  noticePresentation?: PluginNoticePresentation
   senderName: string
   linkUrl: string
   linkLabel: string
@@ -260,3 +267,25 @@ export const previewMessageTemplateApi = (payload: Record<string, unknown>) => {
 export const sendTestEmailTemplateApi = (payload: Record<string, unknown>) => {
   return axios.post('/api/messages/templates/test-email', payload)
 }
+
+export interface BrowserPushConfig {
+  publicKey: string
+  subscriptionHashes: string[]
+  previewSubscriptionHashes?: string[]
+}
+
+export interface BrowserPushSubscriptionPayload {
+  endpoint: string
+  p256dh: string
+  auth: string
+  applicationKey: string
+  showPreview?: boolean
+}
+
+export const getBrowserPushConfigApi = () => axios.get('/api/messages/browser-push')
+export const subscribeBrowserPushApi = (payload: BrowserPushSubscriptionPayload) =>
+  axios.post('/api/messages/browser-push', payload)
+export const updateBrowserPushPreviewApi = (payload: { endpointHash: string; showPreview: boolean }) =>
+  axios.patch('/api/messages/browser-push', payload)
+export const unsubscribeBrowserPushApi = (payload: { endpointHash: string } | { all: true }) =>
+  axios.delete('/api/messages/browser-push', { data: payload, timeout: 2500 })

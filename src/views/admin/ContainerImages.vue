@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import StateIllustration from '@/components/common/StateIllustration.vue'
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -1541,7 +1542,10 @@ watch(() => buildForm.value.build_context_version_id, (versionId) => {
               </td>
             </tr>
             <tr v-if="!loading && images.length === 0">
-              <td colspan="9" class="text-center py-8 text-grey">{{ t('containerImages.empty.images') }}</td>
+              <td colspan="9" class="text-center py-8 text-grey">
+                <StateIllustration :name="search?.trim() || statusFilter || architectureFilter || sourceFilter ? 'no-search-results' : 'no-containers'" :width="120" />
+                {{ t('containerImages.empty.images') }}
+              </td>
             </tr>
             </tbody>
           </v-table>
@@ -2185,7 +2189,10 @@ watch(() => buildForm.value.build_context_version_id, (versionId) => {
               </td>
             </tr>
             <tr v-if="!buildTasks.length">
-              <td colspan="7" class="text-center py-6 text-grey">{{ t('containerImages.empty.buildTasks') }}</td>
+              <td colspan="7" class="text-center py-6 text-grey">
+                <StateIllustration name="no-scheduled-jobs" :width="108" />
+                {{ t('containerImages.empty.buildTasks') }}
+              </td>
             </tr>
             </tbody>
           </v-table>
@@ -2487,7 +2494,10 @@ watch(() => buildForm.value.build_context_version_id, (versionId) => {
               <td class="object-name">{{ artifact.object_name }}</td>
             </tr>
             <tr v-if="!selectedImageDetail?.artifacts?.length">
-              <td colspan="5" class="text-center py-6 text-grey">{{ t('containerImages.empty.artifacts') }}</td>
+              <td colspan="5" class="text-center py-6 text-grey">
+                <StateIllustration name="no-artifacts" :width="108" />
+                {{ t('containerImages.empty.artifacts') }}
+              </td>
             </tr>
             </tbody>
           </v-table>

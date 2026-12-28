@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import StateIllustration from '@/components/common/StateIllustration.vue'
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -12,25 +13,13 @@ function retry() {
   window.location.reload()
 }
 
-const errorIcon = computed(() => {
+const illustration = computed(() => {
   switch (errorCode.value) {
-    case 403: return 'mdi-shield-lock-outline'
-    case 404: return 'mdi-file-search-outline'
-    case 500: return 'mdi-server-network-off'
-    case 502: return 'mdi-lan-disconnect'
-    case 504: return 'mdi-timer-off-outline'
-    default: return 'mdi-alert-circle-outline'
-  }
-})
-
-const errorColor = computed(() => {
-  switch (errorCode.value) {
-    case 403: return 'warning'
-    case 404: return 'primary'
-    case 500: return 'error'
-    case 502:
-    case 504: return 'secondary'
-    default: return 'primary'
+    case 403: return 'no-permission'
+    case 404: return 'page-not-found'
+    case 502: return 'offline'
+    case 504: return 'waiting'
+    default: return 'error'
   }
 })
 
@@ -51,10 +40,7 @@ const errorMessage = computed(() => {
     <AppMotion preset="fade" appear>
       <div class="error-content">
       
-      <div class="icon-wrapper">
-        <v-icon :icon="errorIcon" class="error-icon" :color="errorColor" />
-        <div class="icon-glow" :class="`bg-${errorColor}`"></div>
-      </div>
+      <StateIllustration :name="illustration" :width="264" class="mb-4" />
       
       <div class="text-content">
         <h1 class="error-code text-primary">{{ errorCode || 'Error' }}</h1>
@@ -92,35 +78,6 @@ const errorMessage = computed(() => {
   text-align: center;
   max-width: 600px;
   width: 100%;
-}
-
-.icon-wrapper {
-  position: relative;
-  width: 180px;
-  height: 180px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-bottom: 1.5rem;
-}
-
-.error-icon {
-  font-size: 110px;
-  z-index: 2;
-  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.05));
-}
-
-.icon-glow {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 130px;
-  height: 130px;
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  opacity: 0.12;
-  filter: blur(25px);
-  z-index: 1;
 }
 
 .text-content {

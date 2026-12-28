@@ -145,6 +145,26 @@
   align-content: start;
 }
 
+.sm-page-table__body > .app-empty-state:only-child {
+  min-block-size: 100%;
+}
+
+.sm-list-table--page-frame > .sm-page-table__body:has(> .state-illustration) {
+  align-content: safe center;
+}
+
+.sm-page-table__body .v-table__wrapper > table:has(> tbody > tr:only-child > td:only-child > .state-illustration) {
+  height: 100%;
+
+  > thead {
+    height: 1px;
+  }
+
+  > tbody > tr > td {
+    vertical-align: middle;
+  }
+}
+
 .sm-page-table__body.v-table,
 .sm-page-table__body > .v-table,
 .sm-page-table__body > .v-card > .v-table {

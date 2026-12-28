@@ -48,7 +48,7 @@
       <AppEmptyState
         v-else-if="!loadingGroups && !errorMessage && groups.length === 0"
         key="docs-empty"
-        icon="mdi-book-off-outline"
+        illustration="no-docs"
         :title="t('help.empty.title')"
         :description="t('help.empty.description')"
       />
@@ -92,7 +92,7 @@
             <span>{{ result.excerpt || result.summary }}</span>
           </button>
           <div v-if="!searching && searchResults.length === 0" class="system-docs__empty system-docs__empty--compact">
-            <v-icon icon="mdi-file-search-outline" size="34" />
+            <StateIllustration name="no-search-results" :width="152" />
             <strong>{{ t('help.search.noResults') }}</strong>
           </div>
         </div>
@@ -131,6 +131,7 @@
 </template>
 
 <script setup lang="ts">
+import StateIllustration from '@/components/common/StateIllustration.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'

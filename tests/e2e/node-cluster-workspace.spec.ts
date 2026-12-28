@@ -61,6 +61,7 @@ async function mockNodeControl(page: Page): Promise<void> {
       node_tags: ['role:core'],
       node_uuid: NODE_UUID,
       node_online: true,
+      safe_flags: { process_list: true, connect_terminal: true, file_manager: true },
       node_system_info: {
         hostname: 'workspace-host',
         cpu_architecture: 'x86_64',
@@ -122,8 +123,10 @@ test('登录后切换集群能力与目标时持续保留 group_id', async ({ pa
   await workspaceNavigation.getByRole('button', { name: /命令执行/ }).click()
   await expect(page).toHaveURL(new RegExp(`/node_manager/cluster/workspace/execution\\?group_id=${GROUP_ID}$`))
 
-  await page.locator('input[aria-label="当前工作区集群"]').click({ force: true })
-  await page.getByText('边缘计算集群', { exact: true }).last().click()
+  const groupSelect = page.getByRole('combobox', { name: '当前工作区集群' })
+  await groupSelect.focus()
+  await groupSelect.press('ArrowDown')
+  await page.getByRole('option', { name: '边缘计算集群', exact: true }).click()
   await expect(page).toHaveURL(/\/node_manager\/cluster\/workspace\/execution\?group_id=8$/)
 
   await workspaceNavigation.getByRole('button', { name: /文件分发/ }).click()

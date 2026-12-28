@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import StateIllustration from '@/components/common/StateIllustration.vue'
+
 withDefaults(defineProps<{
+  illustration?: string
   icon?: string
   title?: string
   description?: string
@@ -27,7 +30,8 @@ const emit = defineEmits<{
     role="status"
     data-test="app-empty-state"
   >
-      <div class="app-empty-state__icon-wrap" aria-hidden="true">
+      <StateIllustration v-if="illustration" :name="illustration" :width="compact ? 112 : 184" />
+      <div v-else class="app-empty-state__icon-wrap" aria-hidden="true">
         <v-icon :icon="icon" :size="compact ? 26 : 34" />
       </div>
       <h3 class="app-empty-state__title">
@@ -36,7 +40,7 @@ const emit = defineEmits<{
       <p v-if="description || $slots.description" class="app-empty-state__desc">
         <slot name="description">{{ description }}</slot>
       </p>
-      <p v-else class="app-empty-state__desc">
+      <p v-else-if="!title" class="app-empty-state__desc">
         {{ $t('motion.emptyDefaultText') }}
       </p>
       <div v-if="actionText || $slots.actions" class="app-empty-state__actions">

@@ -10,8 +10,8 @@ function get_node_group_list(search = "", page = 1) {
   })
 }
 
-function getNodeGroupListApi(data: Record<string, unknown>) {
-  return axios.get('/api/groups/', {params: data})
+function getNodeGroupListApi(data: Record<string, unknown>, config: Record<string, unknown> = {}) {
+  return axios.get('/api/groups/', { ...config, params: data })
 }
 
 function getWorkspaceOverview() {

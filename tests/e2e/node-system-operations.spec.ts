@@ -112,26 +112,32 @@ test('节点系统操作在真实页面要求高风险确认且只提交固定�
 
   await page.goto(`/node_manager/node#${NODE_UUID}`)
   await expect(page.getByRole('heading', { name: NODE_NAME })).toBeVisible()
-  await expect(page.getByText('节点系统操作', { exact: true }).first()).toBeVisible()
-
-  await page.getByRole('button', { name: '关闭节点' }).click()
+  await expect(page.getByTestId('header-power-menu')).toBeVisible()
+  await page.getByTestId('header-power-menu').click()
+  await page.getByTestId('header-power-shutdown').click()
   await expect(page.getByText('关闭节点', { exact: true }).last()).toBeVisible()
-  await expect(page.getByText('关机后平台无法自行启动该节点；节点断线确认后才会标记成功。')).toBeVisible()
+  await expect(page.getByText('关机后平台无法自行启动该节点。')).toBeVisible()
 
   const confirmButton = page.getByRole('button', { name: '确认关机' })
   await expect(confirmButton).toBeDisabled()
-  await page.getByLabel('输入节点名称以确认关机').fill(NODE_NAME)
+  await page.getByLabel('输入节点名称以确认').fill('other-node')
+  await expect(confirmButton).toBeDisabled()
+  expect(submittedPayload).toBeNull()
+  await page.getByLabel('操作原因（可选）').fill('  测试维护  ')
+  await page.getByLabel('输入节点名称以确认').fill(NODE_NAME)
   await expect(confirmButton).toBeEnabled()
   await confirmButton.click()
 
   await expect.poll(() => submittedPayload).not.toBeNull()
-  expect(submittedPayload).toMatchObject({ operation: 'shutdown', reason: '' })
+  expect(submittedPayload).toMatchObject({ operation: 'shutdown', reason: '测试维护' })
   expect(Object.keys(submittedPayload || {}).sort()).toEqual(['idempotency_key', 'operation', 'reason'])
 })
 
 test('节点系统维护页通过预检创建结构化任务且不提交命令文本', async ({ page }) => {
   let submittedPayload: Record<string, unknown> | null = null
   const maintenanceRequests: string[] = []
+  const preflightPayloads: Record<string, unknown>[] = []
+  let allowPreflight = false
   page.on('request', request => {
     if (request.url().includes('system-maintenance')) maintenanceRequests.push(request.url())
   })
@@ -140,34 +146,44 @@ test('节点系统维护页通过预检创建结构化任务且不提交命令�
   await page.route(`**/api/nodes/${NODE_UUID}/system-maintenance/profile**`, route => route.fulfill(apiData({
     support_state: 'supported', system_maintenance_enabled: true, product_name: 'Ubuntu', pretty_name: 'Ubuntu 24.04 LTS', version: '24.04',
     package_manager: 'apt-get', execution_identity: 'root', elevated: true, reboot_required: false,
-    capabilities: ['check_system_updates'],
+    capabilities: ['check_system_updates', 'upgrade_all_packages'],
   })))
   await page.route(`**/api/nodes/${NODE_UUID}/system-maintenance/preflight**`, async route => {
     const payload = route.request().postDataJSON() as Record<string, unknown>
-    expect(Object.keys(payload).sort()).toEqual(['idempotency_key', 'operation', 'package_kind', 'packages', 'query', 'update_ids'])
-    expect(payload).toMatchObject({ operation: 'check_system_updates', packages: [], query: '', package_kind: 'formula' })
-    await route.fulfill(apiData({ ok: true, risk_level: 'low', blockers: [], requires_confirmation: false, requires_approval: false }))
+    preflightPayloads.push(payload)
+    expect(Object.keys(payload).sort()).toEqual(['idempotency_key', 'operation'])
+    expect(payload.operation).toBe('upgrade_all_packages')
+    await route.fulfill(apiData({ ok: allowPreflight, risk_level: 'medium', blockers: allowPreflight ? [] : [{ message: '存在未完成任务，不能升级' }], requires_confirmation: true, requires_approval: false }))
   })
   await page.route(`**/api/nodes/${NODE_UUID}/system-maintenance/operations**`, async route => {
     if (route.request().method() === 'GET') return route.fulfill(apiData([]))
     submittedPayload = route.request().postDataJSON() as Record<string, unknown>
-    return route.fulfill(apiData({ operation_id: 'maintenance-e2e-1', operation: 'check_system_updates', status: 'running', risk_level: 'low' }))
+    return route.fulfill(apiData({ operation_id: 'maintenance-e2e-1', operation: 'upgrade_all_packages', status: 'running', risk_level: 'medium' }))
   })
 
   await page.goto(`/node_manager/node#${NODE_UUID}`)
   await expect(page.getByRole('heading', { name: NODE_NAME })).toBeVisible()
-  await page.getByRole('button', { name: '系统与软件更新', exact: true }).click()
+  await page.getByRole('button', { name: '软件更新', exact: true }).click()
   await expect.poll(() => maintenanceRequests.length).toBeGreaterThan(0)
   expect(maintenanceRequests[0]).toContain(`/api/nodes/${NODE_UUID}/system-maintenance/profile`)
-  await expect(page.getByText('执行受控操作', { exact: true })).toBeVisible()
-
-  await page.getByRole('button', { name: '预检', exact: true }).click()
-  await expect(page.getByText('预检通过，风险等级：low')).toBeVisible()
-  await page.getByRole('button', { name: '提交', exact: true }).click()
-
+  const upgrade = page.getByTestId('maint-upgrade-all')
+  await expect(upgrade).toBeVisible()
+  // Unlike a read-only update scan, a mutating upgrade must pass preflight.
+  await upgrade.click()
+  await expect(page.getByText('存在未完成任务，不能升级', {exact:true}).first()).toBeVisible()
+  expect(preflightPayloads).toHaveLength(1)
+  expect(submittedPayload).toBeNull()
+  allowPreflight = true
+  await upgrade.click()
+  const confirm = page.locator('[data-test="server-confirm-dialog"]')
+  await expect(confirm.getByText('确认全部升级', {exact:true})).toBeVisible()
+  expect(preflightPayloads).toHaveLength(2)
+  expect(submittedPayload).toBeNull()
+  await confirm.getByRole('button', {name:'确定', exact:true}).click()
   await expect.poll(() => submittedPayload).not.toBeNull()
-  expect(submittedPayload).toMatchObject({ operation: 'check_system_updates', packages: [], query: '', package_kind: 'formula' })
-  expect(Object.keys(submittedPayload || {}).sort()).toEqual(['idempotency_key', 'operation', 'package_kind', 'packages', 'query', 'update_ids'])
+  expect(submittedPayload).toEqual(preflightPayloads[1])
+  expect(submittedPayload).toMatchObject({operation:'upgrade_all_packages'})
+  expect(Object.keys(submittedPayload || {}).sort()).toEqual(['idempotency_key', 'operation'])
   expect(JSON.stringify(submittedPayload)).not.toMatch(/shell|powershell|command/i)
 })
 
@@ -191,14 +207,23 @@ test('节点维护页展示诊断与资产面板，并以冻结 DTO 请求进入
   })
 
   await page.goto(`/node_manager/node#${NODE_UUID}`)
-  await page.getByRole('button', { name: '系统与软件更新', exact: true }).click()
+  await page.getByRole('button', { name: '软件更新', exact: true }).click()
   await expect(page.getByText('节点维护模式', { exact: true })).toBeVisible()
-  for (const title of ['维护保护规则', '网络诊断', '节点诊断包', '系统日志', '硬件与系统信息', '软件包清单', '补丁态势', 'OS 软件供应链', '漏洞扫描']) {
-    await expect(page.getByText(title, { exact: true }).first()).toBeVisible()
+  await expect(page.getByRole('tab', { name: '保护规则', exact: true })).toBeVisible()
+  await page.locator('[data-operation-id="diagnostics-logs"]').click()
+  for (const title of ['系统日志', '网络诊断', '诊断包']) {
+    await expect(page.getByRole('tab', { name: title, exact: true })).toBeVisible()
   }
+  await page.locator('[data-operation-id="assets-security"]').click()
+  for (const title of ['硬件与 GPU', '软件包清单', '补丁合规', 'SBOM 与漏洞']) {
+    await expect(page.getByRole('tab', { name: title, exact: true })).toBeVisible()
+  }
+  await page.locator('[data-operation-id="system-maintenance"]').click()
 
-  await page.getByLabel('维护原因').fill('内核安全更新')
-  await page.getByRole('button', { name: '进入维护模式', exact: true }).click()
+  await page.getByTestId('open-maintenance-mode-dialog').click()
+  const enterDialog = page.getByTestId('enter-maintenance-dialog')
+  await enterDialog.getByLabel('维护原因').fill('内核安全更新')
+  await enterDialog.getByRole('button', { name: '进入维护模式', exact: true }).click()
 
   await expect.poll(() => maintenancePayload).not.toBeNull()
   expect(maintenancePayload).toMatchObject({
@@ -223,8 +248,8 @@ test('网络诊断页面仅以固定 HTTPS HEAD DTO 提交主机和端口', asyn
   })
 
   await page.goto(`/node_manager/node#${NODE_UUID}`)
-  await page.getByRole('button', { name: '系统与软件更新', exact: true }).click()
-  await expect(page.getByText('网络诊断', { exact: true })).toBeVisible()
+  await page.locator('[data-operation-id="diagnostics-logs"]').click()
+  await page.getByRole('tab', { name: '网络诊断', exact: true }).click()
   await page.getByLabel('探测类型').press('ArrowDown')
   await page.getByText('HTTPS HEAD', { exact: true }).last().click()
   await page.getByLabel('域名或主机').fill('example.com')
@@ -251,7 +276,8 @@ test('网络诊断页面以受限 NTP DTO 提交主机且不暴露端口', async
   })
 
   await page.goto(`/node_manager/node#${NODE_UUID}`)
-  await page.getByRole('button', { name: '系统与软件更新', exact: true }).click()
+  await page.locator('[data-operation-id="diagnostics-logs"]').click()
+  await page.getByRole('tab', { name: '网络诊断', exact: true }).click()
   await page.getByLabel('探测类型').press('ArrowDown')
   await page.getByText('NTP 时间偏差', { exact: true }).last().click()
   await page.getByLabel('域名或主机').fill('ntp.example.com')
@@ -284,10 +310,12 @@ test('维护模式可通过受限时长 DTO 延期', async ({ page }) => {
   })
 
   await page.goto(`/node_manager/node#${NODE_UUID}`)
-  await page.getByRole('button', { name: '系统与软件更新', exact: true }).click()
-  await expect(page.getByLabel('延长时长（分钟）')).toBeVisible()
-  await page.getByLabel('延长时长（分钟）').fill('90')
+  await page.getByRole('button', { name: '软件更新', exact: true }).click()
   await page.getByRole('button', { name: '延长维护', exact: true }).click()
+  const extendDialog = page.getByTestId('extend-maintenance-dialog')
+  await expect(extendDialog.getByLabel('延长时长（分钟）')).toBeVisible()
+  await extendDialog.getByLabel('延长时长（分钟）').fill('90')
+  await extendDialog.getByRole('button', { name: '延长维护', exact: true }).click()
 
   await expect.poll(() => extendPayload).not.toBeNull()
   expect(extendPayload).toEqual({ duration_minutes: 90 })
@@ -347,21 +375,24 @@ test('节点资产面板通过共享 API 查看硬件与软件包历史快照', 
   })
 
   await page.goto(`/node_manager/node#${NODE_UUID}`)
-  await page.getByRole('button', { name: '系统与软件更新', exact: true }).click()
-  await expect(page.getByText('硬件与系统信息', { exact: true })).toBeVisible()
-  await expect(page.getByText('历史快照：2；维护关联差异：1', { exact: true })).toHaveCount(2)
+  await page.locator('[data-operation-id="assets-security"]').click()
+  await expect(page.getByRole('tab', { name: '硬件与 GPU', exact: true })).toBeVisible()
+  await expect(page.getByText('历史快照：2；维护关联差异：1', { exact: true }).filter({ visible: true })).toHaveCount(1)
+  await page.getByTestId('inventory-history-select').click()
+  await page.getByRole('listbox', {name:'历史快照', exact:true}).getByRole('option').filter({hasNotText:'最新'}).click()
+  await expect(page.getByTestId('inventory-historical-banner')).toBeVisible()
+  await expect(page.getByText('6.7', { exact: true })).toBeVisible()
   await page.getByTestId('inventory-collect').click()
-  await page.getByTestId('package-inventory-collect').click()
   await expect.poll(() => inventoryCollectionPayload).not.toBeNull()
+  await page.getByRole('tab', { name: '软件包清单', exact: true }).click()
+  await expect(page.getByText('历史快照：2；维护关联差异：1', { exact: true }).filter({visible:true})).toHaveCount(1)
+  await page.getByTestId('package-history-select').click()
+  await page.getByRole('listbox', {name:'历史快照', exact:true}).getByRole('option').filter({hasNotText:'最新'}).click()
+  await expect(page.getByText('5.2', { exact: true })).toBeVisible()
+  await page.getByTestId('package-inventory-collect').click()
   await expect.poll(() => packageCollectionPayload).not.toBeNull()
   expect(inventoryCollectionPayload).toEqual({ idempotency_key: expect.any(String) })
   expect(packageCollectionPayload).toEqual({ idempotency_key: expect.any(String) })
-
-  const historyButtons = page.getByRole('button', { name: '查看快照', exact: true })
-  await historyButtons.nth(0).click()
-  await expect(page.getByText('6.7', { exact: true })).toBeVisible()
-  await historyButtons.nth(1).click()
-  await expect(page.getByText('5.2', { exact: true })).toBeVisible()
 
   expect(requestedHistory).toEqual([
     expect.stringContaining(`/api/nodes/${NODE_UUID}/inventory/history/history-old`),
@@ -375,7 +406,7 @@ test('仅有节点查看权限的用户不会加载受限运维与诊断面板',
 
   await page.goto(`/node_manager/node#${NODE_UUID}`)
   await expect(page.getByRole('heading', { name: NODE_NAME })).toBeVisible()
-  await expect(page.getByRole('button', { name: '系统与软件更新', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '软件更新', exact: true })).toHaveCount(0)
 
   await expect(page.getByText('节点维护模式', { exact: true })).toHaveCount(0)
   await expect(page.getByText('网络诊断', { exact: true })).toHaveCount(0)
@@ -393,12 +424,16 @@ test('节点运维页在移动端可用，并能通过真实主题开关进入�
   await expect(page.getByRole('heading', { name: NODE_NAME })).toBeVisible()
   await page.getByTestId('mobile-operation-select').selectOption('system-maintenance')
   await expect(page.getByText('节点维护模式', { exact: true })).toBeVisible()
-  await expect(page.getByText('网络诊断', { exact: true })).toBeVisible()
+  await page.getByTestId('mobile-operation-select').selectOption('diagnostics-logs')
+  await expect(page.getByRole('tab', { name: '网络诊断', exact: true })).toBeVisible()
   await expect(page.locator('.v-application')).toHaveClass(/v-theme--light/)
 
-  await page.getByRole('button', { name: '切换到暗色模式' }).click()
+  await page.locator('[data-test="user-info-menu-button"]').click()
+  await page.locator('[data-test="user-info-menu-list"] [data-test="header-theme-action"]').click()
+  await page.locator('[data-test="theme-option-dark"]').click()
   await expect(page.locator('.v-application')).toHaveClass(/v-theme--dark/)
+  await expect(page.getByRole('tab', { name: '网络诊断', exact: true })).toBeVisible()
+  await page.getByTestId('mobile-operation-select').selectOption('system-maintenance')
   await expect(page.getByText('节点维护模式', { exact: true })).toBeVisible()
-  await expect(page.getByText('网络诊断', { exact: true })).toBeVisible()
   await expect.poll(() => page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(320)
 })

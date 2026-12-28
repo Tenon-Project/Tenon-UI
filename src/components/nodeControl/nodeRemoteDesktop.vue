@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import StateIllustration from '@/components/common/StateIllustration.vue'
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Guacamole from 'guacamole-common-js'
@@ -350,7 +351,7 @@ watch(() => props.online, (val) => { if (!val) disconnect() })
         <div ref="viewport" class="remote-viewport" @click="focusDisplay">
           <div v-if="!hasClient" class="empty-state">
             <v-progress-circular v-if="loading" indeterminate color="primary" />
-            <v-icon v-else icon="mdi-monitor-eye" size="56" />
+            <StateIllustration name="no-remote-session" :width="168" v-else />
             <span>{{ statusText || $t('node.control.remoteDesktop.empty') }}</span>
           </div>
           <div ref="display" class="remote-display" />

@@ -134,6 +134,7 @@ function isExternalProject(project: ComposeProject): boolean {
         <node-panel-state
           v-else
           kind="empty"
+          illustration="no-containers"
           compact
           :title="t('node.control.docker.messages.noComposeProjects')"
           :description="t('node.control.docker.messages.noComposeProjectsHint')"

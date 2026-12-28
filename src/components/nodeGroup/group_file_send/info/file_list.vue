@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 defineOptions({ name: 'node_group_send_file_task_info__file_list' })
 
 interface FileSendFile {
@@ -47,10 +48,10 @@ function fileHash(item: FileSendFile): string {
   </div>
 
   <div v-else-if="props.fileList.length === 0" class="file-list__empty">
-    <v-empty-state
-      icon="mdi-file-hidden"
+    <AppEmptyState
+      compact illustration="no-files"
       :title="$t('common.feedback.noData')"
-      :text="$t('common.feedback.noRelatedData')"
+      :description="$t('common.feedback.noRelatedData')"
     />
   </div>
 

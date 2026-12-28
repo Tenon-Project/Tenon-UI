@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import StateIllustration from '@/components/common/StateIllustration.vue'
 /**
  * GPU 健康与拓扑面板：ECC 计数、NVLink 拓扑、降频原因与告警状态。
  *
@@ -198,11 +199,11 @@ defineExpose({ refresh })
       {{ t('node.control.gpu.messages.offline') }}
     </v-alert>
     <div v-else-if="!loading && !hasSnapshot" class="node-gpu-health__empty" data-testid="gpu-health-empty-state">
-      <v-icon icon="mdi-expansion-card-variant" size="20" class="text-medium-emphasis" />
+      <StateIllustration name="no-gpus" :width="96" class="mx-0" />
       <span>{{ t('node.control.gpu.messages.empty') }}</span>
     </div>
     <div v-else-if="unsupported" class="node-gpu-health__empty" data-testid="gpu-health-unsupported-state">
-      <v-icon icon="mdi-expansion-card-variant" size="20" class="text-medium-emphasis" />
+      <StateIllustration name="no-inventory" :width="96" class="mx-0" />
       <span>{{ t('node.control.gpu.messages.unsupported') }}</span>
     </div>
 
@@ -330,7 +331,6 @@ defineExpose({ refresh })
   gap: 8px;
   padding: 20px 16px;
   border-radius: 8px;
-  border: 1px dashed rgba(var(--v-border-color), 0.18);
   color: rgba(var(--v-theme-on-surface), 0.62);
   font-size: 13px;
 }

@@ -5,7 +5,10 @@
       <div v-if="canManageGlobal" class="aui-settings-toolbar"><label class="aui-settings-scope"><span class="aui:sr-only">{{ t('agent.settings.scope') }}</span><select v-model="activeScope" name="mcp-scope" :disabled="loading || saving"><option value="user">{{ t('agent.settings.userScope') }}</option><option value="global">{{ t('agent.settings.systemScope') }}</option></select></label></div>
       <div class="aui-settings-list-actions"><span>{{ t('agent.settings.configuredCount',{count:servers.length}) }}</span><button type="button" class="aui-icon-button" :disabled="loading || saving" :aria-label="t('agent.config.actions.refresh')" @click="fetchServers"><i class="mdi mdi-refresh" aria-hidden="true" /></button><button type="button" class="aui-settings-text-button" :disabled="loading || saving || installSaving" @click="installOpen = true">{{ t('agent.config.actions.install', '从来源安装') }}</button><button type="button" class="aui-settings-primary" :disabled="loading || saving" @click="openCreate">{{ t('agent.config.actions.create') }}</button></div>
       <p v-if="loading" role="status" class="aui-settings-muted">{{ t('agent.config.common.loading') }}</p>
-      <p v-else-if="!servers.length" class="aui-settings-empty">{{ t('agent.config.mcp.emptyTitle') }}</p>
+      <p v-else-if="!servers.length" class="aui-settings-empty text-center">
+        <StateIllustration name="no-integrations" :width="140" class="mb-3" />
+        {{ t('agent.config.mcp.emptyTitle') }}
+      </p>
       <div v-else class="aui-settings-resource-list">
         <article v-for="server in servers" :key="server.id || server.server_key" class="aui-settings-resource-row">
           <div class="aui-settings-resource-main"><strong>{{ server.display_name || server.server_key }}</strong><span class="aui-settings-resource-description" :title="server.endpoint_url">{{ server.endpoint_url }}</span><span class="aui-settings-resource-meta"><span>{{ t('agent.settings.toolCount',{count:declaredTools(server).length}) }}</span><span>{{ t(server.enabled ? 'agent.config.common.enabled' : 'agent.config.common.disabled') }}</span></span></div>
@@ -20,6 +23,7 @@
 </template>
 
 <script setup lang="ts">
+import StateIllustration from '@/components/common/StateIllustration.vue'
 import { onMounted,onBeforeUnmount,ref,watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import notify from '@/scripts/utils/message'

@@ -10,15 +10,19 @@ const guard = {
   category: 'guard', source: 'guard', level: 'success', templateKey: 'guard.executed',
   linkUrl: '/message?id=2', linkLabel: '查看详情',
 }
-const training = {
-  ...base, id: 2, title: '训练任务已结算', content: '训练任务 train.py（UUID：' + uuid + '）已结算，实际消耗 1.5 GPU·小时，退还 2 GPU·小时。',
-  category: 'plugin', source: 'plugin:training-core', level: 'info', templateKey: '', linkUrl: '',
+const examplePlugin = {
+  ...base, id: 2, title: '示例任务已结算', content: '示例任务（UUID：' + uuid + '）已结算，实际消耗 1.5 小时。',
+  category: 'plugin', source: 'plugin:example', level: 'info', templateKey: '', linkUrl: '',
+  noticePresentation: { icon: 'mdi-creation-outline', body: '', facts: [
+    { labels: { 'zh-CN': '任务 UUID', en: 'Job UUID' }, value: uuid },
+    { labels: { 'zh-CN': '实际消耗', en: 'Actual usage' }, value: '1.5 小时' },
+  ] },
 }
 const legacy = {
   ...base, id: 3, title: '旧消息和长文本', content: '<script>bad()</script>\n' + 'A'.repeat(180),
   category: 'system', source: 'system', level: 'warning', templateKey: '', linkUrl: '//bad.example.test',
 }
-const messages = [guard, training, legacy]
+const messages = [guard, examplePlugin, legacy]
 const template = {
   key: 'guard.executed', ownerType: 'module', ownerId: 'guard', category: 'guard', level: 'success',
   name: '操作执行成功', nameKey: '', description: '', descriptionKey: '',
@@ -95,8 +99,8 @@ test('desktop notification letter data, actual router CTA, legacy safe text, the
   await notice.getByTestId('message-notice-action').click()
   await expect(notice).toContainText(uuid)
   await expect(notice).toContainText('实际消耗')
-  await expect(notice).toContainText('1.5 GPU·小时')
-  await page.screenshot({ path: testInfo.outputPath('notice-training.png'), animations: 'disabled' })
+  await expect(notice).toContainText('1.5 小时')
+  await page.screenshot({ path: testInfo.outputPath('notice-plugin.png'), animations: 'disabled' })
   await page.getByRole('button').filter({ hasText: '旧消息和长文本' }).first().click()
   await expect(notice).toContainText('<script>bad()</script>')
   expect(await notice.locator('.notice-body script').count()).toBe(0)

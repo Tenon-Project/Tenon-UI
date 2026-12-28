@@ -168,9 +168,7 @@
           </header>
 
           <div v-if="groups.length === 0" class="pp-empty">
-            <div class="pp-empty__icon">
-              <v-icon icon="mdi-package-variant-closed" size="28" />
-            </div>
+            <StateIllustration name="no-python-packages" :width="144" />
             <p class="pp-empty__text">{{ $t('packageProxy.groups.empty') }}</p>
             <v-btn
               v-if="canConfigure"
@@ -358,9 +356,7 @@
             <v-progress-linear v-if="filesLoading" indeterminate color="primary" height="2" class="mb-3" />
 
             <div v-if="!filesLoading && files.length === 0" class="pp-empty pp-empty--compact">
-              <div class="pp-empty__icon">
-                <v-icon icon="mdi-folder-open-outline" size="24" />
-              </div>
+              <StateIllustration name="no-files" :width="104" />
               <p class="pp-empty__text">{{ $t('packageProxy.cacheSection.empty') }}</p>
             </div>
 
@@ -432,9 +428,7 @@
           </header>
 
           <div v-if="preheats.length === 0" class="pp-empty">
-            <div class="pp-empty__icon">
-              <v-icon icon="mdi-fire-off" size="26" />
-            </div>
+            <StateIllustration name="no-scheduled-jobs" :width="144" />
             <p class="pp-empty__text">{{ $t('packageProxy.preheats.empty') }}</p>
           </div>
 
@@ -1022,6 +1016,7 @@
 </template>
 
 <script setup lang="ts">
+import StateIllustration from '@/components/common/StateIllustration.vue'
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { PollingClient } from '@/shared/polling'
 import GuardConfirmDialog from '@/features/guard-cards/surfaces/GuardConfirmDialog.vue'
@@ -2131,16 +2126,6 @@ onUnmounted(() => { stopJobUpdates(); document.removeEventListener('visibilitych
 
 .pp-empty--compact {
   padding-block: 24px;
-}
-
-.pp-empty__icon {
-  display: grid;
-  place-items: center;
-  inline-size: 48px;
-  block-size: 48px;
-  border-radius: 50%;
-  background: rgba(var(--v-theme-on-surface), 0.05);
-  color: rgba(var(--v-theme-on-surface), 0.48);
 }
 
 .pp-empty__text {

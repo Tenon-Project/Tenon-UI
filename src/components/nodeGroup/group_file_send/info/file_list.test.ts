@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
 
 import FileList from './file_list.vue'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 
 const stubs = {
   'v-alert': { template: '<div><slot /></div>' },
@@ -34,7 +35,10 @@ describe('FileSendInfoFileList', () => {
 
   it('renders loading, empty, and error states without a blank panel', () => {
     expect(mountFileList({ fileList: [], loading: true }).find('.file-list__loading').exists()).toBe(true)
-    expect(mountFileList({ fileList: [] }).find('.empty-state').exists()).toBe(true)
+    const empty = mountFileList({ fileList: [] })
+    expect(empty.find('.file-list__empty').exists()).toBe(true)
+    expect(empty.getComponent(AppEmptyState).props('illustration')).toBe('no-files')
+    expect(empty.getComponent(AppEmptyState).props('title')).toBe('common.feedback.noData')
 
     const error = mountFileList({ fileList: [], error: 'file list failed' })
     expect(error.find('.file-list__error').exists()).toBe(true)

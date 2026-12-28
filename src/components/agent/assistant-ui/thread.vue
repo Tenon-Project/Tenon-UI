@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import StateIllustration from '@/components/common/StateIllustration.vue'
 import {
   AttachmentPrimitiveName,
   AttachmentPrimitiveRemove,
@@ -74,6 +75,7 @@ const threadId=useAuiState((state)=>state.threads.mainThreadId);
             <div
               class="aui:flex aui:flex-1 aui:flex-col aui:items-center aui:justify-center aui:gap-6 aui:pb-24"
             >
+              <StateIllustration name="ai-chat" :width="172" />
               <h1 class="aui:text-2xl aui:font-semibold">{{ t('agent.assistantUi.greeting') }}</h1>
               <slot name="empty-action" />
               <div

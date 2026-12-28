@@ -43,7 +43,8 @@
       <AppEmptyState
         v-else
         key="empty"
-        :icon="hasActiveFilters ? 'mdi-filter-remove-outline' : 'mdi-server-plus-outline'"
+        class="sm-panel"
+        :illustration="hasActiveFilters ? 'no-search-results' : 'no-nodes'"
         :title="$t(hasActiveFilters ? 'node.list.empty.filteredTitle' : 'node.list.empty.noNodesTitle')"
         :description="$t(hasActiveFilters ? 'node.list.empty.filteredText' : 'node.list.empty.noNodesText')"
       >

@@ -1,345 +1,495 @@
-<script lang="ts">
-// @ts-nocheck
-import { defineComponent } from 'vue'
-import user from "@/shared/api/users"
-import confirmDialog from '@/scripts/utils/confirmDialog'
-import users from "@/shared/api/users";
-import NotData from "@/components/emptyState/notData.vue";
-import message from "@/scripts/utils/message"
-import { showRequestError } from "@/scripts/utils/apiError"
-import { getUserCascadePreviewApi } from "@/shared/api/users"
-import { displayBrowserDateTime } from "@/shared/time/datetime"
+<script setup lang="ts">
+import { computed, getCurrentInstance } from 'vue'
+import { displayBrowserDateTime } from '@/shared/time/datetime'
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
+import AppErrorState from '@/components/common/AppErrorState.vue'
+import AppTableState from '@/components/common/AppTableState.vue'
+import UserAvatar from '@/components/users/UserAvatar.vue'
+import type { UserGroupBrief, UserListItem } from '@/types/user'
 
-export default defineComponent({
-  name: "userList",
-  components: {NotData},
-  emits: ['action', 'update'],
-  props: {
-    userList: {
-      type: Array,
-      required: true
-    }
-  },
-  data() {
-    return {
-      disableDialog: false,
-      disableTargetUid: null as number | string | null,
-      disableTargetName: '',
-      cascadePreview: null as Record<string, any> | null,
-      cascadePreviewLoading: false,
-    }
-  },
-  computed: {
-    cascadeItems(): { key: string; count: number; label: string }[] {
-      const preview = this.cascadePreview || {}
-      const map = [
-        { key: 'sessions', label: this.$t('userManagement.messages.disableCascadeSessions') },
-        { key: 'ws_connections', label: this.$t('userManagement.messages.disableCascadeWsConnections') },
-        { key: 'drift_profiles', label: this.$t('userManagement.messages.disableCascadeDriftProfiles') },
-        { key: 'scheduled_tasks', label: this.$t('userManagement.messages.disableCascadeScheduledTasks') },
-      ]
-      return map
-        .map((item) => ({
-          ...item,
-          count: Number(preview[item.key]) || 0,
-        }))
-        .filter((item) => item.count > 0)
-    },
-  },
-  methods: {
-    displayDateTime(value) {
-      return displayBrowserDateTime(value)
-    },
-    roleLabel(item) {
-      const names = Array.isArray(item?.groups)
-        ? item.groups.map(group => String(group?.name || '').trim()).filter(Boolean)
-        : []
-      if (names.length) return names.join(' / ')
-      const primary = String(item?.primaryGroupName || item?.roleName || '').trim()
-      return primary || this.$t('userManagement.empty.noPermission')
-    },
-    delUser(uid) {
-      /**
-       * 删除用户
-       */
-      confirmDialog(this.$t('userManagement.messages.deleteConfirmTitle'), this.$t('userManagement.messages.deleteConfirmText'), async () => {
-        users.deleteUser(this, uid).then(() => {
-          this.$emit('update')
-        })
-      })
-    },
-    openDisableDialog(uid, userName) {
-      this.disableTargetUid = uid
-      this.disableTargetName = userName || ''
-      this.cascadePreview = null
-      this.cascadePreviewLoading = true
-      this.disableDialog = true
-      getUserCascadePreviewApi(uid).then((res: any) => {
-        this.cascadePreview = res?.data || {}
-      }).catch(() => {
-        this.cascadePreview = null
-      }).finally(() => {
-        this.cascadePreviewLoading = false
-      })
-    },
-    closeDisableDialog() {
-      this.disableDialog = false
-      this.disableTargetUid = null
-      this.disableTargetName = ''
-      this.cascadePreview = null
-    },
-    confirmDisable() {
-      const uid = this.disableTargetUid
-      if (uid === null) return
-      user.updateUserInfo(this, uid, { disable: true }).then(() => {
-        this.closeDisableDialog()
-        this.$emit('update')
-      }).catch((err) => {
-        showRequestError(message, this, err)
-      })
-    },
-    async updateUserStatus(uid, status, userName) {
-      if (status) {
-        this.openDisableDialog(uid, userName)
-        return
-      }
-      confirmDialog(
-        this.$t('userManagement.messages.enableConfirm'),
-        this.$t('userManagement.messages.enableConfirmText'),
-        async () => {
-          try {
-            await user.updateUserInfo(this, uid, {disable: false})
-            this.$emit('update')
-          } catch (err) {
-            showRequestError(message, this, err)
-          }
-        }
-      )
-    }
-  }
+const props = withDefaults(defineProps<{
+  userList: UserListItem[]
+  filtered?: boolean
+  loading?: boolean
+  error?: string
+  currentUserId?: number | string | null
+  canManage?: boolean
+  canSecurityManage?: boolean
+  canManagePermissions?: boolean
+}>(), {
+  filtered: false,
+  loading: false,
+  error: '',
+  currentUserId: null,
+  canManage: true,
+  canSecurityManage: true,
+  canManagePermissions: true,
 })
+
+const emit = defineEmits<{
+  detail: [user: UserListItem]
+  edit: [user: UserListItem]
+  editPermissions: [user: UserListItem]
+  resetPassword: [user: UserListItem]
+  reset2FA: [user: UserListItem]
+  toggleStatus: [user: UserListItem]
+  delete: [user: UserListItem]
+  retry: []
+  resetFilters: []
+  addUser: []
+  action: [uid: number, action: string, currentValue?: unknown]
+  update: []
+}>()
+
+const instance = getCurrentInstance()
+
+function translate(key: string, params?: Record<string, unknown>): string {
+  const proxy = instance?.proxy as { $t?: (k: string, p?: Record<string, unknown>) => string } | null
+  if (typeof proxy?.$t === 'function') {
+    return params ? proxy.$t(key, params) : proxy.$t(key)
+  }
+  return key
+}
+
+function hasTranslation(key: string): boolean {
+  const proxy = instance?.proxy as { $te?: (k: string) => boolean } | null
+  return typeof proxy?.$te === 'function' ? proxy.$te(key) : false
+}
+
+const tableColumns = [
+  { key: 'user' },
+  { key: 'contact' },
+  { key: 'roles' },
+  { key: 'status' },
+  { key: 'security' },
+  { key: 'lastLogin' },
+  { key: 'actions' },
+] as const
+
+const isEmpty = computed(() => !props.error && props.userList.length === 0)
+
+function isBuiltin(item: UserListItem): boolean {
+  return Number(item.id) === 1
+}
+
+function isSelf(item: UserListItem): boolean {
+  return props.currentUserId !== null
+    && props.currentUserId !== undefined
+    && Number(item.id) === Number(props.currentUserId)
+}
+
+function resolveGroupTitle(group: UserGroupBrief): string {
+  if (group.nameKey && hasTranslation(group.nameKey)) {
+    return translate(group.nameKey)
+  }
+  return String(group.name || '').trim()
+}
+
+interface RoleBadge {
+  key: string
+  label: string
+  color: string
+}
+
+function roleBadges(item: UserListItem): RoleBadge[] {
+  if (Array.isArray(item.groups) && item.groups.length > 0) {
+    const badges: RoleBadge[] = []
+    const seenIds = new Set<number>()
+    for (const group of item.groups) {
+      const gid = Number(group.id)
+      if (Number.isSafeInteger(gid) && seenIds.has(gid)) continue
+      const label = resolveGroupTitle(group)
+      if (!label) continue
+      if (Number.isSafeInteger(gid)) seenIds.add(gid)
+      badges.push({
+        key: `${group.id}-${group.key || label}`,
+        label,
+        color: group.badgeColor || 'primary',
+      })
+    }
+    if (badges.length > 0) return badges
+  }
+  const fallback = String(item.primaryGroupName || item.roleName || '').trim()
+  if (fallback) {
+    return [{ key: fallback, label: fallback, color: 'primary' }]
+  }
+  return []
+}
+
+function allRolesText(item: UserListItem): string {
+  const badges = roleBadges(item)
+  return badges.length > 0
+    ? badges.map((b) => b.label).join(' / ')
+    : translate('userManagement.empty.noPermission')
+}
+
+function formatDateTime(value: string | null | undefined): string {
+  return displayBrowserDateTime(value)
+}
+
+function protectedTooltip(item: UserListItem): string {
+  if (isBuiltin(item)) return translate('userManagement.hints.cannotModifyBuiltin')
+  if (isSelf(item)) return translate('userManagement.hints.cannotModifySelf')
+  return ''
+}
+
+function hasMoreActions(item: UserListItem): boolean {
+  return Boolean(
+    props.canManage
+    || props.canManagePermissions
+    || (props.canSecurityManage && item.enable2FA),
+  )
+}
 </script>
 
 <template>
-  <template v-if="userList.length > 0">
-    <v-table class="user-list-table">
-      <thead>
-    <tr>
-      <th class="text-left">
-        UID
-      </th>
-      <th class="text-left">
-        {{ $t('userManagement.fields.username') }}
-      </th>
-      <th class="text-left">
-        {{ $t('userManagement.fields.realName') }}
-      </th>
-      <th class="text-left">
-        {{ $t('common.fields.email') }}
-      </th>
-      <th class="text-left">
-        {{ $t('userManagement.fields.permission') }}
-      </th>
-      <th class="text-left">
-        {{ $t('userManagement.fields.enabled') }}
-      </th>
-      <th class="text-left user-list-table__nowrap">
-        {{ $t('userManagement.fields.maxLoginDevices') }}
-      </th>
-      <th class="text-left">
-        2FA
-      </th>
-      <th class="text-left">
-        {{ $t('common.fields.createdAt') }}
-      </th>
-      <th class="text-left">
-        {{ $t('userManagement.fields.lastLogin') }}
-      </th>
-      <th class="text-left">
-        {{ $t('common.fields.actions') }}
-      </th>
-    </tr>
-    </thead>
-    <tbody>
-    <tr
-      v-for="item in userList"
-      :key="item.id"
-    >
-      <td>
-        {{ item.id }}
-      </td>
-      <td>
-        <div class="user-list-table__editable-cell">
-          <span class="sm-cell-ellipsis" :title="item.userName">{{ item.userName }}</span>
-          <v-icon
-            icon="mdi:mdi-square-edit-outline"
-            size="x-small"
-            @click="$emit('action', item.id, 'editUsername', item.userName)">
-          </v-icon>
-        </div>
-      </td>
-      <td>
-        <div class="user-list-table__editable-cell">
-          <span class="sm-cell-ellipsis" :title="item.realName || $t('userManagement.empty.notSet')">
-            {{ item.realName ? item.realName : $t('userManagement.empty.notSet') }}
-          </span>
-          <v-icon
-            icon="mdi:mdi-square-edit-outline"
-            size="x-small"
-            @click="$emit('action', item.id, 'editRealName', item.realName)">
-          </v-icon>
-        </div>
-      </td>
-      <td>
-        <div class="user-list-table__editable-cell user-list-table__editable-cell--wide">
-          <span class="sm-cell-ellipsis" :title="item.email || $t('userManagement.empty.notSet')">
-            {{ item.email ? item.email : $t('userManagement.empty.notSet') }}
-          </span>
-          <v-icon
-            icon="mdi:mdi-square-edit-outline"
-            size="x-small"
-            @click="$emit('action', item.id, 'editEmail', item.email)">
-          </v-icon>
-        </div>
-      </td>
-      <td>
-        <div class="user-list-table__editable-cell">
-          <span class="sm-cell-ellipsis" :title="roleLabel(item)">
-            {{ roleLabel(item) }}
-          </span>
-          <v-icon
-            icon="mdi:mdi-square-edit-outline"
-            size="x-small"
-            @click="$emit('action', item.id, 'editPermission')">
-          </v-icon>
-        </div>
-      </td>
-      <td>
-        <v-checkbox
-          hide-details
-          v-model="item.disable"
-          :value="false"
-          @change="updateUserStatus(item.id, !$event.target.checked, item.userName)"
+  <AppErrorState
+    v-if="error && userList.length === 0"
+    :description="error"
+    :retrying="loading"
+    @retry="emit('retry')"
+  />
+
+  <div v-else class="user-table-wrap">
+    <v-progress-linear v-if="loading && userList.length > 0" indeterminate color="primary" />
+
+    <div class="sm-list-table sm-list-table--pinned-actions">
+      <v-table class="user-list-table" density="comfortable">
+        <thead>
+          <tr>
+            <th scope="col">{{ $t('userManagement.extraFields.user') }}</th>
+            <th scope="col">{{ $t('userManagement.extraFields.contact') }}</th>
+            <th scope="col">{{ $t('userManagement.fields.permission') }}</th>
+            <th scope="col">{{ $t('userManagement.extraFields.status') }}</th>
+            <th scope="col">{{ $t('userManagement.extraFields.security') }}</th>
+            <th scope="col">{{ $t('userManagement.fields.lastLogin') }}</th>
+            <th scope="col" class="text-right">{{ $t('common.fields.actions') }}</th>
+          </tr>
+        </thead>
+
+        <AppTableState
+          v-if="isEmpty && loading"
+          :columns="tableColumns"
+          :loading="true"
+          :empty="true"
+          :rows="6"
         />
-      </td>
-      <td>
-        {{ item.maxLoginDevices }}
-        <v-icon
-          icon="mdi:mdi-square-edit-outline"
-          size="x-small"
-          @click="$emit('action', item.id, 'editMaxLoginDevices', item.maxLoginDevices)">
-        </v-icon>
-      </td>
-      <td>
-        <v-chip
-          :color="item.enable2FA ? 'success' : 'default'"
-          size="small"
-          variant="tonal"
-        >
-          {{ item.enable2FA ? (item.twoFactorMethodNames?.join(', ') || $t('twoFactor.status.bound')) : $t('twoFactor.status.notBound') }}
-        </v-chip>
-      </td>
-      <td class="user-list-table__datetime">
-        {{ item.createdAt ? displayDateTime(item.createdAt) : $t('common.fields.unknown') }}
-      </td>
-      <td class="user-list-table__login-cell">
-        <template v-if="item.lastLoginTime">
-          <div class="user-list-table__datetime">{{ displayDateTime(item.lastLoginTime) }}</div>
-          <div v-if="item.lastLoginIP" class="user-list-table__ip text-caption text-medium-emphasis">
-            IP: {{ item.lastLoginIP }}
-          </div>
-        </template>
-        <span v-else>{{ $t('userManagement.empty.neverLogin') }}</span>
-      </td>
-      <td class="user-list-table__actions-cell">
-        <div class="sm-row-actions sm-row-actions--start">
-          <v-btn variant="text" size="small" @click="$emit('action', item.id, 'resetPassword')">{{ $t('userManagement.actions.resetPassword') }}</v-btn>
-          <v-btn v-if="item.enable2FA" variant="text" size="small" color="warning" @click="$emit('action', item.id, 'reset2FA')">{{ $t('userManagement.actions.reset2FA') }}</v-btn>
-          <v-btn variant="text" size="small" color="error" @click="delUser(item.id)">{{ $t('common.actions.delete') }}</v-btn>
-        </div>
-      </td>
-    </tr>
-    </tbody>
-  </v-table>
 
-  <v-dialog v-model="disableDialog" max-width="520">
-    <v-card>
-      <v-card-title class="d-flex align-center">
-        <v-icon icon="mdi-account-cancel" color="warning" class="mr-2"/>
-        {{ $t('userManagement.messages.disableCascadeTitle') }}
-      </v-card-title>
-      <v-card-text>
-        <p class="text-body-2 mb-4">
-          {{ $t('userManagement.messages.disableCascadeSubtitle') }}
-        </p>
-        <p v-if="disableTargetName" class="text-subtitle-2 mb-3">
-          {{ disableTargetName }}
-        </p>
-        <v-progress-linear v-if="cascadePreviewLoading" indeterminate color="primary" class="mb-4"/>
-        <v-list v-else-if="cascadeItems.length > 0" density="compact" class="bg-surface-variant rounded-lg">
-          <v-list-item v-for="item in cascadeItems" :key="item.key">
-            <template v-slot:prepend>
-              <v-icon icon="mdi-alert-circle-outline" color="warning" size="18"/>
-            </template>
-            <v-list-item-title>{{ item.label }}</v-list-item-title>
-            <template v-slot:append>
-              <v-chip size="small" color="warning" variant="tonal">{{ item.count }}</v-chip>
-            </template>
-          </v-list-item>
-        </v-list>
-        <v-alert v-else type="info" variant="tonal" density="compact" class="mt-2">
-          {{ $t('userManagement.messages.disableCascadeGenericWarning') }}
-        </v-alert>
-      </v-card-text>
-      <v-card-actions>
-        <v-spacer/>
-        <v-btn variant="text" @click="closeDisableDialog">
-          {{ $t('common.actions.cancel') }}
-        </v-btn>
-        <v-btn color="warning" variant="flat" :loading="cascadePreviewLoading" @click="confirmDisable">
-          {{ $t('common.actions.confirm') }}
-        </v-btn>
-      </v-card-actions>
-    </v-card>
-  </v-dialog>
-  </template>
+        <tbody v-else-if="isEmpty">
+          <tr>
+            <td :colspan="tableColumns.length" class="pa-0 border-0">
+              <AppEmptyState
+                :illustration="filtered ? 'no-search-results' : 'no-users'"
+                :title="filtered ? $t('userManagement.extraEmpty.noFilteredUsersTitle') : $t('userManagement.extraEmpty.noUsersTitle')"
+                :description="filtered ? $t('userManagement.extraEmpty.noFilteredUsersDesc') : $t('userManagement.extraEmpty.noUsersDesc')"
+                :action-text="filtered ? $t('userManagement.extraActions.resetFilters') : (canManage ? $t('userManagement.actions.add') : '')"
+                :action-icon="filtered ? 'mdi-filter-off-outline' : 'mdi-account-plus-outline'"
+                @action="filtered ? emit('resetFilters') : emit('addUser')"
+              />
+            </td>
+          </tr>
+        </tbody>
 
-  <not-data v-else/>
+        <tbody v-else>
+          <tr v-for="item in userList" :key="item.id" :class="{ 'user-row--disabled': item.disable }">
+            <!-- User Identity -->
+            <td>
+              <button
+                type="button"
+                class="user-identity-btn"
+                :aria-label="`${$t('userManagement.extraActions.viewDetail')}: ${item.userName}`"
+                @click="emit('detail', item)"
+              >
+                <UserAvatar :name="item.userName" :real-name="item.realName" :disabled="Boolean(item.disable)" :size="34" />
+                <div class="user-identity-btn__meta">
+                  <div class="user-identity-btn__top">
+                    <span class="user-identity-btn__name" :title="item.userName">{{ item.userName }}</span>
+                    <v-chip v-if="isBuiltin(item)" size="x-small" color="primary" variant="tonal">
+                      {{ $t('userManagement.badges.builtin') }}
+                    </v-chip>
+                    <v-chip v-if="isSelf(item)" size="x-small" color="info" variant="tonal">
+                      {{ $t('userManagement.badges.currentUser') }}
+                    </v-chip>
+                    <v-chip v-if="item.isNewUser" size="x-small" color="warning" variant="outlined">
+                      {{ $t('userManagement.badges.pendingInit') }}
+                    </v-chip>
+                  </div>
+                  <span class="user-identity-btn__sub" :title="item.realName || $t('userManagement.empty.notSet')">
+                    {{ item.realName || $t('userManagement.empty.notSet') }}
+                  </span>
+                </div>
+              </button>
+            </td>
+
+            <!-- Contact -->
+            <td>
+              <div class="user-contact-cell">
+                <div v-if="item.email" class="user-contact-cell__line" :title="item.email">
+                  <v-icon icon="mdi-email-outline" size="14" class="text-medium-emphasis flex-shrink-0" />
+                  <span class="sm-cell-ellipsis">{{ item.email }}</span>
+                </div>
+                <div v-if="item.phone" class="user-contact-cell__line text-caption text-medium-emphasis" :title="item.phone">
+                  <v-icon icon="mdi-phone-outline" size="14" class="flex-shrink-0" />
+                  <span class="sm-cell-ellipsis">{{ item.phone }}</span>
+                </div>
+                <span v-if="!item.email && !item.phone" class="text-caption text-medium-emphasis">—</span>
+              </div>
+            </td>
+
+            <!-- Roles -->
+            <td>
+              <div class="user-roles-cell" :title="allRolesText(item)">
+                <template v-if="roleBadges(item).length > 0">
+                  <v-chip
+                    v-for="badge in roleBadges(item).slice(0, 2)"
+                    :key="badge.key"
+                    size="small"
+                    :color="badge.color"
+                    variant="tonal"
+                    :class="{ 'cursor-pointer': canManage || canManagePermissions }"
+                    @click="(canManage || canManagePermissions) && emit('editPermissions', item)"
+                  >
+                    {{ badge.label }}
+                  </v-chip>
+                  <v-chip
+                    v-if="roleBadges(item).length > 2"
+                    size="x-small"
+                    variant="outlined"
+                    :title="allRolesText(item)"
+                  >
+                    +{{ roleBadges(item).length - 2 }}
+                  </v-chip>
+                </template>
+                <v-chip
+                  v-else
+                  size="small"
+                  variant="outlined"
+                  class="text-medium-emphasis"
+                  :class="{ 'cursor-pointer': canManage || canManagePermissions }"
+                  @click="(canManage || canManagePermissions) && emit('editPermissions', item)"
+                >
+                  {{ $t('userManagement.empty.noPermission') }}
+                </v-chip>
+              </div>
+            </td>
+
+            <!-- Status -->
+            <td>
+              <v-chip
+                size="small"
+                :color="item.disable ? 'error' : 'success'"
+                variant="tonal"
+                :prepend-icon="item.disable ? 'mdi-close-circle-outline' : 'mdi-check-circle-outline'"
+              >
+                {{ item.disable ? $t('common.status.disabled') : $t('common.status.enabled') }}
+              </v-chip>
+            </td>
+
+            <!-- Security -->
+            <td>
+              <div class="user-security-cell">
+                <v-chip
+                  :color="item.enable2FA ? 'success' : 'default'"
+                  size="x-small"
+                  variant="tonal"
+                  :prepend-icon="item.enable2FA ? 'mdi-shield-check-outline' : 'mdi-shield-outline'"
+                  :title="item.enable2FA ? (item.twoFactorMethodNames?.join(', ') || $t('twoFactor.status.bound')) : $t('twoFactor.status.notBound')"
+                >
+                  {{ item.enable2FA ? (item.twoFactorMethodNames?.join(', ') || $t('twoFactor.status.bound')) : $t('twoFactor.status.notBound') }}
+                </v-chip>
+                <span class="text-caption text-medium-emphasis text-no-wrap">
+                  {{ $t('userManagement.badges.devicesLimit', { count: item.maxLoginDevices ?? 3 }) }}
+                </span>
+              </div>
+            </td>
+
+            <!-- Last Login -->
+            <td>
+              <template v-if="item.lastLoginTime">
+                <div class="user-list-table__datetime">{{ formatDateTime(item.lastLoginTime) }}</div>
+                <div v-if="item.lastLoginIP" class="user-list-table__ip text-caption text-medium-emphasis">
+                  {{ item.lastLoginIP }}
+                </div>
+              </template>
+              <span v-else class="text-caption text-medium-emphasis">{{ $t('userManagement.empty.neverLogin') }}</span>
+            </td>
+
+            <!-- Actions -->
+            <td class="text-right">
+              <div class="sm-row-actions">
+                <v-btn
+                  size="small"
+                  variant="text"
+                  :aria-label="`${$t('userManagement.extraActions.viewDetail')} ${item.userName}`"
+                  @click="emit('detail', item)"
+                >
+                  {{ $t('userManagement.extraActions.viewDetail') }}
+                </v-btn>
+                <v-btn
+                  v-if="canManage"
+                  size="small"
+                  variant="text"
+                  color="primary"
+                  :aria-label="`${$t('common.actions.edit')} ${item.userName}`"
+                  @click="emit('edit', item)"
+                >
+                  {{ $t('common.actions.edit') }}
+                </v-btn>
+                <v-menu v-if="hasMoreActions(item)" location="bottom end">
+                  <template #activator="{ props: menuProps }">
+                    <v-btn
+                      v-bind="menuProps"
+                      icon="mdi-dots-vertical"
+                      size="small"
+                      variant="text"
+                      :aria-label="`${$t('userManagement.extraActions.moreActions')} ${item.userName}`"
+                    />
+                  </template>
+                  <v-list density="compact" min-width="196">
+                    <v-list-item
+                      v-if="canManage || canManagePermissions"
+                      prepend-icon="mdi-shield-account-outline"
+                      :title="$t('userManagement.extraActions.managePermissions')"
+                      @click="emit('editPermissions', item)"
+                    />
+                    <v-list-item
+                      v-if="canManage"
+                      prepend-icon="mdi-lock-reset"
+                      :title="$t('userManagement.actions.resetPassword')"
+                      @click="emit('resetPassword', item)"
+                    />
+                    <v-list-item
+                      v-if="canSecurityManage && item.enable2FA"
+                      prepend-icon="mdi-shield-off-outline"
+                      :title="$t('userManagement.actions.reset2FA')"
+                      @click="emit('reset2FA', item)"
+                    />
+                    <template v-if="canManage">
+                      <v-divider class="my-1" />
+                      <v-list-item
+                        :prepend-icon="item.disable ? 'mdi-account-check-outline' : 'mdi-account-cancel-outline'"
+                        :title="item.disable ? $t('userManagement.extraActions.enableUser') : $t('userManagement.extraActions.disableUser')"
+                        :subtitle="protectedTooltip(item) || undefined"
+                        :disabled="isBuiltin(item) || isSelf(item)"
+                        :base-color="item.disable ? 'success' : 'warning'"
+                        @click="emit('toggleStatus', item)"
+                      />
+                      <v-list-item
+                        prepend-icon="mdi-delete-outline"
+                        :title="$t('userManagement.extraActions.deleteUser')"
+                        :subtitle="protectedTooltip(item) || undefined"
+                        :disabled="isBuiltin(item) || isSelf(item)"
+                        base-color="error"
+                        @click="emit('delete', item)"
+                      />
+                    </template>
+                  </v-list>
+                </v-menu>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </v-table>
+    </div>
+  </div>
 </template>
 
 <style scoped>
-.user-list-table :deep(.v-table__wrapper) {
-  overflow-x: auto;
+.user-table-wrap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 
-.user-list-table :deep(th) {
+.user-row--disabled {
+  opacity: 0.72;
+}
+
+.user-identity-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 260px;
+  padding: 4px 6px;
+  margin: -4px -6px;
+  border: 0;
+  border-radius: var(--sm-radius, 8px);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.user-identity-btn:hover {
+  background: rgba(var(--v-theme-on-surface), 0.05);
+}
+
+.user-identity-btn:focus-visible {
+  outline: 2px solid rgb(var(--v-theme-primary));
+  outline-offset: 2px;
+}
+
+.user-identity-btn__meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
+.user-identity-btn__top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.user-identity-btn__name {
+  font-weight: 600;
+  font-size: 13.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 160px;
+}
+
+.user-identity-btn__sub {
+  font-size: 12px;
+  color: var(--sm-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.user-list-table :deep(th),
-.user-list-table :deep(td) {
-  vertical-align: middle;
+.user-contact-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-width: 220px;
+  min-width: 0;
 }
 
-.user-list-table__nowrap {
-  min-width: 112px;
-  white-space: nowrap;
-}
-
-.user-list-table__editable-cell {
+.user-contact-cell__line {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
-  max-width: 180px;
 }
 
-.user-list-table__editable-cell--wide {
+.user-roles-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
   max-width: 240px;
 }
 
-.user-list-table__editable-cell .v-icon {
-  flex-shrink: 0;
+.user-security-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
 }
 
 .user-list-table__datetime {
@@ -351,6 +501,6 @@ export default defineComponent({
   margin-top: 2px;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
-  line-height: 1.3;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 </style>

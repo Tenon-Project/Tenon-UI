@@ -149,7 +149,7 @@ export default defineComponent({
       </article>
     </template>
 
-    <not-data v-else/>
+    <not-data illustration="no-scheduled-jobs" v-else/>
   </div>
 </template>
 

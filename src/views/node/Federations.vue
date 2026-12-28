@@ -35,7 +35,7 @@
               :empty="visibleRows.length === 0"
               :loading="loading"
               :rows="5"
-              icon="mdi-hub-outline"
+              illustration="no-clusters"
             />
           </template>
           <template #item.abort_policy="{ item }">
@@ -164,7 +164,7 @@
               <v-btn icon="mdi-delete" size="small" variant="text" color="error" @click="removeMember(index)" />
             </div>
           </div>
-          <v-empty-state v-else icon="mdi-vector-link" :title="$t('federation.members.empty')" />
+          <AppEmptyState v-else compact illustration="no-clusters" :title="$t('federation.members.empty')" />
           <v-alert v-if="federationErrors.members.length" type="error" variant="tonal" density="compact" class="mt-3">
             {{ federationErrors.members[0] }}
           </v-alert>
@@ -255,6 +255,7 @@
 </template>
 
 <script setup lang="ts">
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import message from '@/scripts/utils/message'

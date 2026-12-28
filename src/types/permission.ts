@@ -95,9 +95,21 @@ export interface PermissionGroupSummary {
   parents: string[]
 }
 
+export interface PermissionGroupMemberPreview {
+  membershipId?: number
+  id: number
+  userName: string
+  realName?: string | null
+  email?: string | null
+  disable?: boolean
+  contexts: PermissionContexts
+  expiresAt?: string | null
+}
+
 export interface PermissionGroupDetail extends PermissionGroupSummary {
   parentLinks: GroupInheritanceLink[]
   nodes: PermissionNodeItem[]
+  members?: PermissionGroupMemberPreview[]
   effectivePermissions: Record<string, EffectivePermissionEntry>
 }
 
@@ -237,6 +249,7 @@ export interface GroupCreatePayload {
   badgeColor?: string
   disable?: boolean
   parentIds?: number[]
+  parents?: Array<Pick<GroupInheritanceLink, 'parentId' | 'contexts' | 'expiresAt'>>
   nodes?: Array<{
     node: string
     value: boolean

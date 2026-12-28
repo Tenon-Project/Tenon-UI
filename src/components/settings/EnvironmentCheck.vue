@@ -230,7 +230,7 @@ export default defineComponent({
         <AppEmptyState
           v-else-if="!components.length"
           key="empty"
-          icon="mdi-package-variant-closed"
+          illustration="no-inspections"
           title="暂无可显示的组件检查结果"
           compact
         />

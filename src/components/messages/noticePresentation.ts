@@ -1,6 +1,6 @@
-import type { MessageLevel } from '@/shared/api/message'
+import type { MessageLevel, PluginNoticePresentation } from '@/shared/api/message'
 
-export type NoticeFamily = 'guard' | 'training' | 'alert' | 'announcement' | 'task' | 'system'
+export type NoticeFamily = 'guard' | 'plugin' | 'alert' | 'announcement' | 'task' | 'system'
 
 export interface NoticeMessage {
   title?: string | null
@@ -16,10 +16,12 @@ export interface NoticeMessage {
   readAt?: string | null
   resolutionState?: 'open' | 'resolved'
   resolvedBy?: number | null
+  noticePresentation?: PluginNoticePresentation
 }
 
 export interface NoticeFact {
   labelKey: string
+  label?: string
   value: string
 }
 
@@ -50,7 +52,6 @@ export function resolveNoticeFamily(message: NoticeMessage): NoticeFamily {
   const source = message.source || ''
   const templateKey = message.templateKey || ''
   if (category === 'guard' || source === 'guard' || templateKey.startsWith('guard.')) return 'guard'
-  if ([category, source, templateKey].some(value => /^(?:plugin:)?training(?:-|\.|$)/.test(value))) return 'training'
   if (category === 'announcement' || templateKey === 'system.announcement') return 'announcement'
   if (category === 'cluster.task') return 'task'
   if (category === 'node.alert' || category === 'security'
@@ -58,7 +59,7 @@ export function resolveNoticeFamily(message: NoticeMessage): NoticeFamily {
   return 'system'
 }
 
-export function presentNotice(message: NoticeMessage) {
+export function presentNotice(message: NoticeMessage, locale = 'zh-CN') {
   const family = resolveNoticeFamily(message)
   const body = typeof message.content === 'string' ? message.content : ''
   const title = typeof message.title === 'string' ? message.title : ''
@@ -80,20 +81,24 @@ export function presentNotice(message: NoticeMessage) {
     }
   }
 
-  if (family === 'training') {
-    const match = /^训练任务 ([^\r\n]+?)（UUID：([a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12})）([\s\S]*)$/i.exec(body)
-    if (match) {
-      facts.push({ labelKey: 'messages.notice.trainingTask', value: match[1] })
-      facts.push({ labelKey: 'messages.notice.taskId', value: match[2] })
-      const rest = match[3]
-      const settlement = /^已结算，实际消耗 ([-+]?\d+(?:\.\d+)?|\?) GPU·小时，退还 ([-+]?\d+(?:\.\d+)?|\?) GPU·小时。$/.exec(rest)
-      if (title === '训练任务已结算' && settlement) {
-        facts.push({ labelKey: 'messages.notice.actualUsage', value: settlement[1] + ' GPU·小时' })
-        facts.push({ labelKey: 'messages.notice.refund', value: settlement[2] + ' GPU·小时' })
-        return { family, title, body: '', facts }
-      }
-      return { family, title, body: rest, facts }
+  const formatted = message.noticePresentation
+  // The server supplies only validated plain data for the persisted source.
+  // On old servers or malformed data, continue to show the complete raw body.
+  if (family === 'system' && message.source?.startsWith('plugin:') &&
+      formatted && typeof formatted.body === 'string' &&
+      typeof formatted.icon === 'string' && /^mdi-[a-z0-9-]{1,64}$/.test(formatted.icon) &&
+      Array.isArray(formatted.facts) && formatted.facts.length > 0 && formatted.facts.length <= 8) {
+    const mapped: NoticeFact[] = []
+    for (const [index, fact] of formatted.facts.entries()) {
+      if (!fact || typeof fact.value !== 'string' || !fact.labels
+          || typeof fact.labels !== 'object' || Array.isArray(fact.labels)) return { family, title, body, facts }
+      const keys = [locale, 'en', 'zh-CN']
+      const label = keys.map(key => Object.hasOwn(fact.labels, key) ? fact.labels[key] : undefined)
+        .find(value => typeof value === 'string' && value.length > 0)
+      if (!label) return { family, title, body, facts }
+      mapped.push({ labelKey: 'plugin-field-' + index, label, value: fact.value })
     }
+    return { family: 'plugin' as const, title, body: formatted.body, facts: mapped, icon: formatted.icon }
   }
 
   return { family, title, body, facts }

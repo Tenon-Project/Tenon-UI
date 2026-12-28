@@ -61,7 +61,7 @@
                   :empty="visibleRows.length === 0"
                   :loading="loading"
                   :rows="5"
-                  icon="mdi-script-text-outline"
+                  :illustration="search.trim() ? 'no-search-results' : 'no-pipelines'"
                 />
               </template>
               <template #item.audit_level="{ item }">
@@ -109,7 +109,7 @@
                   :empty="visibleRows.length === 0"
                   :loading="loading"
                   :rows="5"
-                  icon="mdi-playlist-play"
+                  :illustration="search.trim() ? 'no-search-results' : 'no-pipelines'"
                 />
               </template>
               <template #item.steps="{ item }">
@@ -278,7 +278,7 @@
               />
             </div>
           </div>
-          <v-empty-state v-else icon="mdi-playlist-remove" :title="$t('playbook.steps.empty')" />
+          <AppEmptyState v-else compact illustration="no-pipelines" :title="$t('playbook.steps.empty')" />
         </v-card-text>
         <v-card-actions>
           <v-spacer />
@@ -440,6 +440,7 @@
 </template>
 
 <script setup lang="ts">
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import message from '@/scripts/utils/message'

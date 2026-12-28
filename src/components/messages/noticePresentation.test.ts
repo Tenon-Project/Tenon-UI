@@ -23,27 +23,22 @@ describe('站内信模板呈现', () => {
     expect(presentNotice({ title: null, content: null })).toEqual({ family: 'system', title: '', body: '', facts: [] })
   })
 
-  it('旧版真实训练通知显示任务与 UUID，保留结算原文', () => {
-    const id = '12345678-1234-1234-1234-123456789abc'
-    const body = '已结算，实际消耗 1.5 GPU·小时，退还 2 GPU·小时。'
-    expect(presentNotice({
-      category: 'plugin', source: 'plugin:training-core',
-      title: '训练任务已结算', content: '训练任务 train.py（UUID：' + id + '）' + body,
-    })).toEqual({
-      family: 'training', title: '训练任务已结算', body: '',
-      facts: [
-        { labelKey: 'messages.notice.trainingTask', value: 'train.py' },
-        { labelKey: 'messages.notice.taskId', value: id },
-        { labelKey: 'messages.notice.actualUsage', value: '1.5 GPU·小时' },
-        { labelKey: 'messages.notice.refund', value: '2 GPU·小时' },
-      ],
+  it('renders validated plugin data with locale labels and preserves raw fallback', () => {
+    const message = {
+      source: 'plugin:example', title: 'Report', content: 'Raw original',
+      noticePresentation: {
+        icon: 'mdi-creation-outline', body: '',
+        facts: [{ labels: { en: 'Job identifier', 'zh-CN': '编号' }, value: '123' }],
+      },
+    }
+    expect(presentNotice(message, 'en')).toEqual({
+      family: 'plugin', title: 'Report', body: '', icon: 'mdi-creation-outline',
+      facts: [{ labelKey: 'plugin-field-0', label: 'Job identifier', value: '123' }],
     })
-  })
-
-  it('unknown UUID/style and arbitrary plugin content are never parsed', () => {
-    const content = '训练任务 demo（UUID：不合法）已完成。'
-    expect(presentNotice({ source: 'plugin:training-core', content }).body).toBe(content)
-    expect(presentNotice({ source: 'plugin:other', content }).facts).toEqual([])
+    expect(presentNotice(message, 'zh-CN').facts[0].label).toBe('编号')
+    expect(presentNotice({ ...message, source: 'admin' }).body).toBe('Raw original')
+    expect(presentNotice({ ...message, noticePresentation: undefined }).body).toBe('Raw original')
+    expect(presentNotice({ ...message, noticePresentation: { ...message.noticePresentation, icon: 'https://bad' } }).body).toBe('Raw original')
   })
 
   it('classifies alert, task, announcement and generic notices', () => {

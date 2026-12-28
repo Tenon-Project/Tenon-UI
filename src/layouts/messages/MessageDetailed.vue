@@ -36,12 +36,12 @@
       <p class="message-detail__body">{{ detail.content }}</p>
     </article>
     <div v-else-if="loadFailed" class="message-empty">
-      <v-icon icon="mdi-alert-circle-outline" size="56" />
+      <StateIllustration name="error" />
       <h2>{{ t('messages.errors.loadFailedTitle') }}</h2>
       <p>{{ t('messages.errors.loadFailedText') }}</p>
     </div>
     <div v-else class="message-empty">
-      <v-icon icon="mdi-email-open-outline" size="56" />
+      <StateIllustration name="no-messages" />
       <h2>{{ t('messages.empty.title') }}</h2>
       <p>{{ t('messages.empty.text') }}</p>
     </div>
@@ -54,6 +54,7 @@
 </template>
 
 <script setup lang="ts">
+import StateIllustration from '@/components/common/StateIllustration.vue'
 import {computed, ref} from 'vue';
 import MessagesDrawers from '@/components/messages/Drawers.vue'
 import confirmDialog from '@/scripts/utils/confirmDialog'

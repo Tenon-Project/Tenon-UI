@@ -1242,7 +1242,7 @@ onBeforeUnmount(() => {
 
           <AppEmptyState
             v-else-if="filteredPlugins.length === 0"
-            icon="mdi-puzzle-outline"
+            :illustration="search ? 'no-search-results' : 'no-plugins'"
             :title="search ? $t('plugin.empty.noMatch') : $t('plugin.empty.noInstalled')"
             compact
           />
@@ -2121,6 +2121,24 @@ onBeforeUnmount(() => {
 .plugin-toolbar__devtools {
   flex: 0 0 auto;
 }
+@media (max-width: 600px) {
+  .plugin-layout {
+    padding: 16px 12px;
+  }
+  .plugin-toolbar {
+    gap: 8px;
+  }
+  .plugin-toolbar .search {
+    flex-basis: 100%;
+    max-width: none;
+  }
+  .plugin-toolbar .v-spacer {
+    display: none;
+  }
+  .plugin-toolbar .v-btn {
+    padding-inline: 8px;
+  }
+}
 .plugin-delete-options {
   border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
   border-radius: 8px;
@@ -2147,6 +2165,15 @@ onBeforeUnmount(() => {
 
 .plugin-content {
   min-width: 0;
+}
+.plugin-layout:has(> .plugin-content > .app-empty-state),
+.plugin-content:has(> .app-empty-state) {
+  display: flex;
+  flex-direction: column;
+}
+.plugin-content:has(> .app-empty-state),
+.plugin-content > .app-empty-state {
+  flex: 1 0 auto;
 }
 .plugin-content__heading {
   display: flex;

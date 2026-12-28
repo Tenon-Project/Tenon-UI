@@ -28,13 +28,13 @@
     </div>
 
     <div v-else-if="loadFailed" class="detail-empty">
-      <v-icon icon="mdi-alert-circle-outline" size="52" color="error" />
+      <StateIllustration name="error" />
       <h3>{{ t('messages.errors.loadFailedTitle') }}</h3>
       <p>{{ t('messages.errors.loadFailedText') }}</p>
     </div>
 
     <div v-else class="detail-empty">
-      <v-icon icon="mdi-email-open-outline" size="52" />
+      <StateIllustration name="no-messages" />
       <h3>{{ t('messages.empty.title') }}</h3>
       <p>{{ t('messages.empty.text') }}</p>
     </div>
@@ -42,6 +42,7 @@
 </template>
 
 <script setup lang="ts">
+import StateIllustration from '@/components/common/StateIllustration.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { MessageItem } from '@/shared/api/message'

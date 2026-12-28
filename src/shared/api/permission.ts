@@ -45,10 +45,21 @@ async function getPresets(): Promise<PermissionPreset[]> {
   return Array.isArray(res?.data) ? (res.data as PermissionPreset[]) : []
 }
 
-async function listGroups(search = '', page = 1, pageSize = 50): Promise<PaginatedGroupList> {
-  const res = await axios.get('/api/permissions/groups', {
-    params: { search, page, pageSize },
-  })
+export interface PermissionGroupListFilters {
+  status?: 'all' | 'enabled' | 'disabled'
+  builtin?: 'all' | 'builtin' | 'custom'
+}
+
+async function listGroups(
+  search = '',
+  page = 1,
+  pageSize = 50,
+  filters?: PermissionGroupListFilters,
+): Promise<PaginatedGroupList> {
+  const params: Record<string, unknown> = { search, page, pageSize }
+  if (filters?.status && filters.status !== 'all') params.status = filters.status
+  if (filters?.builtin && filters.builtin !== 'all') params.builtin = filters.builtin
+  const res = await axios.get('/api/permissions/groups', { params })
   const data = res?.data ?? {}
   return {
     maxPage: Number(data.maxPage ?? 0),

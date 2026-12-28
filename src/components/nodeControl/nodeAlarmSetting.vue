@@ -409,6 +409,7 @@ usePanelRefresh(() => {
         <node-panel-state
           v-if="!hasDiskPartitions"
           kind="empty"
+          illustration="no-storage"
           compact
           :description="$t('node.control.alarm.empty.noDisks')"
         />

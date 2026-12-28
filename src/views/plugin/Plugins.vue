@@ -17,7 +17,7 @@ import PluginLayout from "@/layouts/plugin/plugin_layout.vue"
 
     <section class="sm-panel plugin-page__panel">
       <div class="sm-panel__body sm-panel__body--flush plugin-page__body">
-      <PluginLayout/>
+        <PluginLayout />
       </div>
     </section>
   </section>
@@ -35,6 +35,11 @@ import PluginLayout from "@/layouts/plugin/plugin_layout.vue"
   min-height: 0;
 }
 
+.plugin-page__body:has(.app-empty-state) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .plugin-page__body {
   flex: 1 1 auto;
   min-height: 0;
@@ -42,7 +47,7 @@ import PluginLayout from "@/layouts/plugin/plugin_layout.vue"
 }
 
 @media (max-width: 960px) {
-  .plugin-page {
+  .plugin-page:not(:has(.app-empty-state)) {
     min-height: 0;
   }
 }

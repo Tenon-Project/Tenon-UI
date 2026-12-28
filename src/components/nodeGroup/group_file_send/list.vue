@@ -121,7 +121,7 @@ defineExpose({ progressSummary, progressPercent, createdAt })
       </div>
 
       <div v-else-if="props.value.length === 0" class="task-list__empty">
-        <NotData />
+        <NotData illustration="no-data-imports" />
       </div>
 
       <v-table

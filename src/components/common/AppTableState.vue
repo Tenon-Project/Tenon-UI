@@ -6,7 +6,8 @@ defineProps<{
   loading: boolean
   empty: boolean
   rows: number
-  icon: string
+  icon?: string
+  illustration?: string
   title?: string
 }>()
 </script>
@@ -26,7 +27,7 @@ defineProps<{
     <tbody v-else-if="empty" key="empty" class="table-state">
       <tr>
         <td :colspan="columns.length">
-          <AppEmptyState :icon="icon" :title="title" compact />
+          <AppEmptyState :illustration="illustration" :icon="icon" :title="title" compact />
         </td>
       </tr>
     </tbody>

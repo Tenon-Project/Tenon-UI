@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import StateIllustration from '@/components/common/StateIllustration.vue'
 import { computed, onMounted, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { displayBrowserDateTime } from '@/shared/time/datetime'
@@ -193,7 +194,7 @@ defineExpose({ refresh, viewHistory })
 
       <v-alert v-if="!online" density="compact" type="warning" variant="tonal">{{ $t('node.control.packageInventory.messages.offline') }}</v-alert>
       <div v-else-if="snapshot?.status === 'none'" class="node-package-inventory__empty" data-testid="package-inventory-empty-state">
-        <v-icon icon="mdi-package-variant-closed" size="20" class="text-medium-emphasis" />
+        <StateIllustration name="no-inventory" :width="96" class="mx-0" />
         <span>{{ $t('node.control.packageInventory.messages.empty') }}</span>
       </div>
       <template v-else>
@@ -286,7 +287,6 @@ defineExpose({ refresh, viewHistory })
   gap: 8px;
   padding: 20px 16px;
   border-radius: 8px;
-  border: 1px dashed rgba(var(--v-border-color), 0.18);
   color: rgba(var(--v-theme-on-surface), 0.62);
   font-size: 13px;
 }

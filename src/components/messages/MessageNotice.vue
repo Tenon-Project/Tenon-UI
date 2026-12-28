@@ -29,7 +29,7 @@
 
       <dl v-if="presentation.facts.length" class="notice-facts">
         <div v-for="fact in presentation.facts" :key="fact.labelKey" class="notice-facts__row">
-          <dt>{{ t(fact.labelKey) }}</dt>
+          <dt>{{ fact.label ?? t(fact.labelKey) }}</dt>
           <dd>{{ fact.value }}</dd>
         </div>
       </dl>
@@ -75,7 +75,7 @@ import { presentNotice, type NoticeMessage } from './noticePresentation'
 
 const props = defineProps<{ message: NoticeMessage; categoryLabel: string; preview?: boolean }>()
 const { t, locale } = useI18n()
-const presentation = computed(() => presentNotice(props.message))
+const presentation = computed(() => presentNotice(props.message, locale.value))
 const level = computed(() => ['info', 'success', 'warning', 'error'].includes(props.message.level || '') ? props.message.level : 'info')
 const levelIcon = computed(() => ({
   info: 'mdi-information-outline', success: 'mdi-check-circle-outline',
@@ -83,13 +83,13 @@ const levelIcon = computed(() => ({
 }[level.value || 'info'] || 'mdi-information-outline'))
 const familyIcon = {
   guard: 'mdi-shield-check-outline',
-  training: 'mdi-creation-outline',
+  plugin: 'mdi-puzzle-outline',
   alert: 'mdi-bell-alert-outline',
   announcement: 'mdi-bullhorn-outline',
   task: 'mdi-playlist-check',
   system: 'mdi-bell-outline',
 } as const
-const statusIcon = computed(() => level.value === 'success' || level.value === 'error' ? levelIcon.value : familyIcon[presentation.value.family])
+const statusIcon = computed(() => level.value === 'success' || level.value === 'error' ? levelIcon.value : (('icon' in presentation.value ? presentation.value.icon : undefined) || familyIcon[presentation.value.family]))
 const linkTarget = computed(() => {
   const target = safeInternalRedirect(props.message.linkUrl)
   return target && !/[\x00-\x20\\]/.test(target) ? target : null

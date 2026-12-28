@@ -57,7 +57,7 @@
                   :empty="visibleRows.length === 0"
                   :loading="loading"
                   :rows="5"
-                  icon="mdi-radar"
+                  illustration="no-inspections"
                 />
               </template>
               <template #item.enabled="{ item }">
@@ -130,7 +130,7 @@
                   :empty="visibleRows.length === 0"
                   :loading="loading"
                   :rows="4"
-                  icon="mdi-radar"
+                  illustration="no-inventory"
                 />
               </template>
               <template #item.enabled="{ item }">
@@ -202,7 +202,7 @@
                   :empty="visibleRows.length === 0"
                   :loading="loading"
                   :rows="5"
-                  icon="mdi-history"
+                  illustration="no-data"
                 />
               </template>
               <template #item.profile="{ item }">
@@ -375,9 +375,9 @@
               </tr>
             </tbody>
           </v-table>
-          <v-empty-state
+          <AppEmptyState
             v-if="!(selectedProfileDetail?.probes || []).length"
-            icon="mdi-file-search-outline"
+            compact illustration="no-inventory"
             :title="$t('drift.probe.empty')"
           />
         </v-card-text>
@@ -536,6 +536,7 @@
 </template>
 
 <script setup lang="ts">
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import message from '@/scripts/utils/message'

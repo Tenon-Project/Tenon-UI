@@ -3,12 +3,17 @@ import ChangePassword from "@/components/UserInfo/changePassword.vue"
 import EditUserInfo from "@/components/UserInfo/editUserInfo.vue"
 import LoginDevices from "@/components/UserInfo/loginDevices.vue"
 import TwoFactorStatus from "@/components/UserInfo/TwoFactorStatus.vue"
+import HostSlot from "@/shared/plugin-sdk/HostSlot.vue"
+import { useSessionUserStore } from "@/shared/session/user"
+
+const sessionUser = useSessionUserStore()
 </script>
 
 <template>
   <div class="user-info-grid">
     <div class="main-column">
       <EditUserInfo/>
+      <host-slot v-if="sessionUser.id != null" :key="sessionUser.id" slot-id="user.profile.tabs" :props="{ user: { id: sessionUser.id } }" />
       <login-devices/>
     </div>
     <div class="side-column">

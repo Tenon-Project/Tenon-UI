@@ -1,5 +1,6 @@
 <script lang="ts">
 // @ts-nocheck
+import StateIllustration from '@/components/common/StateIllustration.vue'
 import { defineComponent } from 'vue'
 import {
   DEFAULT_GRID,
@@ -26,7 +27,7 @@ const MOBILE_MODULE_HEIGHTS = Object.freeze({
 
 export default defineComponent({
   name: 'DashboardCanvas',
-  components: { DashboardModuleFrame },
+  components: { StateIllustration, DashboardModuleFrame },
   props: {
     layout: {
       type: Object,
@@ -515,6 +516,7 @@ export default defineComponent({
     class="dashboard-canvas"
     :class="{
       'dashboard-canvas--edit': editMode,
+      'sm-panel': editMode && !visibleModules.length,
       'dashboard-canvas--interacting': Boolean(interaction && interaction.activated),
     }"
     :style="canvasStyle"
@@ -563,7 +565,7 @@ export default defineComponent({
       />
     </div>
     <div v-if="visibleModules.length === 0" class="dashboard-canvas__empty">
-      <v-icon icon="mdi-view-dashboard-outline" size="28" />
+      <StateIllustration name="dashboard-not-configured" :width="128" />
       <span>{{ $t('dashboard.customizer.empty.editText') }}</span>
     </div>
   </div>
@@ -580,7 +582,7 @@ export default defineComponent({
   min-height: 360px;
 }
 
-.dashboard-canvas--edit {
+.dashboard-canvas--edit:not(.sm-panel) {
   padding: 12px;
   border: 1px dashed rgba(var(--v-theme-primary), 0.24);
   border-radius: 8px;
@@ -640,22 +642,17 @@ export default defineComponent({
 }
 
 .dashboard-canvas__empty {
-  grid-column: 1 / -1;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   min-height: 260px;
   gap: 12px;
-  border: 1px dashed rgba(var(--v-border-color), 0.15);
-  border-radius: 8px;
-  background: rgba(var(--v-theme-surface-variant), 0.06);
-  color: rgba(var(--v-theme-on-surface), 0.4);
+  color: rgba(var(--v-theme-on-surface), 0.64);
   font-size: 14px;
-}
-
-.dashboard-canvas__empty .v-icon {
-  opacity: 0.5;
 }
 
 @keyframes dashboard-cell-enter {

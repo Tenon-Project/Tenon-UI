@@ -199,8 +199,9 @@ test('登录页与找回密码页在双栏认证工作台下覆盖桌面/移动�
   await dismissSnackbarIfVisible(page)
 
   // 切换到深色模式验证主题与表面同步更新
-  const themeToggle = page.locator('[data-test="auth-topbar-tools"] button').first()
+  const themeToggle = page.locator('[data-test="auth-topbar-tools"] [data-test="header-theme-action"]')
   await themeToggle.click()
+  await page.locator('[data-test="theme-option-dark"]').click()
   await expect(page.locator('.v-application')).toHaveClass(/v-theme--dark/)
   await expect.poll(() =>
     page.locator('.auth-page').evaluate((el) => window.getComputedStyle(el).backgroundColor),
@@ -234,6 +235,8 @@ test('登录页与找回密码页在双栏认证工作台下覆盖桌面/移动�
   // 切回桌面浅色，进入找回密码页验证无闪屏、品牌锚定零跳动与底部弱化模式链接
   await page.setViewportSize({ width: 1440, height: 900 })
   await themeToggle.click()
+  await page.locator('[data-test="theme-option-light"]').click()
+  await expect(page.locator('.v-application')).toHaveClass(/v-theme--light/)
   await page.locator('.login-forgot-link').click()
   await expect(page).toHaveURL(/\/forgot-password/)
   await expect(page.locator('[data-test="system-loading-page"]')).toHaveCount(0)

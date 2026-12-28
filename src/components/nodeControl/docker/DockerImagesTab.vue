@@ -104,6 +104,7 @@ function imageCreatedAt(image: DockerImage): string {
         <node-panel-state
           v-else
           kind="empty"
+          illustration="no-containers"
           compact
           :title="t('node.control.docker.messages.noImages')"
           :description="t('node.control.docker.messages.noImagesHint')"

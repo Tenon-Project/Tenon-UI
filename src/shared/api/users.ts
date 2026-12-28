@@ -16,14 +16,33 @@ function getUserInfo(_el: unknown, uid: string | number) {
   return getUserInfoByIdApi(uid)
 }
 
-function getUserList(_el: unknown, search = "", pageIndex = 1, pageSize = 20) {
-  return axios.get(apiUsersPath('/'), {
-    params: {
-      page: pageIndex,
-      pageSize,
-      search: search
-    }
-  })
+export interface UserListQueryParams {
+  page?: number
+  pageSize?: number
+  search?: string
+  status?: 'all' | 'enabled' | 'disabled'
+  groupId?: number | null
+  sortBy?: 'id' | 'userName' | 'createdAt' | 'lastLoginTime'
+  sortOrder?: 'asc' | 'desc'
+}
+
+function getUserList(
+  _el: unknown,
+  search = "",
+  pageIndex = 1,
+  pageSize = 20,
+  extra: Omit<UserListQueryParams, 'search' | 'page' | 'pageSize'> = {},
+) {
+  const params: Record<string, unknown> = {
+    page: pageIndex,
+    pageSize,
+    search,
+  }
+  if (extra.status && extra.status !== 'all') params.status = extra.status
+  if (extra.groupId) params.groupId = extra.groupId
+  if (extra.sortBy) params.sortBy = extra.sortBy
+  if (extra.sortOrder) params.sortOrder = extra.sortOrder
+  return axios.get(apiUsersPath('/'), { params })
 }
 
 function deleteUser(_el: unknown, uid: string | number, code = "") {
@@ -78,12 +97,12 @@ export const addUserApi = (data: AddUserPayload) => {
   return axios.post(apiUsersPath('/'), data)
 }
 
-export const getUserListPageApi = (params: Record<string, unknown>) => {
-  return axios.get(apiUsersPath('/'), {params})
+export const getUserListPageApi = (params: Record<string, unknown>, config: Record<string, unknown> = {}) => {
+  return axios.get(apiUsersPath('/'), { ...config, params })
 }
 
-export const getUserInfoByIdApi = (userId: string | number) => {
-  return axios.get(apiUsersPath(String(userId)))
+export const getUserInfoByIdApi = (userId: string | number, config: Record<string, unknown> = {}) => {
+  return axios.get(apiUsersPath(String(userId)), config)
 }
 
 export const updateUserInfoApi = (userId: string | number, data: UpdateUserInfoPayload) => {
@@ -96,7 +115,10 @@ export const deleteUserApi = (userId: string | number, code = '') => {
   })
 }
 
-export const resetUserTwoFactorApi = (userId: string | number) => {
+export const resetUserTwoFactorApi = (userId: string | number, code?: string) => {
+  if (code !== undefined) {
+    return axios.post(apiUsersPath(`${userId}/reset-2fa`), { code })
+  }
   return axios.post(apiUsersPath(`${userId}/reset-2fa`))
 }
 

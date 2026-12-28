@@ -91,7 +91,7 @@
           :empty="visibleRows.length === 0"
           :loading="!overview"
           :rows="5"
-          icon="mdi-calendar-blank-outline"
+          illustration="no-scheduled-jobs"
         />
       </template>
       <template #item.job_id="{ item }">

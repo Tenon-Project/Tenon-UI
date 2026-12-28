@@ -98,7 +98,7 @@ describe('ClusterWorkspaceFrame', () => {
     const mountedView = wrapper.get('[data-testid="workspace-view"]').element
     loading.value = true
     await nextTick()
-    expect(wrapper.get('[data-test="workspace-route-loading"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="workspace-route-loading"]').exists()).toBe(true)
     expect(wrapper.get('.cluster-workspace__content').attributes('aria-busy')).toBe('true')
     expect(wrapper.get('.cluster-workspace__route-view').attributes('style')).toContain('display: none')
     expect(wrapper.get('.cluster-workspace__rail').element).toBe(rail)

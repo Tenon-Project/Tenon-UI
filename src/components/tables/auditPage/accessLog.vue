@@ -162,7 +162,7 @@ export default defineComponent({
     </tr>
     </tbody>
   </v-table>
-  <not-data v-else/>
+  <not-data v-else :illustration="params.search?.trim() ? 'no-search-results' : 'no-audit-events'" />
     </div>
   <v-pagination
     v-model="currentPage"

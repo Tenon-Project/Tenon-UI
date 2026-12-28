@@ -2,6 +2,7 @@ import {defineStore} from 'pinia'
 import message from "@/scripts/utils/message";
 import pqcEncrypt from "@/scripts/utils/pqcEncrypt";
 import {loginApi, logoutApi, getStatusApi} from "@/shared/api/auth";
+import { releaseBrowserPushForLogout } from "@/shared/notifications/browserPush";
 import { getInfoApi } from "@/shared/api/users";
 import i18n from "@/i18n";
 import { getApiMessage } from "@/scripts/utils/apiMessage";
@@ -210,7 +211,7 @@ export const useUserStore = defineStore('UserInfo', {
           reject()
           return
         }
-        logoutApi().then(() => {
+        releaseBrowserPushForLogout().catch(() => undefined).then(() => logoutApi()).then(() => {
           this.$reset()
           tokenStorage.clear()
           resolve()

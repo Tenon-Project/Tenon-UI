@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import StateIllustration from '@/components/common/StateIllustration.vue'
 /**
  * 供应商（模型服务）管理面板。
  *
@@ -646,7 +647,10 @@ onMounted(fetchProviders)
       <header class="aui-settings-page-header"><h2>{{ t('agent.config.providers.title') }}</h2></header>
       <div class="aui-settings-list-actions"><span>{{ t('agent.settings.configuredCount',{count:providers.length}) }}</span><button type="button" class="aui-icon-button" :disabled="loading || saving" :aria-label="t('agent.config.actions.refresh')" @click="fetchProviders"><i class="mdi mdi-refresh" aria-hidden="true" /></button><button v-if="canManageGlobal" type="button" class="aui-settings-primary" :disabled="saving" @click="openCreate">{{ t('agent.config.providers.addProvider') }}</button></div>
       <p v-if="loading" role="status" class="aui-settings-muted">{{ t('agent.config.common.loading') }}</p>
-      <p v-else-if="!providers.length" class="aui-settings-empty">{{ t('agent.config.providers.emptyTitle') }}</p>
+      <p v-else-if="!providers.length" class="aui-settings-empty text-center">
+        <StateIllustration name="no-ai-providers" :width="140" class="mb-3" />
+        {{ t('agent.config.providers.emptyTitle') }}
+      </p>
       <div v-else class="aui-settings-resource-list">
         <article v-for="provider in providers" :key="provider.id" class="aui-settings-resource-row">
           <button type="button" class="aui-settings-resource-main" :disabled="saving" @click="openEdit(provider)"><span class="aui-settings-resource-title"><strong>{{ provider.display_name || provider.provider_key }}</strong><small v-if="provider.is_default" class="aui-settings-badge">{{ t('agent.config.providers.default') }}</small><small class="aui-settings-badge">{{ provider.endpoint_type }}</small></span><span class="aui-settings-resource-meta"><span>{{ modelSummary(provider) }}</span><span>{{ t(provider.enabled ? 'agent.config.common.enabled' : 'agent.config.common.disabled') }}</span></span></button>

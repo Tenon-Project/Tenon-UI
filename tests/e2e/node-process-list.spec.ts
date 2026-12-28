@@ -28,6 +28,7 @@ const overviewData = {
     node_tags: [],
     node_uuid: NODE_UUID,
     node_online: true,
+      safe_flags: { process_list: true },
     node_system_info: {
       hostname: 'process-host',
       cpu_architecture: 'x86_64',
@@ -128,7 +129,7 @@ test('进程列表虚拟滚动只渲染可视行，搜索与结束进程后强�
   await expect(page.getByText('proc-199', { exact: true })).toHaveCount(0)
 
   // 搜索命中末尾进程后，虚拟行随过滤结果更新。
-  await page.getByLabel('搜索进程').fill('proc-199')
+  await page.getByRole('textbox', {name: '搜索进程', exact:true}).fill('proc-199')
   await expect(page.getByText('proc-199', { exact: true })).toBeVisible()
   await expect(page.getByText('proc-000', { exact: true })).toHaveCount(0)
 

@@ -83,6 +83,7 @@ const volumeHeaders = computed(() => [
         <node-panel-state
           v-else
           kind="empty"
+          illustration="no-storage"
           compact
           :title="t('node.control.docker.messages.noVolumes')"
           :description="t('node.control.docker.messages.noVolumesHint')"

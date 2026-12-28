@@ -70,7 +70,8 @@ test('节点详情默认进入状态页：离线节点也能看到安装状态�
   await expect(installCard).toContainText(INSTALL_FAILURE)
   await expect(installCard).toContainText('安装进度')
   await expect(installCard.getByRole('button', { name: '修改 SSH 凭证并重试' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: '节点信息' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '节点离线' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '节点信息' })).toHaveCount(0)
   await expect(page.getByRole('heading', { name: '系统状态' })).toHaveCount(0)
   await expect(page.getByTestId('overview-install-error')).toHaveCount(0)
   await expect.poll(() => calls.listQueries).toHaveLength(1)
@@ -168,14 +169,15 @@ test('最近一次安装已成功时状态页不再显示安装卡片', async ({
   const { calls } = await mockOfflineNode(page, { permissions: installOperatorPermissions, state })
 
   await page.goto(`/node_manager/node?uuid=${INSTALL_NODE_UUID}`)
-  await expect(page.getByRole('heading', { name: '节点信息' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '节点离线' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '节点信息' })).toHaveCount(0)
   await page.waitForLoadState('networkidle')
 
   await expect(page.getByTestId('overview-install-card')).toHaveCount(0)
   await expect(calls.listQueries).toHaveLength(1)
 })
 
-test('尚未上报基础信息的离线节点：状态页显示节点信息占位，不盖整页遮罩', async ({ page }) => {
+test('尚未上报基础信息的离线节点：状态页显示离线占位，不盖整页遮罩', async ({ page }) => {
   await seedUser(page, installOperatorPermissions)
   const state: InstallApiState = { latestTask: null }
   await mockOfflineNode(page, { permissions: installOperatorPermissions, state })
@@ -183,7 +185,8 @@ test('尚未上报基础信息的离线节点：状态页显示节点信息占�
   await page.goto(`/node_manager/node?uuid=${INSTALL_NODE_UUID}`)
   await expect(page.getByTestId('node-workspace-stage')).toHaveAttribute('data-active-operation', 'overview')
   // 真实接口对未上报的节点同样返回 base_info 对象，只有系统信息为空。
-  await expect(page.getByRole('heading', { name: '节点信息' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '节点离线' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '节点信息' })).toHaveCount(0)
   await expect(page.getByTestId('node-offline-state')).toHaveCount(0)
   await expect(page.getByRole('heading', { name: '节点离线中！' })).toHaveCount(0)
   await expect(page.getByRole('heading', { name: '系统状态' })).toHaveCount(0)
@@ -201,7 +204,7 @@ test('重试后节点上线：状态页自动补齐节点信息，不用刷新�
   await page.goto(`/node_manager/node?uuid=${INSTALL_NODE_UUID}`)
   const installCard = page.getByTestId('overview-install-card')
   const stage = page.getByTestId('node-workspace-stage')
-  const reportedHostname = stage.getByText(INSTALL_REPORTED_HOSTNAME)
+  const reportedHostname = page.locator('.node-context').getByText(INSTALL_REPORTED_HOSTNAME, { exact: true })
   await expect(installCard).toBeVisible()
   await expect.poll(() => handles.overviewReads).toBe(1)
   await expect(reportedHostname).toHaveCount(0)

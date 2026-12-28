@@ -51,7 +51,7 @@
     </tr>
     </tbody>
   </v-table>
-  <not-data v-else/>
+  <not-data v-else :illustration="params.search?.trim() ? 'no-search-results' : 'no-audit-events'" />
     </div>
   <v-pagination
     v-model="currentPage"
@@ -113,7 +113,7 @@ const options = computed<FilterOption[]>(() => [
     ]
   }
 ])
-const params = ref({
+const params = ref<{ page: number; pageSize: number; search?: string }>({
   page: 1,
   pageSize: 20
 })

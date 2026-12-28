@@ -1,3 +1,5 @@
+import StateIllustration from '../../components/common/StateIllustration.vue'
+export { StateIllustration }
 import { computed, defineComponent, h, ref, Transition, type CSSProperties, type PropType } from 'vue'
 import { resolveAvatarImage, resolveAvatarSeed } from '../users/avatar'
 export { generatedAvatarDataUrl, generatedAvatarStyle, normalizeAvatarImage, resolveAvatarSeed, resolveAvatarImage, type AvatarSeedSource, type GeneratedAvatarStyle } from '../users/avatar'
@@ -472,6 +474,7 @@ export const PluginStateView = defineComponent({
     title: { type: String, default: '' },
     description: { type: String, default: '' },
     retryText: { type: String, default: '重试' },
+    illustration: { type: String, default: '' },
     skeletonRows: { type: Number, default: 3 },
     skeletonVariant: {
       type: String as PropType<'list' | 'table-rows' | 'cards' | 'detail'>,
@@ -563,6 +566,7 @@ export const PluginStateView = defineComponent({
       }
       if (props.state === 'empty') {
         return h('div', { key: 'empty', class: cls('state-view', 'tenon-plugin-state-view--empty'), role: 'status' }, [
+          props.illustration ? h(StateIllustration, { name: props.illustration }) : null,
           props.title ? h('h4', { class: cls('state-title') }, props.title) : null,
           props.description ? h('p', { class: cls('state-desc') }, props.description) : null,
           slots.empty?.(),

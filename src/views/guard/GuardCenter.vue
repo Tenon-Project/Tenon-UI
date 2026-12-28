@@ -41,7 +41,7 @@
                 :empty="visibleRows.length === 0"
                 :loading="loading"
                 :rows="4"
-                icon="mdi-shield-check-outline"
+                illustration="no-approvals"
                 :title="t('guard.empty.grants')"
               />
             </template>
@@ -87,7 +87,7 @@
                 :empty="visibleRows.length === 0"
                 :loading="loading"
                 :rows="4"
-                icon="mdi-check-decagram-outline"
+                illustration="no-approvals"
                 :title="t('guard.empty.confirmations')"
               />
             </template>
@@ -158,7 +158,7 @@
                 :empty="visibleRows.length === 0"
                 :loading="loading"
                 :rows="5"
-                icon="mdi-inbox-outline"
+                illustration="no-approvals"
                 :title="t('guard.empty.requests')"
               />
             </template>

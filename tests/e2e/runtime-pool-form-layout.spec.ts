@@ -56,8 +56,8 @@ async function setup(page: Page, colorScheme: 'light' | 'dark') {
     localStorage.setItem('loginStatus', 'true')
   })
   await page.goto('/admin/settings/workspace-runtime')
-  await expect(page.getByRole('button', { name: '资源池', exact: true })).toBeVisible({ timeout: 30_000 })
-  await page.getByRole('button', { name: '资源池', exact: true }).click()
+  await expect(page.getByRole('tab', { name: '资源池', exact: true })).toBeVisible({ timeout: 30_000 })
+  await page.getByRole('tab', { name: '资源池', exact: true }).click()
   await expect(page.getByText('Fixture Pool', { exact: true })).toBeVisible()
   return mutations
 }

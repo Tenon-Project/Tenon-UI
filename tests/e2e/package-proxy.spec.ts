@@ -41,15 +41,15 @@ test('管理用户仅需配置 index-url，且提交不要求或覆写旧域名�
   await expect(page.getByText('https://pypi.org/simple/', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '新建源组' }).click()
   let dialog = page.getByRole('dialog')
-  await dialog.getByRole('textbox', { name: '组标识' }).fill('training-cu126')
-  await dialog.getByRole('textbox', { name: '显示名称' }).fill('Training CUDA 12.6')
+  await dialog.getByRole('textbox', { name: '组标识' }).fill('cuda126-stack')
+  await dialog.getByRole('textbox', { name: '显示名称' }).fill('CUDA 12.6 package index')
   const urls = 'https://download.pytorch.org/whl/cu126\nhttps://pypi.org/simple/'
   await dialog.getByRole('textbox', { name: 'index-url' }).fill(urls)
   await expect(dialog.getByRole('textbox', { name: /文件来源|下载域名|包索引域名/ })).toHaveCount(0)
   const created = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/package-proxy/groups'))
   await dialog.getByRole('button', { name: '保存' }).click()
   expect((await created).postDataJSON()).toEqual({
-    group_id: 'training-cu126', name: 'Training CUDA 12.6',
+    group_id: 'cuda126-stack', name: 'CUDA 12.6 package index',
     index_urls: urls.split('\n'), enabled: true, is_default: false,
   })
   await expect(dialog).toHaveCount(0)
@@ -68,7 +68,7 @@ test('缓存分页准确识别20条满页、搜索和清理后的最后有效页
   let count = 120
   await page.route('**/api/package-proxy/artifacts*', route => {
     const query = new URL(route.request().url()).searchParams
-    const size = Number(query.get('page_size') || 20)
+    const size = Number(query.get('pageSize') || 20)
     const number = Number(query.get('page') || 1)
     const q = query.get('q') || ''
     const rows = Array.from({ length: count }, (_, i) => ({

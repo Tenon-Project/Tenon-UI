@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import StateIllustration from '@/components/common/StateIllustration.vue'
 withDefaults(defineProps<{ flag?: boolean }>(), { flag: false })
 </script>
 
@@ -9,7 +10,7 @@ withDefaults(defineProps<{ flag?: boolean }>(), { flag: false })
     data-testid="node-offline-state"
     role="status"
   >
-    <v-icon class="node-offline-state__icon" icon="mdi-cloud-off-outline" />
+    <StateIllustration name="offline" :width="108" class="mx-0" />
     <div>
       <h3>{{ $t('node.control.overlay.offlineTitle') }}</h3>
       <p>{{ $t('node.control.overlay.offlineText') }}</p>
@@ -28,12 +29,6 @@ withDefaults(defineProps<{ flag?: boolean }>(), { flag: false })
   border-radius: 8px;
   background: rgba(var(--v-theme-warning), 0.08);
   color: rgba(var(--v-theme-on-surface), 0.76);
-}
-
-.node-offline-state__icon {
-  flex: 0 0 auto;
-  color: rgb(var(--v-theme-warning));
-  font-size: 28px;
 }
 
 .node-offline-state h3 {

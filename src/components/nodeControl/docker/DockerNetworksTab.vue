@@ -84,6 +84,7 @@ const networkHeaders = computed(() => [
         <node-panel-state
           v-else
           kind="empty"
+          illustration="no-clusters"
           compact
           :title="t('node.control.docker.messages.noNetworks')"
           :description="t('node.control.docker.messages.noNetworksHint')"

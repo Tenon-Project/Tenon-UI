@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import StateIllustration from '@/components/common/StateIllustration.vue'
 /**
  * NodePanelState — 节点工作台面板的统一状态占位。
  *
@@ -20,6 +21,7 @@ export type NodePanelStateKind = 'offline' | 'unavailable' | 'empty' | 'loading'
 const props = withDefaults(defineProps<{
   /** 状态类型，决定图标与配色。 */
   kind?: NodePanelStateKind
+  illustration?: string
   /** 标题；为空时按 kind 取默认文案。 */
   title?: string
   /** 说明文字，通常一句话。 */
@@ -69,7 +71,8 @@ const resolvedDescription = computed(() => props.description || t(`node.control.
       </div>
     </template>
     <template v-else>
-      <v-icon class="node-panel-state__icon" :icon="icon" />
+      <StateIllustration v-if="illustration" :name="illustration" :width="compact ? 80 : 112" class="mx-0" />
+      <v-icon v-else class="node-panel-state__icon" :icon="icon" />
       <div class="node-panel-state__copy">
         <h3>{{ resolvedTitle }}</h3>
         <p v-if="resolvedDescription">{{ resolvedDescription }}</p>

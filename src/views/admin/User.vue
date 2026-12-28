@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import UserList from "@/layouts/admin/user_manager_layout.vue"
+import UserManagerLayout from '@/layouts/admin/user_manager_layout.vue'
 </script>
 
 <template>
@@ -17,21 +17,13 @@ import UserList from "@/layouts/admin/user_manager_layout.vue"
 
     <section class="sm-panel">
       <div class="sm-panel__body">
-        <UserList/>
+        <UserManagerLayout />
       </div>
     </section>
   </section>
 </template>
 
 <style scoped>
-:deep(.sm-panel__body) {
-  overflow-x: auto;
-}
-
-:deep(.user-list-table table) {
-  min-width: 980px;
-}
-
 @media (max-width: 480px) {
   :deep(.sm-page__header) {
     flex-direction: column;

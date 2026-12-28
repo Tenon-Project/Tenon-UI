@@ -114,7 +114,7 @@
     </tr>
     </tbody>
   </v-table>
-  <not-data v-else/>
+  <not-data illustration="no-scheduled-jobs" v-else/>
 </template>
 
 <script setup lang="ts">

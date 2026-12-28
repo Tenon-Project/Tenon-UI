@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import StateIllustration from '@/components/common/StateIllustration.vue'
 /**
  * 开放 API 凭据管理（MCP/外部 Agent 接入）。
  *
@@ -637,7 +638,7 @@ onMounted(() => {
 
                 <template #no-data>
                     <div class="mcp-key-manage__empty">
-                        <v-icon size="36" color="surface-variant">mdi-key-outline</v-icon>
+                        <StateIllustration :name="query || statusFilter ? 'no-search-results' : 'no-credentials'" :width="136" />
                         <div>{{ t('mcp.openapiKey.messages.empty') }}</div>
                         <v-btn v-if="query || statusFilter" size="small" variant="text"
                             @click="query = ''; statusFilter = ''; onSearchChange()">
@@ -939,7 +940,7 @@ onMounted(() => {
                     <v-progress-linear v-if="callsLoading" indeterminate color="primary" />
                     <div v-else-if="callsError" class="text-body-2 text-error">{{ callsError }}</div>
                     <div v-else-if="calls.length === 0" class="mcp-key-manage__empty">
-                        <v-icon size="32" color="surface-variant">mdi-text-box-remove-outline</v-icon>
+                        <StateIllustration name="no-audit-events" :width="128" />
                         <div class="text-body-2">{{ t('mcp.openapiKey.calls.empty') }}</div>
                     </div>
                     <ul v-else class="mcp-key-manage__calls-list">

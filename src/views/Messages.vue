@@ -32,6 +32,7 @@
         </v-btn-toggle>
 
         <template v-if="activeView === 'inbox'">
+          <BrowserPushSettings />
           <v-btn
             v-if="meta.canSend"
             color="primary"
@@ -81,6 +82,7 @@
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import MessageInbox from '@/components/messages/MessageInbox.vue'
+import BrowserPushSettings from '@/components/messages/BrowserPushSettings.vue'
 import MessageComposeDialog from '@/components/messages/MessageComposeDialog.vue'
 import MessageTemplateManager from '@/components/messages/MessageTemplateManager.vue'
 import { useMessageCenter } from '@/shared/composables/useMessageCenter'

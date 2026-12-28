@@ -1,5 +1,6 @@
 <template>
   <section class="agent-welcome">
+    <StateIllustration name="ai-chat" :width="172" />
     <h2>{{ t(headingKey) }}</h2>
 
     <!--
@@ -38,6 +39,7 @@
 </template>
 
 <script setup lang="ts">
+import StateIllustration from '@/components/common/StateIllustration.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 

@@ -14,10 +14,10 @@
     </div>
 
     <div v-if="data.length === 0" class="command-history-empty">
-      <v-empty-state
-        icon="mdi-text-box-search-outline"
+      <AppEmptyState
+        compact illustration="no-audit-events"
         :title="t('common.feedback.noData')"
-        :text="t('common.feedback.noRelatedData')"
+        :description="t('common.feedback.noRelatedData')"
       />
     </div>
 
@@ -100,6 +100,7 @@
 </template>
 
 <script setup lang="ts">
+import AppEmptyState from '@/components/common/AppEmptyState.vue'
 import {useI18n} from "vue-i18n";
 import { displayBrowserDateTime } from "@/shared/time/datetime";
 

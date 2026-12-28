@@ -41,22 +41,54 @@ export interface UserProfile {
 }
 
 export interface UserListItem {
-  id: number | string
+  id: number
   userName: string
-  realName: string
-  email: string
+  realName?: string | null
+  email?: string | null
+  phone?: string | null
+  createdAt?: string | null
+  lastLoginTime?: string | null
+  lastLoginIP?: string | null
+  groups?: UserGroupBrief[]
+  groupIds?: number[]
+  primaryGroupName?: string | null
+  roleId?: number | string | null
   roleName?: string | null
+  disable?: boolean
+  isNewUser?: boolean
   enable2FA?: boolean
+  twoFactorMethodNames?: string[]
+  maxLoginDevices?: number
   is_active?: boolean
   last_login?: string
   [key: string]: unknown
 }
 
+export interface UserCascadePreviewData {
+  user_id?: number
+  user_name?: string
+  sessions?: number
+  ws_connections?: number
+  drift_profiles?: number
+  scheduled_tasks?: number
+  cascade?: {
+    audit_logs?: number
+    messages?: number
+    login_devices?: number
+    recovery_codes?: number
+  }
+}
+
 export interface UpdateUserInfoPayload {
   userName?: string
-  realName?: string
-  email?: string
+  realName?: string | null
+  email?: string | null
+  phone?: string | null
   roleId?: number | string | null
+  groupIds?: number[]
+  disable?: boolean
+  driftProfileRecipientId?: number | null
+  maxLoginDevices?: number
   password?: string
   encrypted_password?: string
   [key: string]: unknown
@@ -74,10 +106,13 @@ export interface AddUserPayload {
   userName: string
   password?: string
   encrypted_password?: string
-  realName?: string
-  email?: string
-  phone?: string
+  realName?: string | null
+  email?: string | null
+  phone?: string | null
   roleId?: number | string | null
+  groupIds?: number[]
+  disable?: boolean
+  maxLoginDevices?: number
   [key: string]: unknown
 }
 

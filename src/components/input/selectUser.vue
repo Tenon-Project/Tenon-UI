@@ -52,6 +52,7 @@ export default defineComponent({
       input: "",
       select: null,
       userListData: [],
+      loading: false,
       requestSeq: 0,
       userInfoRequestSeq: 0,
       unmounted: false,
@@ -72,21 +73,38 @@ export default defineComponent({
     this.userListData = []
   },
   methods: {
-    getUserList(search = '', curr = 1, pageSize = 5) {
+    getUserList(search = '', curr = 1, pageSize = 20) {
       const requestSeq = ++this.requestSeq
+      this.loading = true
       user.getUserList(this, search, curr, pageSize).then(res => {
         if (this.unmounted || requestSeq !== this.requestSeq) return
         const items = res.data?.list
         if (!items) return
-        this.userListData = items.map(({id, userName}) => ({id, userName}))
+        this.userListData = items.map((entry) => {
+          const base = { id: entry.id, userName: entry.userName }
+          if (entry.realName) base.realName = entry.realName
+          if (entry.email) base.email = entry.email
+          return base
+        })
       }).catch((err) => {
         if (this.unmounted || requestSeq !== this.requestSeq) return
         console.warn('加载用户列表失败:', err)
+      }).finally(() => {
+        if (!this.unmounted && requestSeq === this.requestSeq) {
+          this.loading = false
+        }
       })
     },
     scheduleSearch(value) {
+      const query = typeof value === 'string' ? value : ''
+      if (!this.multiple && this.select && typeof this.select === 'object' && query.trim() === String(this.select.userName || '').trim()) {
+        return
+      }
       this.requestSeq += 1
-      this.debouncedSearch(typeof value === 'string' ? value : '')
+      this.debouncedSearch(query)
+    },
+    itemSubtitle(raw) {
+      return [raw?.realName, raw?.email].filter(Boolean).join(' · ')
     },
     returnValue(val) {
       if (!val) {
@@ -133,6 +151,7 @@ export default defineComponent({
   <v-autocomplete
     :label="label || $t('common.form.selectUser')"
     v-model="select"
+    :loading="loading"
     :required="required"
     :error-messages="errorMessages"
     @update:search="scheduleSearch"
@@ -142,11 +161,20 @@ export default defineComponent({
     :chips="multiple"
     item-title="userName"
     item-value="id"
+    no-filter
     :single-line="singleLine"
     :hide-details="hideDetails"
     return-object
     auto-select-first
-  />
+  >
+    <template #item="{ props: itemProps, item }">
+      <v-list-item
+        v-bind="itemProps"
+        :title="item.raw?.userName"
+        :subtitle="itemSubtitle(item.raw) || undefined"
+      />
+    </template>
+  </v-autocomplete>
 </template>
 
 <style scoped>

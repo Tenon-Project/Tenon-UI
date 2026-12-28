@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import StateIllustration from '@/components/common/StateIllustration.vue'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { useRoute } from 'vue-router'
 import message from '@/scripts/utils/message'
@@ -870,7 +871,7 @@ onBeforeUnmount(() => {
         <v-chip size="small" variant="tonal">共 {{ runs.length }} 项</v-chip>
       </div>
       <div v-if="!runs.length" class="cluster-maintenance__empty">
-        <v-icon icon="mdi-wrench-clock-outline" size="32" class="text-medium-emphasis mb-2" />
+        <StateIllustration name="no-scheduled-jobs" :width="144" />
         <p class="text-body-2 text-medium-emphasis mb-0">暂无集群维护任务，可在上方配置目标节点与操作后发起滚动维护。</p>
       </div>
       <v-expansion-panels v-else variant="accordion">

@@ -153,11 +153,10 @@ async function setupDashboardApi(page: Page): Promise<void> {
 async function switchTheme(page: Page, dark: boolean): Promise<void> {
   const current = await page.evaluate(() => document.querySelector('.v-application')?.classList.contains('v-theme--dark') ?? false)
   if (current === dark) return
-  // 主题按钮的可访问名称是「切换到暗色/亮色模式」，比匹配图标 class 稳定。
-  const toggle = page.getByRole('button', { name: /切换到(暗色|亮色)模式/ }).first()
-  if (await toggle.count() > 0) {
-    await toggle.click()
-  }
+  // 主题首选项现在位于账户菜单内，必须通过真实菜单选择。
+  await page.locator('[data-test="user-info-menu-button"]').click()
+  await page.locator('[data-test="user-info-menu-list"] [data-test="header-theme-action"]').click()
+  await page.locator(`[data-test="theme-option-${dark ? 'dark' : 'light'}"]`).click()
   // 等到 .v-application 上的主题类真正切换完成。
   await expect
     .poll(

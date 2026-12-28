@@ -62,7 +62,7 @@ test('安装等待 sudo 密码：状态页展示接管提示，输入密码后�
   await expect.poll(() => calls.sudoPayloads).toHaveLength(1)
   expect(calls.sudoPayloads[0]).toEqual({ password: SUDO_VALUE, code: '' })
   await expect(sudoInput).toHaveValue('')
-  await expect(page.getByText('sudo 密码已提交，安装将继续')).toBeVisible()
+  await expect(page.getByText('sudo 密码已提交')).toBeVisible()
 
   expect(pageErrors).toEqual([])
 })

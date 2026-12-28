@@ -246,7 +246,7 @@ export default defineComponent({
       </div>
     </template>
 
-    <not-data v-else/>
+    <not-data illustration="no-nodes" v-else/>
   </div>
 </template>
 

@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import AppEmptyState from '@/components/common/AppEmptyState.vue'
+
+defineProps<{ illustration?: string }>()
 </script>
 
 <template>
   <AppEmptyState
-    icon="mdi-magnify"
+    :illustration="illustration || 'no-data'"
     :title="$t('common.feedback.noData')"
     :description="$t('common.feedback.noRelatedData')"
     compact

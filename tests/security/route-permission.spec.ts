@@ -115,11 +115,17 @@ test.describe('Route permissions', () => {
     await expect(page.locator('.error-code')).toHaveText('403')
     await expect(page).toHaveURL(target)
     await expect(page.locator('.setting-shell')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '保存', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '删除', exact: true })).toHaveCount(0)
 
     for (const path of ['/admin/settings', '/node_manager/playbooks', '/node_manager/drift', '/node_manager/cluster/maintenance', '/node_manager/node#node-e2e-1']) {
       await page.goto(path)
-      await expect(page).toHaveURL(path)
+      const canonicalPath = path === '/node_manager/cluster/maintenance'
+        ? '/node_manager/cluster/workspace/maintenance' : path
+      await expect(page).toHaveURL(canonicalPath)
       await expect(page.getByText('403')).toBeVisible()
+      await expect(page.getByRole('button', { name: '保存', exact: true })).toHaveCount(0)
+      await expect(page.getByRole('button', { name: '删除', exact: true })).toHaveCount(0)
     }
   })
 })

@@ -98,7 +98,7 @@ function getUsage(signal?: AbortSignal) {
 const packageProxyApi = {
   match: (name: string) => axios.post('/api/package-proxy/match', { package: name }),
   artifacts: (q: string, page: number, pageSize = 20, signal?: AbortSignal) =>
-    axios.get('/api/package-proxy/artifacts', { params: { q, page, page_size: pageSize }, signal }),
+    axios.get('/api/package-proxy/artifacts', { params: { q, page, pageSize }, signal }),
   listGroups,
   createGroup,
   getGroupDetail,

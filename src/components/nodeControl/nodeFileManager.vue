@@ -467,6 +467,7 @@ watch(() => props.initialPath, () => {
         <node-panel-state
           v-if="!loading && entries.length === 0"
           kind="empty"
+          :illustration="searchQuery.trim() ? 'no-search-results' : 'no-files'"
           :title="$t('node.control.fileManager.empty.title')"
           :description="$t('node.control.fileManager.empty.text')"
         />
@@ -483,6 +484,7 @@ watch(() => props.initialPath, () => {
           <template v-slot:no-data>
             <node-panel-state
               kind="empty"
+              :illustration="searchQuery.trim() ? 'no-search-results' : 'no-files'"
               compact
               :title="searchQuery.trim() ? $t('node.control.fileManager.empty.noMatchTitle') : $t('node.control.fileManager.empty.title')"
               :description="searchQuery.trim() ? $t('node.control.fileManager.empty.noMatchText') : $t('node.control.fileManager.empty.text')"

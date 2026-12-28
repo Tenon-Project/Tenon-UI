@@ -201,6 +201,7 @@ function onRowClick(_event: unknown, context: { item: unknown }): void {
         <node-panel-state
           v-else
           kind="empty"
+          :illustration="search || statusFilter !== 'all' ? 'no-search-results' : 'no-containers'"
           compact
           :title="search || statusFilter !== 'all'
             ? t('node.control.docker.messages.noMatchingContainers')

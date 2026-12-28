@@ -596,6 +596,7 @@ watch(select_network_port, () => { load_network_port_data() })
     <node-panel-state
       v-else-if="pre && !hasChartData && !loadError"
       kind="empty"
+      illustration="no-monitoring-samples"
       data-testid="perf-empty-state"
       :description="$t('node.control.performance.messages.empty')"
     />

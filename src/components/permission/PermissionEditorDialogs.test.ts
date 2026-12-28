@@ -30,6 +30,8 @@ const stubs = {
     'v-card', 'v-card-title', 'v-card-text', 'v-card-actions', 'v-row', 'v-col',
     'v-btn-toggle', 'v-chip', 'v-icon', 'v-tabs', 'v-tab', 'v-window', 'v-window-item',
     'v-expansion-panels', 'v-expansion-panel', 'v-expansion-panel-title', 'v-expansion-panel-text',
+    'v-tooltip', 'v-list-item', 'v-combobox',
+    'UserAvatar', 'PermissionContextPicker', 'ExpiryPresetInput',
   ].map((name) => [name, slotStub])),
   'v-dialog': { props: ['modelValue'], template: '<section v-if="modelValue"><slot /></section>' },
   'v-alert': { template: '<div role="alert"><slot /></div>' },

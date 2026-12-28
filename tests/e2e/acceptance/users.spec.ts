@@ -35,25 +35,30 @@ async function searchUser(page: Page, name: string): Promise<void> {
     .catch(() => undefined)
 }
 
-/** 新建对话框内按名称选权限组（角色选择是 radio 表格，非下拉）。 */
-async function pickRole(dialog: ReturnType<Page['locator']>, pattern: RegExp): Promise<string | null> {
-  const rows = dialog.locator('table tbody tr')
-  // 角色列表由 permissionGroupTable 在 mounted 后异步拉取（API 返回前 0 行）：
-  // 必须等行出现再计数，否则打开对话框后的瞬间计数恒为 0（真实验收竞态）
+/** 新建对话框内按名称选权限组（多选自动补全下拉）。 */
+async function pickRole(page: Page, dialog: ReturnType<Page['locator']>, pattern: RegExp): Promise<string | null> {
+  const roleCombo = dialog.locator('[data-field="groupIds"] input').first()
+  await roleCombo.click()
+  const options = page.locator('.v-overlay--active .v-list-item')
   try {
-    await rows.first().waitFor({ state: 'visible', timeout: 20_000 })
+    await options.first().waitFor({ state: 'visible', timeout: 20_000 })
   } catch {
     return null
   }
-  const count = await rows.count()
+  const count = await options.count()
   for (let i = 0; i < count; i++) {
-    const row = rows.nth(i)
-    const text = (await row.innerText()).trim()
+    const opt = options.nth(i)
+    const text = (await opt.innerText()).trim()
     if (pattern.test(text)) {
-      await row.locator('input[type="radio"]').check()
+      const selected = (await opt.getAttribute('aria-selected')) === 'true'
+      if (!selected) {
+        await opt.click()
+      }
+      await page.keyboard.press('Escape')
       return text
     }
   }
+  await page.keyboard.press('Escape')
   return null
 }
 
@@ -61,29 +66,31 @@ async function pickRole(dialog: ReturnType<Page['locator']>, pattern: RegExp): P
 async function createUser(page: Page, username: string, password: string,
                           realName: string, rolePattern: RegExp): Promise<string> {
   await page.getByRole('button', { name: /新增用户|Add User/i }).click()
-  const dialog = page.locator('.new-user-dialog')
+  const dialog = page.locator('.new-user-dialog.v-overlay--active')
   await dialog.waitFor({ state: 'visible', timeout: 15_000 })
-  await dialog.getByLabel(/用户名|Username/i).fill(username)
-  await dialog.getByLabel(/真实姓名|Real Name/i).fill(realName)
-  await dialog.getByLabel(/初始密码|Initial Password/i).fill(password)
-  const picked = await pickRole(dialog, rolePattern) ??
-    await pickRole(dialog, /.+/) // 兜底：任一权限组（环境无匹配组时仍可完成 CRUD）
+  await dialog.locator('[data-field="userName"] input').fill(username)
+  await dialog.locator('[data-field="realName"] input').fill(realName)
+  await dialog.locator('[data-field="password"] input').fill(password)
+  const picked = await pickRole(page, dialog, rolePattern) ??
+    await pickRole(page, dialog, /.+/) // 兜底：任一权限组（环境无匹配组时仍可完成 CRUD）
   if (!picked) {
-    throw new Error('新建用户对话框内无可用权限组（radio 表为空）')
+    throw new Error('新建用户对话框内无可用权限组')
   }
-  await dialog.getByRole('button', { name: /确定|OK/i }).click()
+  await dialog.locator('button[form="new-user-form"]').click()
   await dialog.waitFor({ state: 'detached', timeout: 20_000 })
   return picked
 }
 
-/** 真实 UI 删除用户（行内删除按钮 → 操作确认对话框 → 确定）。 */
+/** 真实 UI 删除用户（行内更多菜单 → 删除用户 → 输入用户名确认 → 删除）。 */
 async function deleteUser(page: Page, username: string): Promise<void> {
   await searchUser(page, username)
   const row = tableRow(page, username)
-  await row.getByRole('button', { name: /删除|Delete/i }).click()
-  const confirm = page.locator('[data-test="server-confirm-dialog"]')
+  await row.getByRole('button', { name: /更多操作|More actions/i }).click()
+  await page.locator('.v-overlay--active .v-list-item', { hasText: /删除用户|Delete user/i }).click()
+  const confirm = page.locator('.v-dialog.v-overlay--active')
   await confirm.waitFor({ state: 'visible', timeout: 15_000 })
-  await confirm.getByRole('button', { name: /确定|OK/i }).click()
+  await confirm.locator('input').first().fill(username)
+  await confirm.getByRole('button', { name: /删除用户|Delete user/i }).click()
   await confirm.waitFor({ state: 'detached', timeout: 20_000 })
 }
 
@@ -108,11 +115,14 @@ test.describe('@users 用户管理', () => {
     // 删除 → 搜索空态
     await deleteUser(page, TEMP_USER)
     await searchUser(page, TEMP_USER)
-    const empty = page.getByText(/暂无数据|未查询到相关数据|No data|No related data/i)
-    const rows = page.locator('table tbody tr')
+    const empty = page.locator('[data-test="app-empty-state"]').or(
+      page.getByText(/没有符合条件的用户|No matching users|暂无用户|No users yet|暂无数据|未查询到相关数据|No data|No related data/i),
+    )
+    const targetRow = tableRow(page, TEMP_USER)
     await expect(async () => {
       const emptyVisible = await empty.first().isVisible().catch(() => false)
-      expect(emptyVisible || (await rows.count()) === 0).toBeTruthy()
+      const rowGone = (await targetRow.count()) === 0
+      expect(emptyVisible && rowGone).toBeTruthy()
     }).toPass({ timeout: 15_000 })
   })
 

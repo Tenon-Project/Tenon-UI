@@ -24,6 +24,21 @@ describe('品牌站内信', () => {
     wrapper.unmount()
   })
 
+  it('renders plugin labels and fields only as text', () => {
+    const malicious = '<img src=x onerror=alert(1)>'
+    const wrapper = mount(MessageNotice, {
+      props: { message: { title: 'Report', source: 'plugin:example', content: 'Original',
+        noticePresentation: { icon: 'mdi-file-outline', body: malicious,
+          facts: [{ labels: { en: malicious }, value: malicious }] } }, categoryLabel: 'Plugin' },
+      global: { stubs },
+    })
+    expect(wrapper.get('.notice-facts dt').text()).toBe(malicious)
+    expect(wrapper.get('.notice-facts dd').text()).toBe(malicious)
+    expect(wrapper.get('.notice-body').text()).toBe(malicious)
+    expect(wrapper.find('.notice-content img').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('uses the actual internal route and prevents navigation on preview', async () => {
     const wrapper = mount(MessageNotice, {
       props: { message: { title: '标题', linkUrl: '/message?id=42', linkLabel: '查看' }, categoryLabel: '系统' },

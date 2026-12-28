@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import StateIllustration from '@/components/common/StateIllustration.vue'
 import {computed,inject,nextTick,onBeforeUnmount,onMounted,ref,watch,type Ref} from 'vue'
 import {useI18n} from 'vue-i18n'
 import {createAgentApiClient} from '@/views/agent/services/apiClient'
@@ -119,7 +120,10 @@ onBeforeUnmount(()=>{disposed=true;generation++;if(deleteDialog.value?.open) del
           <button v-if="!item.builtin_key && (item.scope==='user' || options.can_manage_system)" type="button" class="aui-icon-button" :disabled="busy" :aria-label="t('agent.settings.deleteProfile',{name:item.name})" @click="askDelete(item)"><i class="mdi mdi-trash-can-outline" aria-hidden="true" /></button>
         </article>
       </div>
-      <p v-else-if="!error" class="aui-settings-empty">{{ t(query ? 'agent.settings.noMatchingProfiles' : 'agent.settings.noProfiles') }}</p>
+      <p v-else-if="!error" class="aui-settings-empty text-center">
+        <StateIllustration :name="query ? 'no-search-results' : 'no-roles'" :width="140" class="mb-3" />
+        {{ t(query ? 'agent.settings.noMatchingProfiles' : 'agent.settings.noProfiles') }}
+      </p>
     </template>
     <template v-else>
       <header class="aui-settings-page-header"><h2 ref="editorHeading" tabindex="-1">{{ t(selected ? (canEdit ? 'agent.settings.editProfile' : 'agent.settings.viewProfile') : 'agent.settings.newProfile') }}</h2></header>

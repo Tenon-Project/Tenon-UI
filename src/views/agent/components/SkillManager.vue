@@ -5,7 +5,10 @@
       <div v-if="canManageGlobal" class="aui-settings-toolbar"><label class="aui-settings-scope"><span class="aui:sr-only">{{ t('agent.settings.scope') }}</span><select v-model="activeScope" name="skill-scope" :disabled="loading || saving"><option value="user">{{ t('agent.settings.userScope') }}</option><option value="global">{{ t('agent.settings.systemScope') }}</option></select></label></div>
       <div class="aui-settings-list-actions"><span>{{ t('agent.settings.configuredCount',{count:skills.length}) }}</span><button type="button" class="aui-icon-button" :disabled="loading || saving || toolsLoading" :aria-label="t('agent.config.actions.refresh')" @click="refresh"><i class="mdi mdi-refresh" aria-hidden="true" /></button><button type="button" class="aui-settings-text-button" :disabled="loading || saving || installSaving" @click="installOpen = true">{{ t('agent.config.actions.install', '从来源安装') }}</button><button type="button" class="aui-settings-primary" :disabled="loading || saving || toolsLoading || toolsFailed" @click="openCreate">{{ t('agent.config.actions.create') }}</button></div>
       <p v-if="loading" role="status" class="aui-settings-muted">{{ t('agent.config.common.loading') }}</p>
-      <p v-else-if="!skills.length" class="aui-settings-empty">{{ t('agent.config.skills.emptyTitle') }}</p>
+      <p v-else-if="!skills.length" class="aui-settings-empty text-center">
+        <StateIllustration name="no-plugins" :width="140" class="mb-3" />
+        {{ t('agent.config.skills.emptyTitle') }}
+      </p>
       <div v-else class="aui-settings-resource-list">
         <article v-for="skill in skills" :key="skill.id || skill.skill_key" class="aui-settings-resource-row">
           <div class="aui-settings-resource-main"><strong>{{ skill.display_name || skill.skill_key }}</strong><span v-if="skill.description" class="aui-settings-resource-description">{{ skill.description }}</span><span class="aui-settings-resource-meta"><span>{{ normalizedTools(skill.allowed_tools).length ? t('agent.settings.toolCount',{count:normalizedTools(skill.allowed_tools).length}) : t('agent.config.skills.allTools') }}</span><span>{{ t(skill.enabled ? 'agent.config.common.enabled' : 'agent.config.common.disabled') }}</span></span></div>
@@ -20,6 +23,7 @@
 </template>
 
 <script setup lang="ts">
+import StateIllustration from '@/components/common/StateIllustration.vue'
 import { onMounted, onBeforeUnmount,ref,watch } from 'vue'
 import {createAgentApiClient} from '@/views/agent/services/apiClient'
 import { useI18n } from 'vue-i18n'

@@ -39,7 +39,9 @@ export default defineConfig({
     'tests/security/token-storage.spec.ts',
     'tests/security/node-install-status.spec.ts',
   ],
-  testIgnore: ['tests/e2e/node-gateway-live.spec.ts'],
+  // Live acceptance specs use their own config and require the acceptance
+  // runner's isolated stack and parameter bridge, not the fixture Vite server.
+  testIgnore: ['tests/e2e/node-gateway-live.spec.ts', 'tests/e2e/acceptance/**/*.spec.ts'],
   timeout: 30_000,
   // 用例共享同一个首次编译中的 Vite 服务；并行启动会让低配/繁忙环境随机
   // 停留在应用加载壳，串行执行保证真实页面断言可复现。
