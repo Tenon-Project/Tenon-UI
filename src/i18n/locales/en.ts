@@ -7874,6 +7874,7 @@ export default deepMergeLocale({
       empty: 'No cached files',
       policyTitle: 'Cache Policy',
       lockedChip: 'Locked',
+      pluginLock: 'Locked by {name}',
       page: 'Page {page}',
       expandHint: 'Expand',
       collapseHint: 'Collapse',

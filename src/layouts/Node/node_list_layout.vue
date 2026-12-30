@@ -164,7 +164,7 @@ function getNodeList(searchVal = "", page = 1, signal?: AbortSignal) {
   params.value.search = searchVal || params.value.search || ''
   const seq = ++requestSeq
   if (!signal) loading.value = true
-  const query = { ...params.value, page }
+  const query = { ...params.value, page, pageSize: 24 }
   const request = signal ? node_manager.getNodeListApi(query, signal) : node_manager.getNodeListApi(query)
   return request.then((res: any) => {
     if (seq !== requestSeq || signal?.aborted) return

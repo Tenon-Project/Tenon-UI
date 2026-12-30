@@ -124,6 +124,7 @@ describe('node_list_layout', () => {
       expect(mocks.getNodeListApi).toHaveBeenCalledTimes(2)
       const [query, signal] = mocks.getNodeListApi.mock.calls[1]
       expect(query).toEqual(mocks.getNodeListApi.mock.calls[0][0])
+      expect(query.pageSize).toBe(24)
       wrapper.unmount()
       expect(signal.aborted).toBe(true)
     } finally {

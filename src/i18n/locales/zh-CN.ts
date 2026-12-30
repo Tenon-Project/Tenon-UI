@@ -7878,6 +7878,7 @@ export default deepMergeLocale({
       empty: '暂无缓存文件',
       policyTitle: '缓存策略',
       lockedChip: '已锁定',
+      pluginLock: '插件 {name} 已锁定',
       page: '第 {page} 页',
       expandHint: '展开管理',
       collapseHint: '收起',

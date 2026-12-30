@@ -367,18 +367,24 @@
                   <code class="pp-file-row__name" :title="file.filename">{{ file.filename }}</code>
                 </div>
                 <div class="pp-file-row__meta">
+                  <v-chip v-if="file.locked_by_plugins?.length" size="x-small" color="info"
+                    variant="tonal" prepend-icon="mdi-lock" class="pp-plugin-lock" :title="file.locked_by_plugins.join(', ')">
+                    {{ t('packageProxy.cacheSection.pluginLock', { name: file.locked_by_plugins.join(', ') }) }}
+                  </v-chip>
                   <v-chip v-if="file.locked" size="x-small" color="warning" variant="tonal" prepend-icon="mdi-lock">
                     {{ $t('packageProxy.cacheSection.lockedChip') }}
                   </v-chip>
                   <span class="pp-file-row__size">{{ formatBytes(file.size) }}</span>
                   <v-btn
                     v-if="canLock"
-                    :icon="file.locked ? 'mdi-lock' : 'mdi-lock-open-outline'"
+                    :icon="file.locked || file.locked_by_plugins?.length ? 'mdi-lock' : 'mdi-lock-open-outline'"
                     :color="file.locked ? 'warning' : undefined"
-                    :aria-label="t(file.locked ? 'packageProxy.unlock' : 'packageProxy.lock')"
+                    :aria-label="file.locked_by_plugins?.length
+                      ? t('packageProxy.cacheSection.pluginLock', { name: file.locked_by_plugins.join(', ') })
+                      : t(file.locked ? 'packageProxy.unlock' : 'packageProxy.lock')"
                     size="small"
                     variant="text"
-                    :disabled="saving"
+                    :disabled="saving || !!file.locked_by_plugins?.length"
                     @click="toggleLock(file)"
                   />
                 </div>
@@ -1411,7 +1417,7 @@ async function confirmCleanup(): Promise<void> {
   }
 }
 
-interface CacheFile { id: string; filename: string; size: number; locked: boolean }
+interface CacheFile { id: string; filename: string; size: number; locked: boolean; locked_by_plugins?: string[] }
 interface JobDetail extends PreheatRow { failure_reason?: string; items: { id?: string; canonical_name?: string; filename: string; result: string; failure_reason?: string; failure_code?: string; source?: string; size_bytes?: number }[] }
 const canLock = computed(() => hasPermission('package_proxy.lock'))
 const target = reactive({ platform: 'linux', architecture: 'x86_64', python_version: '3.11' })
@@ -1594,6 +1600,7 @@ function toggleCachePanel() {
   searchFiles()
 }
 function toggleLock(file: CacheFile) {
+  if (file.locked_by_plugins?.length) return
   return action(async () => {
     if (file.locked) await packageProxyApi.unlockArtifact(file.id)
     else await packageProxyApi.lockArtifact(file.id)
@@ -2092,6 +2099,16 @@ onUnmounted(() => { stopJobUpdates(); document.removeEventListener('visibilitych
   align-items: center;
   gap: 10px;
   flex: 0 0 auto;
+}
+
+.pp-plugin-lock {
+  max-inline-size: min(260px, 46vw);
+}
+
+.pp-plugin-lock :deep(.v-chip__content) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .pp-file-row__size {

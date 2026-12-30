@@ -7838,6 +7838,7 @@ export default deepMergeLocale({
       empty: 'キャッシュファイルがありません',
       policyTitle: 'キャッシュポリシー',
       lockedChip: 'ロック中',
+      pluginLock: '{name} がロック中',
       page: '{page} ページ',
       expandHint: '展開して管理',
       collapseHint: '折りたたむ',

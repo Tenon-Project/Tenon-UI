@@ -7837,6 +7837,7 @@ export default deepMergeLocale({
       empty: '暫無快取檔案',
       policyTitle: '快取策略',
       lockedChip: '已鎖定',
+      pluginLock: '外掛 {name} 已鎖定',
       page: '第 {page} 頁',
       expandHint: '展開管理',
       collapseHint: '收合',
