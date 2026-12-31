@@ -152,4 +152,99 @@ test.describe('系统设置侧栏搜索设置项', () => {
     await expect(page.locator('.setting-sidebar__result')).toHaveCount(0)
     await expect(page.locator('.setting-sidebar__empty')).toBeVisible()
   })
+
+  test('设置栏分组、日志内嵌与管理页面窄屏视觉回归', async ({ page }, testInfo) => {
+    await mockApis(page)
+    await page.route('**/api/users/me**', route => route.fulfill(apiData({
+      id: 42, userName: 'ui-fixture', realName: '界面验收', email: 'ui@example.test',
+      enable2FA: false, isNewUser: false,
+      permissions: ['setting.manage', 'setting.log_storage.read', 'setting.log_storage.manage',
+        'setting.log_storage.probe', 'setting.log_storage.migrate', 'user.read', 'user.manage',
+        'plugin.manage', 'container_image.manage', 'openapi.key.manage', 'guard.policy.manage'],
+    })))
+    const pluginKey = 'plugin.ui-fixture'
+    await page.route('**/api/settings/schema', route => route.fulfill(apiData({
+      navigation: [...schemaPayload.navigation, {
+        key: 'plugin_configs', title: '插件配置', order: 200,
+        sections: [{ key: pluginKey, title: '动态注册插件设置' }],
+      }],
+      sections: { ...schemaPayload.sections, [pluginKey]: {
+        feature: { data_type: 'bool', default_value: true, ui: { label: '插件测试开关', component: 'switch' } },
+      } },
+    })))
+    await page.route('**/api/settings/', route => {
+      expect(route.request().method()).toBe('GET')
+      return route.fulfill(apiData({
+        security: { login_error_count: 5, password_level: 'medium' },
+        disk_management: { enable_read: true }, [pluginKey]: { feature: true },
+      }))
+    })
+    await page.route('**/api/settings/log-storage/config', route => route.fulfill(apiData({
+      driver: 'django', profile_id: '00000000-0000-4000-8000-000000000000',
+      epoch: '1', profile_revision: '1', active_migration_id: null,
+    })))
+    await page.route('**/api/settings/log-storage/health', route => route.fulfill(apiData({
+      pending_count: '0', epoch: '1', read_state: 'up', write_state: 'up',
+    })))
+    await page.route('**/api/users/?*', route => route.fulfill(apiData({
+      list: Array.from({ length: 5 }, (_, index) => ({
+        id: index + 1, userName: 'fixture_' + (index + 1), realName: '验收用户 ' + (index + 1),
+        email: 'fixture' + index + '@example.test', disable: false, enable2FA: false,
+        maxLoginDevices: 3,
+      })), currentPage: 1, maxPage: 1, total: 5,
+    })))
+    await page.route('**/api/scheduler/overview/', route => route.fulfill(apiData({
+      runner_active: true, total: 119, running: 0, builtin_count: 59, plugin_count: 60, jobs: [],
+    })))
+    await page.route('**/api/container-images/registry-info**', route => route.fulfill(apiData({ auth_configured: false })))
+    await page.route('**/api/container-images/**', route => {
+      if (route.request().url().includes('registry-info')) return route.fulfill(apiData({ auth_configured: false }))
+      expect(route.request().method()).toBe('GET')
+      return route.fulfill(apiData({ list: [], total: 0, maxPage: 1, currentPage: 1 }))
+    })
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await seedSession(page)
+    await page.goto('/admin/settings')
+    await expect(page.locator('.setting-sidebar__group-label')).toHaveText(['系统设置', '插件设置'])
+    await expect(page.locator('.setting-sidebar__item').getByText('开放 API 凭据')).toBeVisible()
+    await expect(page.locator('.settings-group-nav')).toHaveCount(0)
+    await page.locator('.setting-sidebar__item').getByText('动态注册插件设置').click()
+    await expect(page.locator('[data-setting-field="plugin.ui-fixture.feature"]')).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath('settings-plugin-desktop.png') })
+    await page.locator('.setting-sidebar__item').getByText('日志存储', { exact: true }).click()
+    await expect(page.locator('.log-storage-settings')).toContainText('当前主数据库')
+    await expect(page.locator('.v-overlay--active')).toHaveCount(0)
+    await page.screenshot({ path: testInfo.outputPath('settings-logs-desktop.png') })
+    await page.setViewportSize({ width: 720, height: 900 })
+    await expect(page.locator('.setting-sidebar__group-label')).toHaveText(['系统设置', '插件设置'])
+    await page.screenshot({ path: testInfo.outputPath('settings-logs-narrow.png') })
+
+    await page.setViewportSize({ width: 1150, height: 900 })
+    await page.goto('/admin/users')
+    await expect(page.locator('.user-manager-layout__table tbody tr')).toHaveCount(5)
+    const tableHeight = await page.locator('.user-manager-layout__table').evaluate(el => el.getBoundingClientRect().height)
+    expect(tableHeight).toBeLessThan(500)
+    await page.screenshot({ path: testInfo.outputPath('users-narrow.png') })
+    await page.goto('/admin/scheduler/jobs')
+    const numbers = page.locator('.scheduler-summary-tile strong')
+    await expect(numbers).toHaveCount(4)
+    await expect(numbers.nth(1)).toHaveText('119')
+    const fontSizes = await numbers.evaluateAll(elements => elements.map(el =>
+      getComputedStyle(el.querySelector('.app-animated-number') || el).fontSize,
+    ))
+    expect(new Set(fontSizes).size).toBe(1)
+    await page.screenshot({ path: testInfo.outputPath('scheduler-narrow.png') })
+    await page.setViewportSize({ width: 900, height: 650 })
+    await page.goto('/admin/container-images')
+    await page.getByRole('button', { name: 'Docker Push' }).click()
+    // data-test is an explicit custom contract in this application.
+    const warning = page.locator('[data-test="container-image-push-registry-warning"]')
+    await expect(warning).toBeVisible()
+    const bounds = await warning.evaluate(el => ({
+      alert: el.getBoundingClientRect().height,
+      contents: el.querySelector('.v-alert__content')?.getBoundingClientRect().height || 0,
+    }))
+    expect(bounds.alert).toBeGreaterThan(bounds.contents)
+    await page.screenshot({ path: testInfo.outputPath('container-push-narrow.png') })
+  })
 })

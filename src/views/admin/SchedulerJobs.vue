@@ -235,12 +235,14 @@ onMounted(loadOverview)
   gap: 2px;
 }
 
-.scheduler-summary-tile span {
+.scheduler-summary-tile > div > span {
   color: rgba(var(--v-theme-on-surface), 0.6);
   font-size: 12px;
 }
 
 .scheduler-summary-tile strong {
+  color: rgb(var(--v-theme-on-surface));
+  line-height: 1.35;
   font-size: 20px;
   font-weight: 700;
 }

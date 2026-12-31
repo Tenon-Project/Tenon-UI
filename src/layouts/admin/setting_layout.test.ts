@@ -125,6 +125,7 @@ const stubs = {
   'v-list-item': { template: '<div @click="$emit(\'click\')"><slot /></div>' },
   'v-list-item-title': { template: '<div><slot /></div>' },
   'v-list-item-subtitle': { template: '<div><slot /></div>' },
+  'v-list-subheader': { template: '<div><slot /></div>' },
   'v-chip': { template: '<span><slot /></span>' },
   'v-icon': { template: '<span><slot /></span>' },
   'v-btn': { template: '<button @click="$emit(\'click\', $event)"><slot /></button>' },
@@ -175,6 +176,7 @@ function mountLayout() {
 describe('setting_layout', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.hasPermission.mockImplementation(code => code !== 'setting.log_storage.read')
     // 登记的语言包键按用例隔离，避免泄漏到后续用例的翻译断言
     mocks.i18nTexts = {}
     mocks.getPluginsApi.mockResolvedValue({ data: [] })
@@ -1401,10 +1403,10 @@ describe('setting_layout', () => {
     expect(navTexts.some((text: string) => text.includes('登录与安全'))).toBe(true)
     expect(navTexts.some((text: string) => text.includes('站点名称'))).toBe(false)
     expect(navTexts.some((text: string) => text.includes('账户保护'))).toBe(false)
-    expect(navTexts.some((text: string) => text.includes('示例 Agent 插件'))).toBe(false)
+    expect(navTexts.some((text: string) => text.includes('示例 Agent 插件'))).toBe(true)
     expect(navTexts.some((text: string) => text.includes('Agent 示例配置'))).toBe(false)
-    expect(navTexts.some((text: string) => text.includes('SCM 示例配置'))).toBe(false)
-    expect(navTexts.filter((text: string) => text === 'settings.nav.plugin')).toHaveLength(1)
+    expect(navTexts.some((text: string) => text.includes('SCM 示例配置'))).toBe(true)
+    expect(wrapper.findAll('.setting-sidebar__group-label').map(node => node.text())).toEqual(['settings.sidebar.systemGroupTitle', 'settings.pluginConfigs.groupTitle'])
     expect(navTexts.some((text: string) => text.includes('禁用配置'))).toBe(false)
     // 导航统一无图标风格
     expect(navItems.every((node: any) => !node.find('span').exists())).toBe(true)
@@ -1420,8 +1422,8 @@ describe('setting_layout', () => {
     const blockTitles = wrapper.findAll('.setting-block__title')
     expect(blockTitles.map((node: any) => node.text())).toEqual(['账户保护', '二次验证', '登录验证码', '第三方登录'])
 
-    // 插件 schema 与自定义配置合并到唯一插件导航，选择器保留有效各项。
-    const pluginGroupItem = navItems.find((node: any) => node.text() === 'settings.nav.plugin')
+    // 插件 schema 与自定义配置合并到各自独立侧栏入口。
+    const pluginGroupItem = navItems.find((node: any) => node.text() === '示例 Agent 插件')
     if (!pluginGroupItem) throw new Error('未找到插件分组')
     await pluginGroupItem.trigger('click')
     await settle()
@@ -1429,7 +1431,8 @@ describe('setting_layout', () => {
     expect(wrapper.find('[pluginid="sample-agent"]').exists() || wrapper.text().includes('sample-agent')).toBe(true)
     expect(wrapper.text()).toContain('SCM 示例配置')
     expect(wrapper.text()).not.toContain('禁用配置')
-    await wrapper.get('.settings-group-nav select').setValue('plugin:sample-scm')
+    expect(wrapper.find('.settings-group-nav').exists()).toBe(false)
+    await navItems.find((node: any) => node.text() === 'SCM 示例配置')!.trigger('click')
     await settle()
     const configHeadings = wrapper.findAll('.settings-section-heading__title')
     expect(configHeadings.some((node: any) => node.text() === 'SCM 示例配置')).toBe(true)
@@ -1455,7 +1458,7 @@ describe('setting_layout', () => {
     mocks.hasPermission.mockImplementation(code => code === held)
     const wrapper = mountLayout()
     await settle()
-    expect(wrapper.findAll('.setting-sidebar__item').some(node => node.text() === 'settings.nav.plugin')).toBe(permission.includes(held))
+    expect(wrapper.findAll('.setting-sidebar__item').some(node => node.text() === 'routes.agentSettings')).toBe(permission.includes(held))
     wrapper.unmount()
   })
 
@@ -1466,7 +1469,7 @@ describe('setting_layout', () => {
     mocks.hasPermission.mockReturnValue(true)
     const yes = mountLayout()
     await settle()
-    expect(yes.findAll('.setting-sidebar__item').some((node: any) => node.text() === 'settings.nav.plugin')).toBe(true)
+    expect(yes.findAll('.setting-sidebar__item').some((node: any) => node.text() === 'mcp.openapiKey.pageTitle')).toBe(true)
     expect(mocks.hasPermission).toHaveBeenCalledWith('manageOpenApi')
     yes.unmount()
 
@@ -1474,7 +1477,7 @@ describe('setting_layout', () => {
     mocks.hasPermission.mockReturnValue(false)
     const no = mountLayout()
     await settle()
-    expect(no.findAll('.setting-sidebar__item').some((node: any) => node.text() === 'settings.nav.plugin')).toBe(false)
+    expect(no.findAll('.setting-sidebar__item').some((node: any) => node.text() === 'mcp.openapiKey.pageTitle')).toBe(false)
     no.unmount()
   })
 
@@ -1484,9 +1487,9 @@ describe('setting_layout', () => {
     mocks.hasPermission.mockReturnValue(false)
     const wrapper = mountLayout()
     await settle()
-    const visible = wrapper.findAll('.setting-sidebar__item').some((node: any) => node.text() === 'settings.nav.plugin')
+    const visible = wrapper.findAll('.setting-sidebar__item').some((node: any) => node.text() === 'workspaceRuntime.title')
     expect(visible).toBe(true)
-    expect(mocks.hasPermission).not.toHaveBeenCalled()
+    expect(mocks.hasPermission.mock.calls.every(([code]) => code === 'setting.log_storage.read')).toBe(true)
   })
 
   it('places host embeds above plugin_configs, suppresses duplicate domain adapter config_entry, and shows red * for required settings', async () => {
@@ -1544,9 +1547,9 @@ describe('setting_layout', () => {
 
     const navTexts = wrapper.findAll('.setting-sidebar__item').map((node: any) => node.text())
     expect(navTexts.some((text: string) => text.includes('workspaceRuntime.title'))).toBe(true)
-    expect(navTexts.some((text: string) => text === 'settings.nav.plugin')).toBe(true)
+    expect(navTexts.some((text: string) => text === 'plugin.embedOnly')).toBe(true)
     // host embed（75）应排在基础设置（10）之后、plugin_configs 嵌入项（99）之前
-    expect(navTexts.indexOf('workspaceRuntime.title')).toBeLessThan(navTexts.indexOf('settings.nav.plugin'))
+    expect(navTexts.indexOf('workspaceRuntime.title')).toBeLessThan(navTexts.indexOf('plugin.embedOnly'))
     // 领域已集成的适配器插件不得在插件配置中重复列出 config_entry
     expect(navTexts.some((text: string) => text.includes('传统图形验证码配置'))).toBe(false)
     // 必填设置字段标题显示红色 *
@@ -1637,7 +1640,7 @@ describe('setting_layout', () => {
     expect(wrapper.find('.setting-sidebar__empty').exists()).toBe(true)
   })
 
-  it.each([true,false])('keeps one approval group and resolves the guarded form permission=%s', async allowed => {
+  it.each([true,false])('renders separate approval navigation and resolves the guarded form permission=%s', async allowed => {
     mocks.getSettingApi.mockResolvedValue({ data: {
       approval: { operating_mode:'standard' }, guard: { receipt_ttl_seconds:120 },
     } })
@@ -1652,7 +1655,8 @@ describe('setting_layout', () => {
       meta:{settingsEmbed:{order:40,section:'host',group:'approval',preferred:true,titleKey:'routes.guardSettings',permission:'guard.policy.manage'}} }]
     mocks.hasPermission.mockImplementation(code=>allowed && code==='guard.policy.manage')
     const wrapper=mountLayout();await settle()
-    expect(wrapper.findAll('.setting-sidebar__item').map(item=>item.text())).toEqual(['审批与确认'])
+    expect(wrapper.findAll('.setting-sidebar__item').map(item=>item.text())).toEqual(allowed ? ['settings.nav.legacyApproval', 'routes.guardSettings'] : ['审批与确认'])
+    expect(wrapper.find('.settings-group-nav').exists()).toBe(false)
     const vm=wrapper.vm as any
     // Search old visible fields: permissioned users reach the nonduplicate Guard form.
     vm.sidebarSearch='回执有效期';await settle()
@@ -1661,6 +1665,22 @@ describe('setting_layout', () => {
     await result!.trigger('click');await settle()
     expect(vm.activeSection).toBe(allowed?'embed:/guard/settings':'approval')
     if (!allowed) expect(wrapper.text()).toContain('回执有效期')
+    wrapper.unmount()
+  })
+
+  it.each([true, false])('shows log storage inline only with read permission %s', async allowed => {
+    mocks.hasPermission.mockImplementation(code => allowed && code === 'setting.log_storage.read')
+    const wrapper = mountLayout()
+    await settle()
+    const item = wrapper.findAll('.setting-sidebar__item').find(node => node.text() === 'businessLogs.title')
+    expect(Boolean(item)).toBe(allowed)
+    if (item) {
+      expect(wrapper.find('log-storage-settings-stub').exists()).toBe(false)
+      await item.trigger('click')
+      await settle()
+      expect(wrapper.find('log-storage-settings-stub').exists()).toBe(true)
+      expect(wrapper.find('.settings-section-heading__title').text()).toBe('businessLogs.title')
+    }
     wrapper.unmount()
   })
 

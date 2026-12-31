@@ -31,15 +31,16 @@ it('切换语言时同步更新已打开的日志设置、迁移状态和查看�
       epoch: '1', asOf: '0', history: 'full' as const,
     }) },
   } })
-  await settings.get('.v-list-item').trigger('click')
+  await flushPromises()
+  expect(settings.find('.v-dialog').exists()).toBe(false)
   for (const locale of ['zh-CN', 'en', 'ja', 'zh-TW'] as const) {
     i18n.global.locale.value = locale
     await flushPromises()
     const labels = messages[locale].businessLogs
     expect(Object.keys(labels)).toEqual(Object.keys(en.businessLogs))
-    expect(document.body.textContent).toContain(labels.primary)
-    expect(document.body.textContent).toContain('42')
-    expect(document.body.textContent).toContain(labels.paused)
+    expect(settings.text()).toContain(labels.primary)
+    expect(settings.text()).toContain('42')
+    expect(settings.text()).toContain(labels.paused)
     expect(viewer.get('select').attributes('aria-label')).toBe(labels.stream)
     expect(viewer.text()).toContain(labels.partial)
   }

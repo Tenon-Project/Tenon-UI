@@ -548,10 +548,18 @@ watch(() => props.modelValue, async (visible) => {
 }
 
 .container-image-push-dialog__content {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 18px;
   padding: 16px 18px;
+  min-block-size: 0;
   overflow-y: auto;
+}
+
+/* Alerts and forms retain intrinsic height when the dialog scrolls. */
+.container-image-push-dialog__content > * {
+  flex: 0 0 auto;
+  min-inline-size: 0;
 }
 
 .container-image-push-dialog__form {

@@ -528,7 +528,7 @@ defineExpose({
           </div>
         </div>
 
-        <div class="sm-list-table--page-frame">
+        <div class="sm-list-table--page-frame user-manager-layout__table">
           <div class="sm-page-table__body">
             <UserList
               :user-list="userListData"
@@ -585,7 +585,7 @@ defineExpose({
       </v-tabs-window-item>
 
       <v-tabs-window-item v-if="canManageUsers" value="passwordReset">
-        <div class="password-reset-panel sm-list-table--page-frame">
+        <div class="password-reset-panel sm-list-table--page-frame user-manager-layout__table">
           <v-progress-linear v-if="passwordResetLoading" indeterminate color="primary" />
 
           <AppErrorState
@@ -745,6 +745,14 @@ defineExpose({
   gap: 14px;
   min-width: 0;
 }
+
+/* Keep pagination adjacent to short lists, while long lists scroll. */
+.user-manager-layout__table {
+  block-size: auto;
+  max-block-size: var(--sm-page-table-height, max(280px, calc(100dvh - 280px)));
+}
+
+.user-manager-layout__table > .sm-page-table__body { flex: 1 1 auto; }
 
 .user-manager-layout__top {
   display: flex;

@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { computed, ref } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
 import { hasPermission } from '@/shared/session/user'
 import { unwrapApiResponse } from '@/shared/api/response'
 import * as api from '@/shared/api/logStorage'
 
 const { t } = useI18n()
-const open = ref(false)
 const busy = ref(false)
 const error = ref('')
 const config = ref<api.LogStorageConfig>()
@@ -91,18 +90,14 @@ async function transition(action:'pause'|'resume'|'retry'|'cancel') {
   await api.transitionLogMigration(job.value.id,action,job.value.version,id(),code.value)
   await refresh()
 }
-function show() {
-  open.value = true
-  candidate.value = undefined
-  verified.value = false
-  void run(refresh)
-}
+onMounted(() => { void run(refresh) })
+onBeforeUnmount(() => { code.value = '' })
+defineExpose({ canLeaveSection: async () => !busy.value })
 </script>
 <template>
-  <v-list-item :title="t('businessLogs.title')" prepend-icon="mdi-database-outline" rounded="lg" @click="show" />
-  <v-dialog v-model="open" max-width="640" @after-leave="code = ''">
-    <v-card :title="t('businessLogs.title')" :loading="busy">
-      <v-card-text>
+  <div class="log-storage-settings" :aria-busy="busy">
+    <v-progress-linear v-if="busy" indeterminate color="primary" class="mb-4" />
+    <div>
         <v-alert v-if="error" type="error" variant="tonal" class="mb-4">{{ t(error) }}</v-alert>
         <template v-if="config">
           <p>{{ t('businessLogs.summary', { driver: drivers.find(d => d.value === config?.driver)?.title, count: health?.pending_count }) }}</p>
@@ -136,8 +131,14 @@ function show() {
             </div>
           </template>
         </template>
-      </v-card-text>
-      <v-card-actions><v-spacer /><v-btn :disabled="busy" @click="run(refresh)">{{ t('businessLogs.refresh') }}</v-btn><v-btn @click="open = false">{{ t('businessLogs.close') }}</v-btn></v-card-actions>
-    </v-card>
-  </v-dialog>
+    </div>
+    <div class="d-flex justify-end mt-4">
+      <v-btn :disabled="busy" variant="text" @click="run(refresh)">{{ t('businessLogs.refresh') }}</v-btn>
+    </div>
+  </div>
 </template>
+<style scoped>
+.log-storage-settings { min-width: 0; }
+.log-storage-settings fieldset { min-inline-size: 0; }
+.log-storage-settings :deep(.v-btn) { margin-block: 4px; max-inline-size: 100%; }
+</style>
