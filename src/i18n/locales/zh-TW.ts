@@ -6280,6 +6280,7 @@ export default deepMergeLocale({
       oauth2: 'OAuth2 登入',
     },
     sidebar: {
+      systemGroupTitle: '系統設定',
       searchPlaceholder: '搜尋設定項目…',
       noMatches: '找不到符合的設定項目',
     },

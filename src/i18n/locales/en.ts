@@ -6262,7 +6262,7 @@ export default deepMergeLocale({
       },
     },
     pluginConfigs: {
-      groupTitle: 'Plugin Configs',
+      groupTitle: 'Plugin Settings',
       noComponent: 'This plugin has no config component available',
     },
     sections: {
@@ -6281,6 +6281,7 @@ export default deepMergeLocale({
       oauth2: 'OAuth2 Login',
     },
     sidebar: {
+      systemGroupTitle: 'System Settings',
       searchPlaceholder: 'Search settings…',
       noMatches: 'No matching settings',
     },

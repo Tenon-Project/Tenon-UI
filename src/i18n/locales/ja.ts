@@ -6281,6 +6281,7 @@ export default deepMergeLocale({
       oauth2: 'OAuth2 ログイン',
     },
     sidebar: {
+      systemGroupTitle: 'システム設定',
       searchPlaceholder: '設定項目を検索…',
       noMatches: '一致する設定項目がありません',
     },

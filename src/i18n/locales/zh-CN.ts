@@ -6266,7 +6266,7 @@ export default deepMergeLocale({
       },
     },
     pluginConfigs: {
-      groupTitle: '插件配置',
+      groupTitle: '插件设置',
       noComponent: '该插件没有可用的配置组件',
     },
     sections: {
@@ -6285,6 +6285,7 @@ export default deepMergeLocale({
       oauth2: 'OAuth2 登录',
     },
     sidebar: {
+      systemGroupTitle: '系统设置',
       searchPlaceholder: '搜索设置项…',
       noMatches: '未找到匹配的设置项',
     },
