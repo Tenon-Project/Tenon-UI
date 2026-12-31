@@ -2,8 +2,6 @@
 
 **Tenon** 服务器集群管理系统的 Web 控制台，基于 Vue 3、TypeScript、Vuetify 3 与 Vite 构建。
 
-> 源自开源项目 [ServerManager-UI](https://github.com/infinite-superstring/ServerManager-UI)，沿用原仓库 GPL-3.0 协议。本仓库通常作为 git 子模块挂载在 [Tenon](https://github.com/skyfsj/Tenon) 主仓的 `web_develop/` 目录下。
-
 ## 技术与模块概览
 
 - **界面与主题**：Material Design 3 蓝图（Vuetify 3）+ Tailwind CSS，支持浅色 / 深色模式与多语言（简体中文、繁体中文、English、日本語）。
@@ -67,4 +65,4 @@ npm run lint
 
 ## 许可证
 
-本仓库沿用 **GNU General Public License v3.0 (GPLv3)** 许可协议，详见 [LICENSE](./LICENSE)。
+沿用上游 [ServerManager-UI](https://github.com/infinite-superstring/ServerManager-UI) 的 **GPLv3** 协议，详见 [LICENSE](./LICENSE)。
