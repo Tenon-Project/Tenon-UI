@@ -5639,6 +5639,10 @@ export default deepMergeLocale({
       targetRepositoryRequired: 'Enter the target repository',
       registryConfigMissing: 'Registry authentication is not configured yet. Public image pulls may be rate-limited by Docker Hub. Please configure a username and token in System Settings.',
     },
+    autoPush: {
+      issuing: 'Issuing temporary credentials', waiting: 'Waiting for an image push', synced: 'Image synchronized',
+      inactive: 'Temporary credentials inactive', scope: 'The first push binds one repository.',
+    },
     sections: {
       recentPullTasks: 'Recent Pull Tasks',
       pushCommand: 'Push Command',

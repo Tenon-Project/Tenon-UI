@@ -78,6 +78,8 @@ describe('container image api', () => {
 
     await containerImagesApi.revokePushSession('session-1')
     expect(mocks.post).toHaveBeenCalledWith('/api/container-images/push-sessions/session-1/revoke')
+    await containerImagesApi.getPushSession('session-1')
+    expect(mocks.get).toHaveBeenCalledWith('/api/container-images/push-sessions/session-1')
 
     await containerImagesApi.getBuildContextVersion('context-1', 'version-1', { include_url: true })
     expect(mocks.get).toHaveBeenCalledWith(

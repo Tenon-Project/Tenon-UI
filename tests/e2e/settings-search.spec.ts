@@ -199,6 +199,15 @@ test.describe('系统设置侧栏搜索设置项', () => {
     await page.route('**/api/container-images/registry-info**', route => route.fulfill(apiData({ auth_configured: false })))
     await page.route('**/api/container-images/**', route => {
       if (route.request().url().includes('registry-info')) return route.fulfill(apiData({ auth_configured: false }))
+      if (route.request().method() === 'POST' && route.request().url().endsWith('/push-sessions')) {
+        expect(route.request().postDataJSON()).toEqual({ auto_scope: true })
+        return route.fulfill(apiData({ id: 'fixture-push', username: 'upload-fixture', password: 'fixture-secret',
+          registry_host: 'registry.fixture.test:443', status: 'active', auto_scope: true }))
+      }
+      if (route.request().url().endsWith('/push-sessions/fixture-push')) {
+        return route.fulfill(apiData({ id: 'fixture-push', username: 'upload-fixture', registry_host: 'registry.fixture.test:443',
+          status: 'active', auto_scope: true }))
+      }
       expect(route.request().method()).toBe('GET')
       return route.fulfill(apiData({ list: [], total: 0, maxPage: 1, currentPage: 1 }))
     })
@@ -236,15 +245,14 @@ test.describe('系统设置侧栏搜索设置项', () => {
     await page.screenshot({ path: testInfo.outputPath('scheduler-narrow.png') })
     await page.setViewportSize({ width: 900, height: 650 })
     await page.goto('/admin/container-images')
-    await page.getByRole('button', { name: 'Docker Push' }).click()
+    await page.getByRole('button', { name: '上传镜像', exact: true }).click()
     // data-test is an explicit custom contract in this application.
-    const warning = page.locator('[data-test="container-image-push-registry-warning"]')
-    await expect(warning).toBeVisible()
-    const bounds = await warning.evaluate(el => ({
-      alert: el.getBoundingClientRect().height,
-      contents: el.querySelector('.v-alert__content')?.getBoundingClientRect().height || 0,
-    }))
-    expect(bounds.alert).toBeGreaterThan(bounds.contents)
+    const push = page.locator('[data-test="container-image-push-dialog"]')
+    await expect(push.getByText(/docker login registry.fixture.test:443/)).toBeVisible()
+    await expect(push.locator('input, select, textarea')).toHaveCount(0)
+    await expect(push).not.toContainText('fixture-secret')
+    await expect(push).not.toContainText('docker tag')
+    await expect(push.locator('[data-test="container-image-push-registry-warning"]')).toHaveCount(0)
     await page.screenshot({ path: testInfo.outputPath('container-push-narrow.png') })
   })
 })

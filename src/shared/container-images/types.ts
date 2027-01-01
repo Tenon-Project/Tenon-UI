@@ -106,6 +106,8 @@ export interface PushSession {
   repository?: string
   tag?: string
   architecture?: string
+  auto_scope?: boolean
+  published_pushes?: Record<string, { image_id: string, digest: string }>
   status?: string
   username?: string
   password?: string

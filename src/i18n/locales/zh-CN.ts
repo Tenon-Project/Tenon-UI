@@ -5644,6 +5644,10 @@ export default deepMergeLocale({
       targetRepositoryRequired: '请输入目标仓库',
       registryConfigMissing: '尚未配置镜像仓库鉴权信息，公开镜像拉取可能会被 Docker Hub 限速；请前往系统设置配置用户名与 Token。',
     },
+    autoPush: {
+      issuing: '正在签发临时凭证', waiting: '等待镜像推送', synced: '镜像已同步',
+      inactive: '临时凭证已失效', scope: '首次推送自动绑定一个仓库。',
+    },
     sections: {
       recentPullTasks: '最近拉取任务',
       pushCommand: '推送命令',

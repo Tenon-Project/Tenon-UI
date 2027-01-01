@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   getRegistryInfo: vi.fn(),
   getImageDetail: vi.fn(),
   createPushSession: vi.fn(),
+  getPushSession: vi.fn(),
   createPullSession: vi.fn(),
   issueS3Credentials: vi.fn(),
   toggleImmutable: vi.fn(),
@@ -45,6 +46,7 @@ vi.mock('@/shared/api/container_images', () => ({
     getRegistryInfo: (...args: any[]) => mocks.getRegistryInfo(...args),
     getImageDetail: (...args: any[]) => mocks.getImageDetail(...args),
     createPushSession: (...args: any[]) => mocks.createPushSession(...args),
+    getPushSession: (...args: any[]) => mocks.getPushSession(...args),
     createPullSession: (...args: any[]) => mocks.createPullSession(...args),
     issueS3Credentials: (...args: any[]) => mocks.issueS3Credentials(...args),
     toggleImmutable: (...args: any[]) => mocks.toggleImmutable(...args),
@@ -249,7 +251,8 @@ describe('ContainerImages', () => {
       },
     })
     mocks.getImageDetail.mockResolvedValue({ data: { ...readyImage } })
-    mocks.createPushSession.mockResolvedValue({ data: { username: 'u', expires_at: 'now' } })
+    mocks.createPushSession.mockResolvedValue({ data: { id: 'session-1', username: 'u', status: 'active', expires_at: 'now', repository: '', auto_scope: true } })
+    mocks.getPushSession.mockResolvedValue({ data: { id: 'session-1', username: 'u', status: 'active', expires_at: 'now', repository: '', auto_scope: true } })
     mocks.createPullSession.mockResolvedValue({
       data: {
         username: 'pull-user',
@@ -308,14 +311,14 @@ describe('ContainerImages', () => {
     mocks.listRegistryAccounts.mockResolvedValue({ data: { list: [], maxPage: 1, currentPage: 1 } })
   })
 
-  it('opens the push dialog with registry auth state from the API', async () => {
+  it('automatically issues a temporary scoped credential when opening the push dialog', async () => {
     const wrapper = shallowMount(ContainerImages, {
       global: {
         stubs,
       },
     })
 
-    await nextTick()
+    await flushAsync()
     await new Promise((resolve) => setTimeout(resolve, 0))
     await nextTick()
 
@@ -325,7 +328,10 @@ describe('ContainerImages', () => {
     const pushDialog = wrapper.findComponent({ name: 'ContainerImagePushDialog' })
     expect(pushDialog.exists()).toBe(true)
     expect(pushDialog.props('modelValue')).toBe(true)
-    expect(pushDialog.props('credentialsConfigured')).toBe(false)
+    expect(mocks.createPushSession).toHaveBeenCalledWith({ auto_scope: true })
+    expect(pushDialog.props('pushSession')).toEqual(expect.objectContaining({ id: 'session-1', auto_scope: true }))
+    expect(mocks.listPushSessions).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 
   it('issues pull credentials from the image list and copies docker commands', async () => {
@@ -414,7 +420,7 @@ describe('ContainerImages', () => {
     expect(mocks.showSuccess).toHaveBeenCalledWith(null, 'containerImages.messages.stsCredentialsIssued')
   })
 
-  it('loads and revokes push sessions from the push dialog', async () => {
+  it('revokes the currently issued push session without querying historical sessions', async () => {
     const wrapper = shallowMount(ContainerImages, {
       global: {
         stubs,
@@ -429,16 +435,15 @@ describe('ContainerImages', () => {
     await flushAsync()
 
     const pushDialog = wrapper.findComponent({ name: 'ContainerImagePushDialog' })
-    expect(mocks.listPushSessions).toHaveBeenCalledWith({ page: 1, pageSize: 5 })
-    expect(pushDialog.props('pushSessions')).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: 'session-1', status: 'active' }),
-    ]))
+    expect(mocks.listPushSessions).not.toHaveBeenCalled()
+    expect(pushDialog.props('pushSession')).toEqual(expect.objectContaining({ id: 'session-1', status: 'active' }))
 
     pushDialog.vm.$emit('revoke-session', { id: 'session-1' })
     await flushAsync()
 
     expect(mocks.revokePushSession).toHaveBeenCalledWith('session-1')
     expect(mocks.showSuccess).toHaveBeenCalledWith(null, 'containerImages.messages.pushSessionRevoked')
+    wrapper.unmount()
   })
 
   it('updates image metadata from the detail dialog', async () => {

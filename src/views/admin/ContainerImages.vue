@@ -42,7 +42,6 @@ import type {
   PullSession,
   PushSession,
   RegistryAccount,
-  RegistryInfo,
   StsCredentialPayload,
 } from "@/shared/container-images/types"
 import { registryAccountList } from "@/shared/container-images/types"
@@ -55,9 +54,7 @@ import ContainerImagePullDialog, {
   type ContainerImagePullForm,
   type ContainerImagePullTask,
 } from "@/components/containerImages/ContainerImagePullDialog.vue"
-import ContainerImagePushDialog, {
-  type ContainerImagePushForm,
-} from "@/components/containerImages/ContainerImagePushDialog.vue"
+import ContainerImagePushDialog from "@/components/containerImages/ContainerImagePushDialog.vue"
 import RegistryAccountDialog, {
   type RegistryAccountForm,
 } from "@/components/containerImages/RegistryAccountDialog.vue"
@@ -70,7 +67,6 @@ type ImageForm = ContainerImageCreateForm
 
 type PullForm = ContainerImagePullForm
 
-type PushForm = ContainerImagePushForm
 
 function responseData<T>(response: ApiResponse<T>): T | undefined {
   return response.data
@@ -198,7 +194,6 @@ const buildNodeLoading = ref<boolean>(false)
 const buildGroupLoading = ref<boolean>(false)
 const pushSessionLoading = ref<boolean>(false)
 const createLoading = ref<boolean>(false)
-const syncLoading = ref<boolean>(false)
 const pullCredentialLoadingId = ref<string | number>('')
 const stsCredentialLoadingId = ref<string | number>('')
 const immutableLoadingId = ref<string | number>('')
@@ -218,11 +213,11 @@ const pushDialog = ref<boolean>(false)
 const buildDialog = ref<boolean>(false)
 const selectedImage = ref<ContainerImage | null>(null)
 const selectedImageDetail = ref<ContainerImage | null>(null)
-const registryInfo = ref<RegistryInfo | null>(null)
 const pushSession = ref<PushSession | null>(null)
-const pushSessions = ref<PushSession[]>([])
-const pushSessionsLoading = ref<boolean>(false)
 const revokingPushSessionId = ref<string | number>('')
+const pushTarget = ref<{ repository?: string, tag?: string }>({})
+let pushGeneration = 0
+let pushPollTimer: ReturnType<typeof setTimeout> | null = null
 const imageEditLoading = ref<boolean>(false)
 const imageEditForm = ref<ImageEditForm>({
   name: '',
@@ -257,10 +252,6 @@ const pushErrorMessage = ref<string>('')
 const buildErrors = ref({
   build_context_version_id: [] as string[],
   target_repository: [] as string[],
-})
-const pushForm = ref<PushForm>({
-  repository: 'library/nginx', tag: 'latest', architecture: 'multi', expires: 3600, digest: '',
-  media_type: 'application/vnd.docker.distribution.manifest.v2+json', description: '',
 })
 const artifactForm = ref<ArtifactForm>({
   artifact_type: 'archive', file: null, media_type: 'application/vnd.oci.image.layer.v1.tar+gzip',
@@ -314,10 +305,6 @@ const registryAccountDialog = ref<boolean>(false)
 const editingRegistryAccount = ref<RegistryAccount | null>(null)
 const deletingRegistryAccountId = ref<number | null>(null)
 const verifyingRegistryAccountId = ref<number | null>(null)
-
-const registryCredentialsConfigured = computed(() => {
-  return Boolean(registryInfo.value?.auth_configured)
-})
 
 const translatedArchOptions = computed(() =>
   ARCH_OPTIONS.map((item) => ({ ...item, title: item.titleKey ? t(item.titleKey) : item.title || item.value }))
@@ -707,27 +694,15 @@ function deleteBuildContextFile() {
   }).finally(() => { buildContextFileDeleteLoading.value = false })
 }
 
-function loadRegistryInfo() {
-  containerImagesApi.getRegistryInfo({ repository: pushForm.value.repository, tag: pushForm.value.tag })
-    .then((res: ApiResponse<RegistryInfo>) => { registryInfo.value = res.data || null }).catch((err) => { console.warn('加载Registry信息失败:', err) })
-}
-
-function loadPushSessions() {
-  pushSessionsLoading.value = true
-  containerImagesApi.listPushSessions({ page: 1, pageSize: 5 }).then((res: ApiResponse<PageResult<PushSession>>) => {
-    pushSessions.value = Array.isArray(res.data?.list) ? res.data.list : []
-  }).catch((err: unknown) => {
-    showRequestError(message, null, err, t('common.feedback.operationFailed'))
-  }).finally(() => { pushSessionsLoading.value = false })
-}
-
 function revokePushSession(session: PushSession) {
   if (!session?.id) return
   revokingPushSessionId.value = session.id
   containerImagesApi.revokePushSession(session.id).then(() => {
-    if (pushSession.value?.id === session.id) pushSession.value = null
+    if (pushSession.value?.id === session.id) {
+      stopPushPolling()
+      pushSession.value = { ...pushSession.value, status: 'revoked', password: undefined }
+    }
     message.showSuccess(null, t('containerImages.messages.pushSessionRevoked'))
-    loadPushSessions()
   }).catch((err: unknown) => {
     showRequestError(message, null, err, t('common.feedback.operationFailed'))
   }).finally(() => { revokingPushSessionId.value = '' })
@@ -912,56 +887,60 @@ function openBuildDialogFromRoute() {
 }
 
 function openPushDialog(image: ContainerImage | null = null) {
-  pushForm.value = {
-    repository: 'library/nginx',
-    tag: 'latest',
-    architecture: 'multi',
-    expires: 3600,
-    digest: '',
-    media_type: 'application/vnd.docker.distribution.manifest.v2+json',
-    description: '',
-  }
-  if (image) {
-    pushForm.value.repository = image.repository
-    pushForm.value.tag = image.tag
-    pushForm.value.architecture = image.architecture || 'multi'
-    pushForm.value.digest = image.digest || ''
-    pushForm.value.media_type = image.media_type || 'application/vnd.docker.distribution.manifest.v2+json'
-    pushForm.value.description = localizedDescription(image)
-  }
+  pushTarget.value = image ? { repository: image.repository, tag: image.tag } : {}
   pushSession.value = null
   pushErrorMessage.value = ''
   pushDialog.value = true
-  loadRegistryInfo()
-  loadPushSessions()
+  void createPushSession()
 }
 
-function createPushSession() {
+function stopPushPolling() {
+  pushGeneration += 1
+  if (pushPollTimer !== null) clearTimeout(pushPollTimer)
+  pushPollTimer = null
+}
+
+function schedulePushPoll(generation: number, sessionId: ContainerImageId) {
+  if (generation !== pushGeneration || !pushDialog.value) return
+  pushPollTimer = setTimeout(async () => {
+    try {
+      const res: ApiResponse<PushSession> = await containerImagesApi.getPushSession(sessionId)
+      if (generation !== pushGeneration || !pushDialog.value || !res.data) return
+      const before = JSON.stringify(pushSession.value?.published_pushes || {})
+      const password = res.data.status === 'active' ? pushSession.value?.password : undefined
+      pushSession.value = { ...res.data, password }
+      if (JSON.stringify(res.data.published_pushes || {}) !== before) loadImages(1)
+    } catch (error: unknown) {
+      if (generation === pushGeneration && pushDialog.value) {
+        pushErrorMessage.value = getApiErrorMessage(error, t('common.feedback.operationFailed'))
+      }
+    } finally {
+      if (generation === pushGeneration && pushDialog.value && pushSession.value?.status === 'active') {
+        schedulePushPoll(generation, sessionId)
+      }
+    }
+  }, 3000)
+}
+
+async function createPushSession() {
+  stopPushPolling()
+  const generation = pushGeneration
   pushErrorMessage.value = ''
+  pushSession.value = null
   pushSessionLoading.value = true
-  containerImagesApi.createPushSession({
-    repository: pushForm.value.repository, tag: pushForm.value.tag,
-    architecture: pushForm.value.architecture, expires: pushForm.value.expires,
-  }).then((res: ApiResponse<PushSession>) => {
+  try {
+    const res: ApiResponse<PushSession> = await containerImagesApi.createPushSession({ auto_scope: true, ...pushTarget.value })
+    if (generation !== pushGeneration || !pushDialog.value) {
+      if (res.data?.id) void containerImagesApi.revokePushSession(res.data.id).catch(() => {})
+      return
+    }
     pushSession.value = res.data || null
-    message.showSuccess(null, t('containerImages.messages.pushCredentialsIssued'))
-    loadPushSessions()
-  }).catch((err: unknown) => {
-    pushErrorMessage.value = getApiErrorMessage(err, t('common.feedback.operationFailed'))
-    showRequestError(message, null, err, t('common.feedback.operationFailed'))
-  }).finally(() => { pushSessionLoading.value = false })
-}
-
-function syncPushedImage() {
-  pushErrorMessage.value = ''
-  syncLoading.value = true
-  containerImagesApi.syncPushedImage(pushForm.value).then(() => {
-    message.showSuccess(null, t('containerImages.messages.metadataSynced'))
-    loadImages(1)
-  }).catch((err: unknown) => {
-    pushErrorMessage.value = getApiErrorMessage(err, t('common.feedback.operationFailed'))
-    showRequestError(message, null, err, t('common.feedback.operationFailed'))
-  }).finally(() => { syncLoading.value = false })
+    if (res.data?.id) schedulePushPoll(generation, res.data.id)
+  } catch (err: unknown) {
+    if (generation === pushGeneration) pushErrorMessage.value = getApiErrorMessage(err, t('common.feedback.operationFailed'))
+  } finally {
+    if (generation === pushGeneration) pushSessionLoading.value = false
+  }
 }
 
 function openDetail(image: ContainerImage) {
@@ -1275,7 +1254,6 @@ onMounted(() => {
   loadImages()
   loadImportTasks()
   loadBuildTasks()
-  loadRegistryInfo()
   loadRegistryAccounts()
   void startContainerImageTaskStream().catch((error) => {
     console.warn("容器镜像任务 SSE 启动失败:", error)
@@ -1284,6 +1262,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  stopPushPolling()
   stopContainerImageTaskStream()
   buildContextRefreshTimers.forEach((timer) => clearTimeout(timer))
   buildContextRefreshTimers.clear()
@@ -1296,8 +1275,13 @@ watch(statusFilter, () => { loadImages(1) })
 watch(architectureFilter, () => { loadImages(1) })
 watch(sourceFilter, () => { loadImages(1) })
 watch(() => route.query.action, (action) => { if (action === 'build') openBuildDialogFromRoute() })
-watch(() => pushForm.value.repository, () => { if (pushDialog.value) loadRegistryInfo() })
-watch(() => pushForm.value.tag, () => { if (pushDialog.value) loadRegistryInfo() })
+watch(pushDialog, (visible) => {
+  if (!visible) {
+    stopPushPolling()
+    pushSession.value = null
+    pushSessionLoading.value = false
+  }
+})
 watch(() => buildForm.value.runner, (runner) => {
   if (runner !== 'node') buildForm.value.node_uuid = ''
   if (runner !== 'cluster') buildForm.value.group_id = null
@@ -2206,22 +2190,13 @@ watch(() => buildForm.value.build_context_version_id, (versionId) => {
 
     <ContainerImagePushDialog
       v-model="pushDialog"
-      v-model:form="pushForm"
-      :architecture-items="translatedArchOptions"
-      :registry-info="registryInfo"
       :push-session="pushSession"
-      :push-sessions="pushSessions"
-      :credentials-configured="registryCredentialsConfigured"
       :session-loading="pushSessionLoading"
-      :sessions-loading="pushSessionsLoading"
       :revoking-session-id="revokingPushSessionId"
-      :sync-loading="syncLoading"
       :error-message="pushErrorMessage"
       @issue-session="createPushSession"
       @copy-command="copyText"
-      @refresh-sessions="loadPushSessions"
       @revoke-session="revokePushSession"
-      @sync="syncPushedImage"
     />
 
     <v-dialog v-model="taskDetailDialog" max-width="760px">

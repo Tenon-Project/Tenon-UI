@@ -145,6 +145,9 @@ function syncPushedImage(payload: ApiPayload) {
 function createPushSession(payload: ApiPayload) {
   return axios.post('/api/container-images/push-sessions', payload)
 }
+function getPushSession(sessionId: string | number) {
+  return axios.get(`/api/container-images/push-sessions/${sessionId}`)
+}
 
 function createPullSession(payload: ApiPayload) {
   return axios.post('/api/container-images/pull-sessions', payload)
@@ -231,6 +234,7 @@ export default {
   commitBuildContextFiles,
   syncPushedImage,
   createPushSession,
+  getPushSession,
   createPullSession,
   listPushSessions,
   revokePushSession,

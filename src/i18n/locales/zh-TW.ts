@@ -5638,6 +5638,10 @@ export default deepMergeLocale({
       scanTriggerFailed: '觸發掃描失敗',
       scanResultsLoadFailed: '載入掃描結果失敗',
     },
+    autoPush: {
+      issuing: '正在簽發臨時憑證', waiting: '等待映像推送', synced: '映像已同步',
+      inactive: '臨時憑證已失效', scope: '首次推送自動綁定一個倉庫。',
+    },
     sections: {
       recentPullTasks: '最近拉取任務',
       pushCommand: '推送命令',

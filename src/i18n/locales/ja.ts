@@ -5639,6 +5639,10 @@ export default deepMergeLocale({
       scanTriggerFailed: 'スキャンの開始に失敗しました',
       scanResultsLoadFailed: 'スキャン結果の読み込みに失敗しました',
     },
+    autoPush: {
+      issuing: '一時認証情報を発行中', waiting: 'イメージのプッシュを待機中', synced: 'イメージ同期済み',
+      inactive: '一時認証情報は無効です', scope: '最初のプッシュでリポジトリを1つ固定します。',
+    },
     sections: {
       recentPullTasks: '最近の取得タスク',
       pushCommand: 'Pushコマンド',
