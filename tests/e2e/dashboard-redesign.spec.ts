@@ -382,7 +382,7 @@ const MODULE_DATA = {
   },
 }
 
-async function setupDashboardApi(page: Page): Promise<void> {
+async function setupDashboardApi(page: Page, moduleData: Record<string, unknown> = MODULE_DATA): Promise<void> {
   let activeConfig = {
     id: 1,
     name: '默认仪表盘',
@@ -396,7 +396,7 @@ async function setupDashboardApi(page: Page): Promise<void> {
       return route.fulfill(apiData({
         configId: activeConfig.id,
         refreshedAt: '2026-11-08T01:00:00Z',
-        modules: MODULE_DATA,
+        modules: moduleData,
       }))
     }
     if (route.request().method() === 'PUT') {
@@ -419,6 +419,37 @@ async function setupDashboardApi(page: Page): Promise<void> {
     }))
   })
 }
+
+test('平台趋势按真实分钟显示峰值，切换范围不失真', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await loginThroughUi(page, {
+    user: { id: 1, userName: 'admin', realName: '系统管理员', email: 'admin@example.test', permissions: ADMIN_PERMISSIONS },
+    redirectTo: '/',
+  })
+  const values = (at: number, fallback: number, peak: number) => Object.fromEntries(
+    Array.from({ length: 60 }, (_, i) => [String(i + 1), i === at ? peak : fallback]),
+  )
+  await setupDashboardApi(page, {
+    ...MODULE_DATA,
+    'm-3': { summary: {
+      API_Speed: { ...values(43, 6, 12) },
+      alarm_trend: { ...values(43, 0, 9), '58': 3 },
+      latest_bucket_start_ms: Date.parse('2027-01-01T05:00:00Z'),
+    }, items: [] },
+  })
+  await page.goto('/')
+  const summary = page.locator('.metadata-statistics__summary')
+  await expect(summary).toContainText('本分钟请求: 6')
+  await expect(summary).toContainText('告警节点峰值: 9')
+  const range = page.getByLabel('平台趋势时间范围')
+  await range.selectOption('30')
+  await expect(summary).toContainText('告警节点峰值: 9')
+  await range.selectOption('15')
+  await expect(summary).toContainText('告警节点峰值: 3')
+  await range.selectOption('60')
+  await expect(summary).toContainText('告警节点峰值: 9')
+  await page.locator('.metadata-statistics').screenshot({ path: test.info().outputPath('platform-trend.png') })
+})
 
 test('拖动卡片跟随指针，邻卡平滑让位，松手后可一次撤销', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 })

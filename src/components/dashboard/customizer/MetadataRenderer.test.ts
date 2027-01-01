@@ -58,7 +58,7 @@ describe('MetadataRenderer statistics chart', () => {
     defaultFields: ['API_Speed', 'alarm_trend'],
   }
 
-  it('renders the platform trend with the chart component instead of hand-drawn svg points', () => {
+  it('renders the platform trend with the chart component instead of hand-drawn svg points', async () => {
     const wrapper = mount(MetadataRenderer, {
       props: {
         item: statisticsItem,
@@ -116,6 +116,32 @@ describe('MetadataRenderer statistics chart', () => {
         axisLabel: { show: true },
       },
     })
+
+    const latestBucket = Date.parse('2027-01-01T05:00:00Z')
+    const api = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [String(i + 1), i === 57 ? 12 : 6]))
+    const alarms = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [String(i + 1), i === 57 ? 3 : 0]))
+    await wrapper.setProps({ moduleData: { summary: {
+      API_Speed: api,
+      alarm_trend: alarms,
+      latest_bucket_start_ms: latestBucket,
+    } } })
+    const format = new Intl.DateTimeFormat('en-GB', {
+      month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    })
+    expect(chart.props('labels')).toHaveLength(60)
+    expect(chart.props('labels')[0]).toBe(format.format(latestBucket - 59 * 60_000))
+    expect(chart.props('labels')[59]).toBe(format.format(latestBucket))
+    expect(chart.props('datasets')[0].data[57]).toBe(12)
+    expect(chart.props('datasets')[1].data[57]).toBe(3)
+    expect(wrapper.get('.metadata-statistics__summary').text()).toContain('告警节点峰值: 3')
+    expect(chart.props('options').legend.show).toBe(false)
+    for (const range of [30, 15]) {
+      await wrapper.setProps({ timeRange: range })
+      expect(chart.props('labels')).toHaveLength(range)
+      expect(chart.props('datasets')[0].data).toHaveLength(range)
+      expect(chart.props('datasets')[0].data[range - 3]).toBe(12)
+      expect(chart.props('datasets')[1].data[range - 3]).toBe(3)
+    }
   })
 })
 

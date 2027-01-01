@@ -108,6 +108,11 @@ export default defineComponent({
     },
     statisticsSeries() {
       const requestedMinutes = Math.max(1, Number(this.timeRange || 60))
+      const latestBucketStart = this.summary.latest_bucket_start_ms
+      const hasBucketTime = Number.isSafeInteger(latestBucketStart) && latestBucketStart > 0
+      const timeFormatter = new Intl.DateTimeFormat('en-GB', {
+        month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+      })
       return this.fields
         .map(field => {
           const raw = this.summary[field.key]
@@ -115,10 +120,12 @@ export default defineComponent({
           const rawEntries = Object.entries(raw)
             .map(([label, value]) => ({ label, value: Number(value || 0) }))
             .filter(item => Number.isFinite(item.value))
-          const rangedEntries = rawEntries.slice(-Math.min(requestedMinutes, rawEntries.length))
-          const entries = rangedEntries.length > 7
-            ? Array.from({ length: 7 }, (_, index) => rangedEntries[Math.round((index / 6) * (rangedEntries.length - 1))])
-            : rangedEntries
+          // 仅缩减时间轴刻度，不丢弃分钟采样点，否则真实峰值会消失。
+          const entries = rawEntries.slice(-Math.min(requestedMinutes, rawEntries.length)).map(entry => {
+            const index = Number(entry.label)
+            if (!hasBucketTime || !Number.isInteger(index) || index < 1 || index > 60) return entry
+            return { ...entry, label: timeFormatter.format(latestBucketStart - (60 - index) * 60_000) }
+          })
           if (!entries.length) return null
           return {
             field,
@@ -135,10 +142,10 @@ export default defineComponent({
     statisticsChartDatasets() {
       return this.statisticsSeries.map(series => ({
         label: this.labelFor(series.field),
-        data: series.entries.map(entry => series.field.key === 'alarm_trend' ? entry.value * 5 : entry.value),
+        data: series.entries.map(entry => entry.value),
         area: true,
-        smooth: true,
-        pointRadius: 4,
+        smooth: false,
+        pointRadius: series.entries.length <= 15 ? 4 : 0,
         lineWidth: 2,
         color: this.chartSeriesColor(this.colorFor(series.field)),
       }))
@@ -150,12 +157,15 @@ export default defineComponent({
     },
     statisticsChartOptions() {
       return {
+        legend: { show: false },
+        grid: { bottom: 8 },
         xAxis: {
           axisLabel: {
             show: true,
-            interval: 0,
+            interval: 'auto',
+            hideOverlap: true,
             rotate: 0,
-            formatter: (value: string) => String(value || '').slice(5) || value,
+            formatter: (value: string) => String(value || '').match(/\d{2}:\d{2}$/)?.[0] || value,
           },
           axisLine: { show: false },
           axisTick: { show: false },
@@ -163,6 +173,7 @@ export default defineComponent({
         },
         yAxis: {
           min: 0,
+          minInterval: 1,
           max: this.statisticsMaxValue,
         },
       }
@@ -372,8 +383,8 @@ export default defineComponent({
       <div class="metadata-statistics__toolbar">
         <div class="metadata-statistics__summary">
           <div v-for="series in statisticsSeries" :key="series.field.key">
-            <span :title="series.field.key === 'alarm_trend' ? '告警峰值' : '当前请求'">
-              {{ series.field.key === 'alarm_trend' ? '告警峰值' : '当前请求' }}:
+            <span :title="series.field.key === 'alarm_trend' ? '所选时段内正在告警的节点数峰值' : '本分钟累计 API 请求数'">
+              {{ series.field.key === 'alarm_trend' ? '告警节点峰值' : '本分钟请求' }}:
             </span>
             <strong :class="`text-${colorFor(series.field)}`">
               {{ Number(series.field.key === 'alarm_trend' ? series.peak : series.latest).toLocaleString() }}
