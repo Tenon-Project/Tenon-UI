@@ -26,6 +26,7 @@ import bus_constant from "@/scripts/constant/bus_constant"
 import { loadPluginVueComponent, unloadPluginFrontend } from "@/scripts/plugins/runtimeLoader"
 import { markRaw } from 'vue'
 import { apiPluginsPath } from "@/shared/api/paths"
+import { hasPermission } from "@/shared/session/user"
 import { displayBrowserDateTime } from "@/shared/time/datetime"
 import PluginIcon from "@/components/common/PluginIcon.vue"
 import AppSkeleton from "@/components/common/AppSkeleton.vue"
@@ -93,6 +94,7 @@ const PURGE_STEP_LABEL_KEYS: Record<string, string> = {
 
 const { t } = useI18n()
 const router = useRouter()
+const canViewGateway = computed(() => hasPermission('plugin.gateway.view'))
 
 const search = ref<string>('')
 const plugins = ref<PluginInfo[]>([])
@@ -132,6 +134,8 @@ const packagePluginName = ref<string | undefined>(undefined)
 const logsDialog = ref<boolean>(false)
 const logsPluginId = ref<string | undefined>(undefined)
 const logsPluginName = ref<string | undefined>(undefined)
+let configRequestVersion = 0
+let detailRequestVersion = 0
 const configDialog = ref<boolean>(false)
 const configLoading = ref<boolean>(false)
 const configSaving = ref<boolean>(false)
@@ -763,10 +767,14 @@ async function onSandboxConfirm() {
 }
 
 async function showDetail(pluginId: string) {
+  const version = ++detailRequestVersion
   try {
     const res = await getPluginDetailApi(pluginId)
+    if (version !== detailRequestVersion) return
     selectedPlugin.value = res.data; detailErrorExpanded.value = false; detailDialog.value = true
-  } catch (e) { showRequestError(message, null, e, t('plugin.messages.detailLoadFailed')) }
+  } catch (e) {
+    if (version === detailRequestVersion) showRequestError(message, null, e, t('plugin.messages.detailLoadFailed'))
+  }
 }
 
 function getPluginName(pluginId: string): string {
@@ -994,12 +1002,17 @@ function pluginErrorSummary(plugin: PluginInfo): string {
 }
 
 async function openConfigDialog(plugin: PluginInfo) {
-  configPluginId.value = plugin.id; configPluginName.value = plugin.name || plugin.id
+  const version = ++configRequestVersion
+  const pluginId = plugin.id
+  const isCurrent = () => version === configRequestVersion && configDialog.value && configPluginId.value === pluginId
+  configPluginId.value = pluginId; configPluginName.value = plugin.name || pluginId
+  configSaving.value = false
   configEntry.value = null; configComponent.value = null; configError.value = ''
   configSchema.value = {}; configValues.value = {}; initialConfigValues.value = {}
   configDialog.value = true; configLoading.value = true
   try {
-    const res = await getPluginConfigApi(plugin.id)
+    const res = await getPluginConfigApi(pluginId)
+    if (!isCurrent()) return
     const data = res.data || {}
     configSchema.value = data.schema || {}
     configValues.value = { ...(data.values || {}) }
@@ -1008,20 +1021,32 @@ async function openConfigDialog(plugin: PluginInfo) {
     configEntry.value = entry
     const entryFile = configEntryFile(entry)
     if (entryFile) {
-      const component = await loadConfigVueComponent(plugin.id, entryFile)
+      const component = await loadPluginVueComponent(pluginId, entryFile, entry || {})
+      if (!isCurrent()) return
       configComponent.value = markRaw(component)
     } else if (!Object.keys(configSchema.value).length) {
       throw new Error(t('plugin.config.noSettings'))
     }
   } catch (e: unknown) {
+    if (!isCurrent()) return
     configError.value = e instanceof Error ? e.message : String(e)
     showRequestError(message, null, e, t('plugin.messages.configComponentLoadFailed'))
-  } finally { configLoading.value = false }
+  } finally {
+    if (isCurrent()) configLoading.value = false
+  }
 }
 
-async function loadConfigVueComponent(pluginId: string, fileName: string) {
-  return loadPluginVueComponent(pluginId, fileName, configEntry.value || {})
-}
+watch(configDialog, open => {
+  if (!open) {
+    ++configRequestVersion
+    configLoading.value = false
+    configSaving.value = false
+  }
+}, { flush: 'sync' })
+
+watch(detailDialog, open => {
+  if (!open) ++detailRequestVersion
+}, { flush: 'sync' })
 
 /**
  * config_entry 组件的 props。
@@ -1130,7 +1155,10 @@ function isMaskedSensitiveValue(field: PluginConfigFieldMeta, value: unknown): b
 }
 
 async function saveGenericConfig() {
-  if (!configPluginId.value) return
+  if (!configPluginId.value || !configDialog.value || configSaving.value) return
+  const version = configRequestVersion
+  const pluginId = configPluginId.value
+  const isCurrent = () => version === configRequestVersion && configDialog.value && configPluginId.value === pluginId
   const values: Record<string, unknown> = {}
   for (const field of genericConfigFields.value) {
     const current = configValues.value[field.key]
@@ -1145,14 +1173,15 @@ async function saveGenericConfig() {
   configSaving.value = true
   try {
     const res = await updatePluginConfigApi(configPluginId.value, values)
+    if (!isCurrent()) return
     configValues.value = { ...(res.data?.values || configValues.value) }
     initialConfigValues.value = { ...configValues.value }
     message.showSuccess(null, t('plugin.config.saved'))
     await loadPlugins()
   } catch (e) {
-    showRequestError(message, null, e, t('plugin.config.saveFailed'))
+    if (isCurrent()) showRequestError(message, null, e, t('plugin.config.saveFailed'))
   } finally {
-    configSaving.value = false
+    if (isCurrent()) configSaving.value = false
   }
 }
 
@@ -1161,6 +1190,8 @@ onMounted(() => {
   document.addEventListener('visibilitychange', handlePurgeVisibilityChange)
 })
 onBeforeUnmount(() => {
+  ++configRequestVersion
+  ++detailRequestVersion
   if (autoCheckTimer) { clearTimeout(autoCheckTimer); autoCheckTimer = null }
   stopPurgePolling()
   document.removeEventListener('visibilitychange', handlePurgeVisibilityChange)
@@ -1181,6 +1212,16 @@ onBeforeUnmount(() => {
         class="search"
       />
       <v-spacer/>
+      <v-btn
+        v-if="canViewGateway"
+        variant="text"
+        prepend-icon="mdi-transit-connection-variant"
+        class="plugin-toolbar__gateway"
+        data-testid="plugin-gateway-entry-btn"
+        @click="router.push('/plugins/gateway')"
+      >
+        {{ $t('pluginGateway.entryButton') }}
+      </v-btn>
       <v-btn
         variant="text"
         prepend-icon="mdi-tools"

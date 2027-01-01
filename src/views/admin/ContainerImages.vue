@@ -379,7 +379,7 @@ function loadImportTasks() {
 }
 
 function loadBuildTasks() {
-  containerImagesApi.listBuildTasks({ page: 1, pageSize: 5 }).then((res: ApiResponse<PageResult<ContainerImageTask>>) => {
+  containerImagesApi.listBuildTasks({ page: 1, pageSize: 5, summary: true }).then((res: ApiResponse<PageResult<ContainerImageTask>>) => {
     const data = responseData(res) || {}
     buildTasks.value = Array.isArray(data.list) ? data.list : []
   })
@@ -440,7 +440,7 @@ const buildContextVersionItems = computed(() => buildContextVersions.value.map((
 
 function loadBuildContexts(search = '') {
   buildContextLoading.value = true
-  return containerImagesApi.listBuildContexts({ search, page: 1, pageSize: 50 })
+  return containerImagesApi.listBuildContexts({ search, page: 1, pageSize: 50, summary: true })
     .then((res: ApiResponse<PageResult<BuildContext>>) => {
       buildContexts.value = Array.isArray(res.data?.list) ? res.data.list : []
       if (!buildForm.value.build_context_id && buildContexts.value.length) {
@@ -456,7 +456,7 @@ function loadBuildContextVersions(contextId: ContainerImageId | '' = buildForm.v
     selectedBuildContextVersion.value = null
     return Promise.resolve()
   }
-  return containerImagesApi.listBuildContextVersions(contextId, { page: 1, pageSize: 50, status })
+  return containerImagesApi.listBuildContextVersions(contextId, { page: 1, pageSize: 50, status, summary: true })
     .then((res: ApiResponse<PageResult<BuildContextVersion>>) => {
       buildContextVersions.value = Array.isArray(res.data?.list) ? res.data.list : []
       if (!buildContextVersions.value.some((item) => item.id === buildForm.value.build_context_version_id)) {

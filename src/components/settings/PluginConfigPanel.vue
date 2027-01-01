@@ -29,30 +29,39 @@ const configComponent = shallowRef<object | null>(null)
 const configError = ref('')
 const configLoading = ref(false)
 
+let configRequestVersion = 0
+
 /** 加载当前插件的 config_entry 与 Vue 组件；切换插件或重载时重新拉取。 */
 async function loadConfig(): Promise<void> {
+  const requestVersion = ++configRequestVersion
+  const pluginId = props.pluginId
+  const isCurrent = () => requestVersion === configRequestVersion && props.pluginId === pluginId
   configEntry.value = null
   configComponent.value = null
   configError.value = ''
-  if (!props.pluginId) return
-  configLoading.value = true
+  configLoading.value = Boolean(pluginId)
+  if (!pluginId) return
   try {
-    const res = await getPluginConfigApi(props.pluginId)
+    const res = await getPluginConfigApi(pluginId)
+    if (!isCurrent()) return
     const data = (res.data || {}) as { entry?: PluginConfigEntry | null }
     const entry = data.entry || null
-    configEntry.value = entry
     const entryFile = String(entry?.entry_file || entry?.entry || '')
     if (entryFile) {
-      const component = await loadPluginVueComponent(props.pluginId, entryFile, entry || {})
+      const component = await loadPluginVueComponent(pluginId, entryFile, entry || {})
+      if (!isCurrent()) return
+      configEntry.value = entry
       configComponent.value = markRaw(component)
     } else {
+      configEntry.value = entry
       configError.value = t('settings.pluginConfigs.noComponent')
     }
   } catch (e: unknown) {
+    if (!isCurrent()) return
     configError.value = e instanceof Error ? e.message : String(e)
     showRequestError(message, null, e, t('plugin.messages.configComponentLoadFailed'))
   } finally {
-    configLoading.value = false
+    if (isCurrent()) configLoading.value = false
   }
 }
 
@@ -77,6 +86,7 @@ function componentProps(): Record<string, unknown> {
 watch(() => props.pluginId, () => { void loadConfig() }, { immediate: true })
 
 onBeforeUnmount(() => {
+  configRequestVersion++
   configComponent.value = null
 })
 

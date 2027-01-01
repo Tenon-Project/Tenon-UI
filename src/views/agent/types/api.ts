@@ -236,6 +236,8 @@ export interface AgentApiClient {
   readSessionShare:(shareId:string,token:string,afterSeq?:number)=>Promise<SharedSessionPage>
   getSession: (sessionId: string) => Promise<AgentSession>
   getWorkflow:(sessionId:string)=>Promise<AgentWorkflow>
+  steerChild:(sessionId:string,data:{subagent_id:string;request_id:string;content:string})=>Promise<{subagent_id:number;seq:number}>
+  steerRun:(sessionId:string,data:{run_id:string;request_id:string;content:string})=>Promise<{message_id:string;seq:number;run_id:string;content:string;created_at:string}>
   /** 跨会话搜索：标题匹配 + 消息内容命中片段，结果有界。 */
   searchSessions: (query: string, limit?: number) => Promise<AgentSearchResponse>
   createSession: (payload: AgentCreateSessionPayload) => Promise<AgentSession>

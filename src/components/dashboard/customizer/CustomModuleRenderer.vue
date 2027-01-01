@@ -80,6 +80,7 @@ export default defineComponent({
   data() {
     return {
       loading: true,
+      loadVersion: 0,
       component: null,
       error: '',
     }
@@ -92,8 +93,12 @@ export default defineComponent({
       },
     },
   },
+  beforeUnmount() {
+    ++this.loadVersion
+  },
   methods: {
     async loadComponent() {
+      const version = ++this.loadVersion
       this.loading = true
       this.error = ''
       const componentPath = this.definition?.entryFile
@@ -105,12 +110,15 @@ export default defineComponent({
       }
 
       try {
-        this.component = await loadCustomComponent(componentPath)
+        const component = await loadCustomComponent(componentPath)
+        if (version !== this.loadVersion) return
+        this.component = component
       } catch (e) {
+        if (version !== this.loadVersion) return
         this.component = null
         this.error = e?.message || String(e)
       } finally {
-        this.loading = false
+        if (version === this.loadVersion) this.loading = false
       }
     },
   },

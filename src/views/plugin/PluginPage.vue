@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, provide } from 'vue'
-import { useRoute } from 'vue-router'
+import { ref, computed, watch, onMounted, onUnmounted, provide } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { getPluginFrontendApi } from "@/shared/api/plugins"
 import {
@@ -17,6 +17,17 @@ import { markRaw } from 'vue'
 import { hasPermission, useSessionUserStore } from '@/shared/session/user'
 import { authenticationRevision, externalAuthenticationRevision } from '@/shared/auth/tokenStorage'
 import { createAuthorizationRevision } from '@/shared/plugin-sdk/pageNavigation'
+import {
+  getPendingPluginUpdate,
+  resolvePendingPluginUpdate,
+  createPluginLifecycleGuard,
+} from '@/shared/plugin-sdk/editGuard'
+import {
+  onPluginRevoked,
+  pluginRenderRevision,
+  reconcilePluginRuntimeState,
+  startPluginRuntimeSync,
+} from '@/shared/plugin-sdk/runtimeSync'
 import AppSkeleton from '@/components/common/AppSkeleton.vue'
 
 const DEFAULT_PAGE_ICON = 'mdi-puzzle-outline'
@@ -46,6 +57,7 @@ function unwrapResponseData<T>(res: any, fallback: T[]): T[] {
 }
 
 const route = useRoute()
+const router = useRouter()
 const user = useSessionUserStore()
 const authorizationRevision = createAuthorizationRevision(() => JSON.stringify([user.init, user.id, [...user.permissions].sort(), authenticationRevision.value]))
 const { t, te } = useI18n()
@@ -54,6 +66,50 @@ const loading = ref<boolean>(true)
 const components = ref<PluginComponent[]>([])
 const pluginId = ref<string | null>(null)
 const loadedComponents = ref<PluginComponent[]>([])
+const pendingUpdate = computed(() => (pluginId.value ? getPendingPluginUpdate(pluginId.value) : null))
+const updateBannerBusy = ref(false)
+const currentRenderRevision = computed(() => (pluginId.value ? (pluginRenderRevision[pluginId.value] || 0) : 0))
+let stopRevokedListener: (() => void) | null = null
+
+async function handlePendingUpdateAction(action: 'save_and_update' | 'discard_and_update' | 'cancel') {
+  if (!pluginId.value || updateBannerBusy.value) return
+  updateBannerBusy.value = true
+  try {
+    const res = await resolvePendingPluginUpdate(pluginId.value, action)
+    if (!res.applied && (res.reason === 'save_failed' || res.reason === 'save_handler_missing')) {
+      message.showError(null, '保存未成功，已保留当前页面与未保存输入')
+    } else if (!res.applied && res.reason === 'incompatible_api_blocked') {
+      message.showWarning(null, '新版接口不兼容，已阻止继续提交，请复制保留的输入快照后再切换新版')
+    }
+  } finally {
+    updateBannerBusy.value = false
+  }
+}
+
+function copyRecoverySnapshot() {
+  const snapshot = pendingUpdate.value?.recoverySnapshot
+  if (!snapshot || typeof navigator === 'undefined' || !navigator.clipboard) return
+  void navigator.clipboard.writeText(JSON.stringify(snapshot, null, 2)).then(() => {
+    message.showSuccess(null, '已复制未保存输入快照到剪贴板')
+  })
+}
+let editor: ReturnType<typeof createPluginLifecycleGuard> | undefined
+watch([pluginId, () => route.path], ([id], _, cleanup) => {
+  if (!id) return
+  const guard = createPluginLifecycleGuard(id)
+  editor = guard
+  cleanup(() => {
+    guard.dispose()
+    editor = undefined
+  })
+}, { flush: 'sync' })
+
+function markEdited(event: Event) {
+  if (event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable]')) {
+    editor?.reportDirty(true)
+  }
+}
+
 const pluginHttpClient = createPluginHttpClient()
 let loadRequestSeq = 0
 let authorizationInvalidated = false
@@ -155,16 +211,49 @@ async function loadComponents() {
 }
 
 onMounted(() => {
+  startPluginRuntimeSync()
   pluginId.value = route.params.pluginId as string
   if (pluginId.value) {
     loadComponents()
+    void reconcilePluginRuntimeState(false)
   }
+  stopRevokedListener = onPluginRevoked((ev) => {
+    const current = pluginId.value
+    if (!current) return
+    if (ev.pluginId && ev.pluginId !== current) return
+    loadRequestSeq++
+    authorizationInvalidated = true
+    components.value = []
+    loadedComponents.value = []
+    if (ev.reason === 'plugin_disabled' || ev.reason === 'plugin_uninstalled') {
+      message.showWarning(null, '当前插件已禁用或卸载，已退出受限页面')
+      void router.replace('/')
+      return
+    }
+    if (ev.reason === 'permission_revoked') {
+      void user.getUserInfo().then(() => {
+        void loadComponents()
+      })
+    }
+  })
+})
+
+onUnmounted(() => {
+  stopRevokedListener?.()
+  stopRevokedListener = null
 })
 
 watch([() => route.params.pluginId, () => route.path], ([val]) => {
   if (val) {
     pluginId.value = val as string
     loadComponents()
+    void reconcilePluginRuntimeState(false)
+  }
+})
+watch(currentRenderRevision, (next, prev) => {
+  if (next !== prev && pluginId.value && user.init) {
+    authorizationInvalidated = true
+    void loadComponents()
   }
 })
 watch(authorizationRevision, () => {
@@ -203,7 +292,67 @@ watch(externalAuthenticationRevision, async () => {
       </div>
     </header>
 
-    <div class="plugin-page__content">
+    <v-alert
+      v-if="pendingUpdate"
+      :type="pendingUpdate.incompatible ? 'error' : 'warning'"
+      variant="tonal"
+      class="mb-4"
+      density="comfortable"
+    >
+      <div class="d-flex flex-wrap align-center justify-space-between ga-2">
+        <div>
+          <template v-if="pendingUpdate.incompatible">
+            插件已发布不兼容新版本，已阻止继续提交；请先保存或复制输入快照后再切换新版。
+          </template>
+          <template v-else-if="pendingUpdate.awaitingSubmit">
+            插件有新版本就绪，正在等待当前提交完成，不会重复发送。
+          </template>
+          <template v-else-if="pendingUpdate.submitStatusUnknown">
+            当前提交状态尚未确认，请核对结果后再决定是否切换到新版本。
+          </template>
+          <template v-else>
+            插件已有新版本（{{ pendingUpdate.version || pendingUpdate.buildHash.slice(0, 8) }}），当前页面存在未保存输入。
+          </template>
+        </div>
+        <div class="d-flex align-center ga-2">
+          <v-btn
+            v-if="pendingUpdate.recoverySnapshot"
+            size="small"
+            variant="outlined"
+            @click="copyRecoverySnapshot"
+          >
+            复制输入快照
+          </v-btn>
+          <v-btn
+            v-if="!pendingUpdate.incompatible && !pendingUpdate.awaitingSubmit"
+            size="small"
+            color="primary"
+            :loading="updateBannerBusy"
+            @click="handlePendingUpdateAction('save_and_update')"
+          >
+            保存并更新
+          </v-btn>
+          <v-btn
+            v-if="!pendingUpdate.awaitingSubmit"
+            size="small"
+            variant="outlined"
+            :loading="updateBannerBusy"
+            @click="handlePendingUpdateAction('discard_and_update')"
+          >
+            放弃更改并更新
+          </v-btn>
+          <v-btn
+            size="small"
+            variant="text"
+            @click="handlePendingUpdateAction('cancel')"
+          >
+            稍后
+          </v-btn>
+        </div>
+      </div>
+    </v-alert>
+
+    <div class="plugin-page__content" @input.capture="markEdited" @change.capture="markEdited">
       <div v-if="loading" class="py-4" role="status">
         <AppSkeleton variant="detail" />
       </div>

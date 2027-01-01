@@ -53,7 +53,7 @@ function hasAnyStyle(s: StyleState): boolean {
 }
 
 function applySgr(state: StyleState, rawParams: string): StyleState {
-  const next: StyleState = { ...state }
+  let next: StyleState = { ...state }
   const nums = rawParams
     ? rawParams.split(';').map((part) => (part === '' ? 0 : Number.parseInt(part, 10)))
     : [0]
@@ -62,7 +62,7 @@ function applySgr(state: StyleState, rawParams: string): StyleState {
     const code = nums[i]
     if (Number.isNaN(code)) continue
     if (code === 0) {
-      return {}
+      next = {}
     } else if (code === 1) {
       next.bold = true
     } else if (code === 3) {
@@ -119,81 +119,72 @@ export interface ParsedAnsiLine {
  * 解析单行 ANSI SGR 样式与退格字符，过滤其余控制序列（OSC/光标移动/闪烁等）。
  */
 export function parseAnsiLine(input: string): ParsedAnsiLine {
+  if (!/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/.test(input)) return { text: input, styles: [] }
   let state: StyleState = {}
   const chars: string[] = []
   const charStyles: StyleState[] = []
+  let cursor = 0
+  let pendingCr = false
   let i = 0
   const len = input.length
-
-  while (i < len) {
-    const ch = input[i]
-    if (ch === '\x1b') {
-      const next = input[i + 1]
-      if (next === '[') {
-        let j = i + 2
-        while (j < len && j - i <= MAX_INCOMPLETE_SEQ_BYTES) {
-          const c = input.charCodeAt(j)
-          if (c >= 0x40 && c <= 0x7e) {
-            if (input[j] === 'm') {
-              state = applySgr(state, input.slice(i + 2, j))
-            }
-            i = j + 1
-            break
-          }
-          j += 1
-        }
-        if (j >= len || j - i > MAX_INCOMPLETE_SEQ_BYTES) {
-          // 未闭合或超限控制序列安全丢弃
-          i = j
-        }
-        continue
-      }
-      if (next === ']') {
-        let j = i + 2
-        while (j < len && j - i <= MAX_INCOMPLETE_SEQ_BYTES) {
-          if (input[j] === '\x07') {
-            j += 1
-            break
-          }
-          if (input[j] === '\x1b' && input[j + 1] === '\\') {
-            j += 2
-            break
-          }
-          j += 1
-        }
-        i = j
-        continue
-      }
-      i += 2
-      continue
-    }
-    if (ch === '\b') {
-      if (chars.length > 0) {
-        chars.pop()
-        charStyles.pop()
-      }
-      i += 1
-      continue
-    }
-    chars.push(ch)
-    charStyles.push(state)
-    i += 1
+  const segmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null
+  const control = /[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g
+  function write(text: string) {
+    if (pendingCr) { chars.length = 0; charStyles.length = 0; cursor = 0; pendingCr = false }
+    const parts = segmenter ? Array.from(segmenter.segment(text), item => item.segment) : Array.from(text)
+    for (const part of parts) { chars[cursor] = part; charStyles[cursor] = state; cursor++ }
   }
-
+  function controlEnd(from: number, bell: boolean): number {
+    for (let j = from; j < len; j++) {
+      if (input[j] === '\x9c' || (input[j] === '\x1b' && input[j + 1] === '\\')) return j + (input[j] === '\x1b' ? 2 : 1)
+      if (bell && input[j] === '\x07') return j + 1
+    }
+    return len
+  }
+  while (i < len) {
+    control.lastIndex = i
+    const nextControl = control.exec(input)?.index ?? len
+    if (nextControl > i) { write(input.slice(i, nextControl)); i = nextControl; continue }
+    const ch = input[i]
+    const following = input[i + 1]
+    if (ch === '\x1b' || ch === '\x9b') {
+      if (ch === '\x9b' || following === '[') {
+        const from = i + (ch === '\x9b' ? 1 : 2)
+        let j = from
+        while (j < len) {
+          const c = input.charCodeAt(j)
+          if (c >= 0x40 && c <= 0x7e) break
+          j++
+        }
+        if (j < len && j - from <= MAX_INCOMPLETE_SEQ_BYTES && input[j] === 'm' && /^[0-9;]*$/.test(input.slice(from, j))) state = applySgr(state, input.slice(from, j))
+        i = j < len ? j + 1 : len
+        continue
+      }
+      if ([']','P','X','^','_'].includes(following || '')) { i = controlEnd(i + 2, following === ']'); continue }
+      let j = i + 1
+      while (j < len && input.charCodeAt(j) >= 0x20 && input.charCodeAt(j) <= 0x2f) j++
+      i = j < len ? j + 1 : len
+      continue
+    }
+    if (['\x90','\x98','\x9d','\x9e','\x9f'].includes(ch)) { i = controlEnd(i + 1, ch === '\x9d'); continue }
+    if (ch === '\b') { if (!pendingCr) cursor = Math.max(0, cursor - 1) }
+    else if (ch === '\r') { cursor = 0; pendingCr = true }
+    else if (ch === '\t') write(ch)
+    i++
+  }
   const text = chars.join('')
   const spans: TextStyleSpan[] = []
   let pos = 0
+  let utf16 = 0
   while (pos < charStyles.length) {
     const st = charStyles[pos]
     let end = pos + 1
-    while (end < charStyles.length && sameStyle(st, charStyles[end])) {
-      end += 1
-    }
+    while (end < charStyles.length && sameStyle(st, charStyles[end])) end++
+    const begin = utf16
+    for (let k = pos; k < end; k++) utf16 += chars[k].length
     if (hasAnyStyle(st)) {
-      spans.push({ start: pos, end, ...st })
-      if (spans.length > MAX_SPANS_PER_SEGMENT) {
-        return { text, styles: [] }
-      }
+      spans.push({ start: begin, end: utf16, ...st })
+      if (spans.length > MAX_SPANS_PER_SEGMENT) return { text, styles: [] }
     }
     pos = end
   }

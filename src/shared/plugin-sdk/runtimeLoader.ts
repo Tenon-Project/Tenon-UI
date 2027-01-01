@@ -1,5 +1,4 @@
 import axiosplus from "@/shared/api/http";
-import { loadModule } from "vue3-sfc-loader";
 import * as vueModule from "vue";
 import { apiPluginsPath } from "@/shared/api/paths";
 import { DEFAULT_LOCALE, i18n, LOCALE_CHANGED_EVENT, normalizeLocale } from "@/i18n";
@@ -20,6 +19,21 @@ import { hasPermission as hasSessionPermission, type PermissionInput } from '@/s
 import { ref } from 'vue'
 import { invalidatePluginPageNavigation } from '@/shared/plugin-sdk/pageNavigation'
 import { tokenStorage } from '@/shared/auth/tokenStorage'
+import {
+  clearPrebuiltPluginCache,
+  executePrebuiltEntry,
+  fetchPrebuiltManifest,
+  isStrictPrebuiltMode,
+  loadPrebuiltPluginI18n,
+} from './prebuiltLoader'
+import { registerPluginCleanup, setPluginUnloadBridge } from './runtimeSync'
+
+const externalUnloadHooks = new Set<(pluginId: string) => void>()
+
+export function registerPluginUnloadHook(hook: (pluginId: string) => void): () => void {
+  externalUnloadHooks.add(hook)
+  return () => externalUnloadHooks.delete(hook)
+}
 
 /** 插件 i18n 消息合并版本号：每次成功合并后递增，宿主 UI（侧边栏等）以此为依赖重算插件菜单标题。 */
 export const pluginI18nRevision = ref(0)
@@ -531,8 +545,17 @@ export function unloadPluginFrontend(pluginId: string) {
       delete loadedComponentRefs[key]
     }
   }
+  clearPrebuiltPluginCache(pluginId)
+  for (const hook of externalUnloadHooks) {
+    try {
+      hook(pluginId)
+    } catch {
+      // 忽略单个卸载钩子异常
+    }
+  }
   invalidatePluginComponentsCatalog()
 }
+setPluginUnloadBridge(unloadPluginFrontend)
 
 function createSfcStyleInjector(pluginId: string, entryFileName: string) {
   const scopedChunkCounts: Record<string, number> = {};
@@ -699,8 +722,6 @@ export async function preloadPluginMenuI18n(items: readonly ComponentMeta[]): Pr
 }
 
 async function loadPluginVueComponentUncached(pluginId: string, fileName: string, componentMeta: ComponentMeta = {}) {
-  await loadPluginI18n(pluginId, optionalMetaList(componentMeta, "i18n_locales", "i18nLocales"));
-  await injectComponentAssets(pluginId, componentMeta);
   const pluginHttpClient = createPluginHttpClient({ pluginId });
   const pluginSDK = createPluginSDK({
     pluginId,
@@ -710,8 +731,6 @@ async function loadPluginVueComponentUncached(pluginId: string, fileName: string
     hasPermission: (permission) => pluginFrontendHost.hasPermission(permission as PermissionInput),
     i18n: (key, params) => {
       try {
-        // 合并版本号作为渲染依赖：会话内语言包补合并完成后递增，
-        // 触发正在渲染的插件页面重算，让页面跟随宿主切换到新语言。
         void pluginI18nRevision.value
         return i18n.global.t(key, params as any)
       } catch {
@@ -721,7 +740,17 @@ async function loadPluginVueComponentUncached(pluginId: string, fileName: string
   })
   const pluginRealtimeClient = {
     closeWebSocket: closeRealtimeWebSocket,
-    createWebSocket: createRealtimeWebSocket,
+    async createWebSocket(...args: Parameters<typeof createRealtimeWebSocket>) {
+      const ws = await createRealtimeWebSocket(...args)
+      registerPluginCleanup(pluginId, () => {
+        try {
+          if (typeof (ws as any)?.close === 'function') (ws as any).close()
+        } catch {
+          // 忽略关闭异常
+        }
+      })
+      return ws
+    },
     getWebSocketBaseUrl: getRealtimeWebSocketBaseUrl,
     getPluginWebSocketUrl(path = '') {
       const cleanPath = String(path || '').replace(/^\/+/, '')
@@ -731,48 +760,98 @@ async function loadPluginVueComponentUncached(pluginId: string, fileName: string
     withWsTicket: withRealtimeWsTicket,
     withDownloadTicket: withRealtimeDownloadTicket,
   };
-  const moduleCache = await buildModuleCache(
-    pluginHttpClient,
-    pluginSDK,
-    metaList(componentMeta, "frontend_dependencies", "frontendDependencies"),
-  );
 
-  const component = await loadModule(`./${fileName}`, {
-    moduleCache,
-    async getFile(url: string) {
-      const runtimePath = resolvePluginRuntimePath(pluginId, url);
-      const candidates = pluginRuntimePathCandidates(runtimePath);
-      let lastError: any = null;
-      let lastFetchUrl = "";
-      try {
-        for (const candidate of candidates) {
-          const fetchUrl = withPluginStaticAuthUrl(resolvePluginRuntimeUrl(pluginId, candidate));
-          lastFetchUrl = fetchUrl;
-          try {
-            return await loadPluginStaticText(
-              pluginId,
-              candidate,
-              metaString(componentMeta, "frontend_version", "frontendVersion"),
-            );
-          } catch (error) {
-            lastError = error;
-          }
-        }
-      } catch (error: any) {
-        lastError = error;
+  // 1. 优先尝试加载经服务端完整性校验的预编译产物（生产环境强制，禁止回退源码编译）
+  const expectedBuildHash = metaString(componentMeta, "frontend_build_hash" as any, "frontendBuildHash" as any)
+  const strictPrebuilt = isStrictPrebuiltMode()
+  let prebuiltManifest = null
+  try {
+    if (strictPrebuilt || expectedBuildHash) prebuiltManifest = await fetchPrebuiltManifest(pluginId, expectedBuildHash)
+  } catch (err: any) {
+    if (strictPrebuilt || err?.code === 'PLUGIN_FRONTEND_NOT_BUILT') {
+      throw err
+    }
+  }
+
+  let component: unknown
+  if (prebuiltManifest && prebuiltManifest.prebuilt !== false && prebuiltManifest.entries) {
+    const normalizedEntry = normalizePluginAssetPath(fileName)
+    const entryMeta = prebuiltManifest.entries[normalizedEntry]
+    const extraDeps = new Set<string>([
+      ...metaList(componentMeta, "frontend_dependencies", "frontendDependencies"),
+      ...((entryMeta?.externals || []).filter((dep) => dep in hostModuleLoaders)),
+    ])
+    const moduleCache = await buildModuleCache(pluginHttpClient, pluginSDK, [...extraDeps])
+    const currentLocale = normalizeLocale((i18n.global.locale as any)?.value ?? String(i18n.global.locale))
+    const i18nBundles = await loadPrebuiltPluginI18n(
+      pluginId,
+      prebuiltManifest,
+      [...new Set([DEFAULT_LOCALE, currentLocale])],
+    )
+    if (i18nBundles.length > 0) {
+      for (const bundle of i18nBundles) {
+        i18n.global.mergeLocaleMessage(bundle.locale, bundle.messages as any)
       }
-      const messageText = lastError?.message || lastError;
-      console.error(`[plugin-loader][getFile] ${pluginId}/${fileName}`, { url, fetchUrl: lastFetchUrl, message: messageText });
-      throw new Error(`插件 ${pluginId} 资源 ${fileName} 加载失败: ${messageText}`);
-    },
-    addStyle: createSfcStyleInjector(pluginId, fileName),
-    handleModule(type: string, getContentData: (asBinary: boolean) => Promise<string | ArrayBuffer>, path: unknown) {
-      return handleRuntimeModule(pluginId, type, getContentData, path);
-    },
-    log(type: string, ...args: any[]) {
-      console.log(`[sfc-loader][${type}]`, ...args);
-    },
-  });
+      pluginI18nRevision.value += 1
+    }
+    component = await executePrebuiltEntry(
+      pluginId,
+      normalizedEntry,
+      prebuiltManifest,
+      moduleCache,
+      metaList(componentMeta, "styles", "styles"),
+    )
+  } else {
+    if (import.meta.env.PROD || strictPrebuilt || prebuiltManifest?.production_strict) {
+      const reason = prebuiltManifest?.error || '生产环境禁止回退到浏览器端源码编译，请先完成插件前端预编译'
+      throw new Error(`插件 ${pluginId} 前端不可用: ${reason}`)
+    }
+    // 仅开发调试模式按需动态导入 vue3-sfc-loader 回退源码编译
+    await loadPluginI18n(pluginId, optionalMetaList(componentMeta, "i18n_locales", "i18nLocales"));
+    await injectComponentAssets(pluginId, componentMeta);
+    const moduleCache = await buildModuleCache(
+      pluginHttpClient,
+      pluginSDK,
+      metaList(componentMeta, "frontend_dependencies", "frontendDependencies"),
+    );
+    const { loadModule } = await import("vue3-sfc-loader");
+    component = await loadModule(`./${fileName}`, {
+      moduleCache,
+      async getFile(url: string) {
+        const runtimePath = resolvePluginRuntimePath(pluginId, url);
+        const candidates = pluginRuntimePathCandidates(runtimePath);
+        let lastError: any = null;
+        let lastFetchUrl = "";
+        try {
+          for (const candidate of candidates) {
+            const fetchUrl = withPluginStaticAuthUrl(resolvePluginRuntimeUrl(pluginId, candidate));
+            lastFetchUrl = fetchUrl;
+            try {
+              return await loadPluginStaticText(
+                pluginId,
+                candidate,
+                metaString(componentMeta, "frontend_version", "frontendVersion"),
+              );
+            } catch (error) {
+              lastError = error;
+            }
+          }
+        } catch (error: any) {
+          lastError = error;
+        }
+        const messageText = lastError?.message || lastError;
+        console.error(`[plugin-loader][getFile] ${pluginId}/${fileName}`, { url, fetchUrl: lastFetchUrl, message: messageText });
+        throw new Error(`插件 ${pluginId} 资源 ${fileName} 加载失败: ${messageText}`);
+      },
+      addStyle: createSfcStyleInjector(pluginId, fileName),
+      handleModule(type: string, getContentData: (asBinary: boolean) => Promise<string | ArrayBuffer>, path: unknown) {
+        return handleRuntimeModule(pluginId, type, getContentData, path);
+      },
+      log(type: string, ...args: any[]) {
+        console.log(`[sfc-loader][${type}]`, ...args);
+      },
+    });
+  }
 
   return vueModule.defineComponent({
     name: `PluginRuntimeWrapper_${pluginId}_${fileName.replace(/[^A-Za-z0-9_]/g, '_')}`,

@@ -6,7 +6,8 @@ import { releaseBrowserPushForLogout } from "@/shared/notifications/browserPush"
 import { getInfoApi } from "@/shared/api/users";
 import i18n from "@/i18n";
 import { getApiMessage } from "@/scripts/utils/apiMessage";
-import { tokenStorage } from "@/shared/auth/tokenStorage";
+import { authenticationRevision, tokenStorage } from "@/shared/auth/tokenStorage";
+import { CanceledError } from "axios";
 import type { LoginPayload } from "@/types/auth";
 import type { UserGroupBrief, UserProfile } from "@/types/user";
 import type { PermissionContexts, UserPermissionSnapshot } from "@/types/permission";
@@ -211,15 +212,20 @@ export const useUserStore = defineStore('UserInfo', {
           reject()
           return
         }
-        releaseBrowserPushForLogout().catch(() => undefined).then(() => logoutApi()).then(() => {
+        const session = tokenStorage.getSessionId(), revision = authenticationRevision.value
+        const isCurrent = () => session === tokenStorage.getSessionId() && revision === authenticationRevision.value
+        const complete = () => {
+          if (!tokenStorage.clearIfCurrent(session, revision)) { reject(new CanceledError('Authentication session changed')); return }
           this.$reset()
-          tokenStorage.clear()
           resolve()
-        }).catch(err => {
+        }
+        releaseBrowserPushForLogout().catch(() => undefined).then(() => {
+          if (!isCurrent()) throw new CanceledError('Authentication session changed')
+          return logoutApi()
+        }).then(complete).catch(err => {
+          if (!isCurrent()) { reject(new CanceledError('Authentication session changed')); return }
           if (err.response?.status === 401 || err.response?.status === 403) {
-            this.$reset()
-            tokenStorage.clear()
-            resolve()
+            complete()
           } else {
             console.error(err)
             message.showApiErrorMsg(this, err)
@@ -229,6 +235,7 @@ export const useUserStore = defineStore('UserInfo', {
       })
     },
     async login_status() {
+      if (!tokenStorage.getAccess()) await tokenStorage.resumeSharedSession()
       const token = tokenStorage.getAccess()
       if (!token) { tokenStorage.setLoginStatus("false"); return false }
       const cached = tokenStorage.getLoginStatus()

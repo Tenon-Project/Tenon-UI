@@ -72,7 +72,7 @@
           {{ error }}
         </v-alert>
 
-        <template v-else-if="detail && activity && metrics">
+        <template v-else-if="modelValue && detail && activity && metrics">
           <div class="llm-detail-metrics-grid">
             <div class="llm-metric-tile">
               <div class="llm-metric-tile__label">{{ tr('agent.config.audit.metricDuration', '总耗时与首字延迟') }}</div>
@@ -171,8 +171,9 @@
               </v-alert>
               <LlmAuditTranscript
                 v-if="hasAnyBody"
-                :request-blocks="detail.request_body"
-                :response-blocks="detail.response_body"
+                :key="bodyResourceKey"
+                :request-blocks="authorizedRequestBody"
+                :response-blocks="authorizedResponseBody"
               />
             </template>
 
@@ -206,7 +207,15 @@
                       {{ copiedKey === 'reqJson' ? tr('agent.config.audit.copied', '已复制') : tr('agent.config.audit.copy', '复制') }}
                     </v-btn>
                   </div>
-                  <pre v-if="requestPayloadText" class="llm-payload__pre">{{ requestPayloadText }}</pre>
+                  <SnapshotLogViewer
+                    v-if="requestPayloadText"
+                    class="llm-payload__viewer"
+                    :resource-key="JSON.stringify([bodyResourceKey, 'request', prettyPayload])"
+                    :text="requestPayloadText"
+                    :history="requestHistory"
+                    :follow-on-open="false"
+                    stream="request"
+                  />
                   <div v-else class="llm-payload__empty">
                     {{ sideEmptyHint(detail.request_body_status) }}
                   </div>
@@ -227,7 +236,15 @@
                       {{ copiedKey === 'respJson' ? tr('agent.config.audit.copied', '已复制') : tr('agent.config.audit.copy', '复制') }}
                     </v-btn>
                   </div>
-                  <pre v-if="responsePayloadText" class="llm-payload__pre">{{ responsePayloadText }}</pre>
+                  <SnapshotLogViewer
+                    v-if="responsePayloadText"
+                    class="llm-payload__viewer"
+                    :resource-key="JSON.stringify([bodyResourceKey, 'response', prettyPayload])"
+                    :text="responsePayloadText"
+                    :history="responseHistory"
+                    :follow-on-open="false"
+                    stream="response"
+                  />
                   <div v-else class="llm-payload__empty">
                     {{ sideEmptyHint(detail.response_body_status) }}
                   </div>
@@ -450,6 +467,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import SnapshotLogViewer from '@/components/common/logViewer/SnapshotLogViewer.vue'
+import type { HistoryStatus } from '@/components/common/logViewer/types'
 import type { AgentAuditBodyStatus, AgentAuditConversationDetail } from '../services/agentConfigApi'
 import {
   computePhaseShare,
@@ -465,6 +484,7 @@ import LlmAuditTranscript from './LlmAuditTranscript.vue'
 const props = defineProps<{
   modelValue: boolean
   detail: AgentAuditConversationDetail | null
+  resourceScope: string
   loading: boolean
   error: string
 }>()
@@ -490,15 +510,19 @@ const activity = computed(() => props.detail?.activity ?? null)
 const metrics = computed(() => (activity.value ? computePhaseShare(activity.value) : null))
 const requestIdentifier = computed(() => props.detail?.audit?.request_id || (activity.value ? `#${activity.value.id}` : ''))
 
-const hasAnyBody = computed(() => {
-  if (!props.detail) return false
-  return props.detail.request_body.length > 0 || props.detail.response_body.length > 0
-})
+const bodyResourceKey = computed(() => JSON.stringify([props.resourceScope, activity.value?.id]))
+const authorizedRequestBody = computed(() => props.modelValue && !props.loading && !props.error && props.detail?.request_body_status === 'ok' ? props.detail.request_body : [])
+const authorizedResponseBody = computed(() => props.modelValue && !props.loading && !props.error && props.detail?.response_body_status === 'ok' ? props.detail.response_body : [])
 
-const hasBothSides = computed(() => {
-  if (!props.detail) return false
-  return props.detail.request_body.length > 0 && props.detail.response_body.length > 0
-})
+const hasAnyBody = computed(() => authorizedRequestBody.value.length > 0 || authorizedResponseBody.value.length > 0)
+const hasBothSides = computed(() => authorizedRequestBody.value.length > 0 && authorizedResponseBody.value.length > 0)
+
+const requestHistory = computed<HistoryStatus>(() =>
+  props.detail?.audit.complete && authorizedRequestBody.value.length === props.detail.audit.request_blocks.length ? 'full' : 'incomplete',
+)
+const responseHistory = computed<HistoryStatus>(() =>
+  props.detail?.audit.complete && authorizedResponseBody.value.length === props.detail.audit.response_blocks.length ? 'full' : 'incomplete',
+)
 
 const missingBodyHint = computed(() => {
   if (!props.detail) return ''
@@ -513,22 +537,17 @@ const missingBodyHint = computed(() => {
 
 const missingSideSummary = computed(() => {
   if (!props.detail) return ''
-  if (!props.detail.request_body.length) {
+  if (!authorizedRequestBody.value.length) {
     return `${tr('agent.config.audit.requestPayload', '请求报文')}: ${sideEmptyHint(props.detail.request_body_status)}`
   }
   return `${tr('agent.config.audit.responsePayload', '响应报文')}: ${sideEmptyHint(props.detail.response_body_status)}`
 })
 
-const requestPayloadText = computed(() =>
-  props.detail ? formatAuditPayload(props.detail.request_body, prettyPayload.value) : '',
-)
-
-const responsePayloadText = computed(() =>
-  props.detail ? formatAuditPayload(props.detail.response_body, prettyPayload.value) : '',
-)
+const requestPayloadText = computed(() => formatAuditPayload(authorizedRequestBody.value, prettyPayload.value))
+const responsePayloadText = computed(() => formatAuditPayload(authorizedResponseBody.value, prettyPayload.value))
 
 watch(
-  () => props.detail?.activity?.id,
+  bodyResourceKey,
   () => {
     activeTab.value = 'transcript'
   },
@@ -765,14 +784,9 @@ async function copyString(key: string, text: string) {
   flex: 1;
 }
 
-.llm-payload__pre {
-  margin: 0;
-  padding: 12px 14px;
-  max-height: 50dvh;
-  overflow: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+.llm-payload__viewer {
+  height: 50dvh;
+  min-width: 0;
 }
 
 .llm-payload__empty {

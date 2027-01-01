@@ -34,3 +34,5 @@ pnpm-debug.log*
 
 # i18n 编译缓存（由工具生成，源码只引用 .ts 词条文件）
 /src/i18n/locales/*.compiled.cjs
+/pnpm-lock.yaml
+/pnpm-workspace.yaml

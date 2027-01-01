@@ -523,13 +523,15 @@ export async function createAgentExtensionInstall(
  *
  * @param apiBase 接口前缀。
  * @param fallbackMessage 失败兜底文案。
+ * @param signal 可中止的查询信号。
  * @returns 任务记录列表。
  */
 export async function listAgentExtensionInstalls(
   apiBase: string,
   fallbackMessage: string,
+  signal?: AbortSignal,
 ): Promise<AgentExtensionInstallRecord[]> {
-  const response = await http.get<unknown>(`${base(apiBase)}/extension-installs`)
+  const response = await http.get<unknown>(`${base(apiBase)}/extension-installs`, { signal })
   const data = unwrapEnvelope<{ list?: AgentExtensionInstallRecord[] }>(response.data, fallbackMessage)
   return Array.isArray(data.list) ? data.list : []
 }
@@ -882,6 +884,27 @@ export interface AgentUserPreferences {
 export async function getAgentUserPreferences(apiBase: string): Promise<AgentUserPreferences> {
   const response = await http.get<unknown>(`${base(apiBase)}/user-preferences`)
   return unwrapEnvelope<AgentUserPreferences>(response.data, '')
+}
+
+export interface McpDiscovery {
+  job_id: string
+  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
+  tools: Array<{ name: string; description: string; input_schema: Record<string, unknown> }>
+  error: string
+}
+
+export async function discoverMcpTools(apiBase: string, serverId: number, version: number, fallback: string) {
+  const response = await http.post<unknown>(`${base(apiBase)}/mcp/servers/${serverId}/discovery`, {
+    expected_version: version, request_id: crypto.randomUUID(),
+  })
+  return unwrapEnvelope<McpDiscovery>(response.data, fallback)
+}
+
+export async function readMcpDiscovery(apiBase: string, serverId: number, jobId: string, signal: AbortSignal, fallback: string) {
+  const response = await http.get<unknown>(`${base(apiBase)}/mcp/servers/${serverId}/discovery`, {
+    params: { job_id: jobId }, signal,
+  })
+  return unwrapEnvelope<McpDiscovery>(response.data, fallback)
 }
 
 /**

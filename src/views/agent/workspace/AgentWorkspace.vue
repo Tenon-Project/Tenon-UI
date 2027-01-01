@@ -53,6 +53,7 @@
       @allow-session="handleAllowSession"
       @tool-action="handleToolAction"
       @edit-message="handleEditMessage"
+      @queued-steer="handleQueuedSteer"
       @queued-send="handleQueuedSend"
       @queued-remove="handleQueuedRemove"
       @queued-move="handleQueuedMove"
@@ -61,10 +62,13 @@
     >
       <template #context>
         <AssistantWorkbench
+          :key="store.activeSessionId || 'empty'"
+          :steer-child="handleChildSteer"
           :workflow="workflow"
           :workflow-loading="workflowLoading"
           :workflow-error="workflowError"
           @retry-workflow="loadWorkflow"
+          @resume-run="handleResumeRun"
           :events="store.activeEvents"
           :approval-entries="approvalEntries"
           :inspected-task="inspectedTask"
@@ -454,7 +458,7 @@ async function handleSend(payload: AgentQueuedMessagePayload) {
 
 async function sendQueuedMessage() {
   const sessionId = store.activeSessionId
-  if (!sessionId || store.isBusy || !store.canAutoConsumeQueue(sessionId) || store.activeConnection !== 'open') return false
+  if (!sessionId || steering.has(sessionId) || store.isBusy || !store.canAutoConsumeQueue(sessionId) || store.activeConnection !== 'open') return false
   const queued = store.shiftNextQueuedMessage(sessionId)
   if (!queued) return false
   const sent = await sendMessagePayload(queued)
@@ -465,6 +469,45 @@ async function sendQueuedMessage() {
 function handleStop() {
   if (store.activeSessionId) store.pauseQueueAutoConsume(store.activeSessionId)
   agentWs.abort()
+}
+
+function handleResumeRun(runId: string) {
+  const sessionId = store.activeSessionId
+  if (!sessionId || store.isBusy || workflow.value?.session_id !== sessionId || workflow.value.interrupted_run_id !== runId) return
+  if (agentWs.resumeRun(sessionId, runId)) workflow.value.interrupted_run_id = null
+  else notifyToolAction(t('agent.assistantUi.resumeFailed'), 'error')
+}
+
+const steering = new Set<string>()
+
+async function handleChildSteer(subagent_id:string,content:string,request_id:string) {
+  const session=store.activeSessionId
+  if (!session) return false
+  try {
+    const receipt=await api.steerChild(session,{subagent_id,content,request_id})
+    return String(receipt.subagent_id)===subagent_id
+  } catch {
+    if (store.activeSessionId===session) void loadWorkflow()
+    return false
+  }
+}
+
+async function handleQueuedSteer(id:string) {
+  const sessionId=store.activeSessionId
+  const item=store.activeQueuedMessages.find(message=>message.id===id)
+  const runId=sessionId && store.runStateBySession[sessionId]?.runId
+  if(!sessionId || !runId || !item || item.attachments.length || steering.has(sessionId)) return
+  steering.add(sessionId)
+  try {
+    const receipt=await api.steerRun(sessionId,{run_id:runId,request_id:id,content:item.content})
+    store.removeQueuedMessageFromSession(sessionId,id)
+    store.addLocalUserMessage(sessionId,receipt.content)
+  } catch {
+    notifyToolAction(t('agent.assistantUi.steerFailed'),'error')
+  } finally {
+    steering.delete(sessionId)
+    if(sessionId===store.activeSessionId && !store.isBusy) void sendQueuedMessage()
+  }
 }
 
 function handleQueuedSend(id: string) {

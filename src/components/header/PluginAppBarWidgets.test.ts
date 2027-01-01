@@ -35,6 +35,8 @@ vi.mock('vue3-eventbus', () => ({
 }))
 
 import PluginAppBarWidgets from './PluginAppBarWidgets.vue'
+import bus from 'vue3-eventbus'
+import busConstant from '@/scripts/constant/bus_constant'
 
 describe('PluginAppBarWidgets', () => {
   it('loads permitted dynamic app_bar plugin components on mount', async () => {
@@ -63,4 +65,28 @@ describe('PluginAppBarWidgets', () => {
     )
     expect(wrapper.find('.custom-widget').exists()).toBe(true)
   })
+
+  it('does not restore an unloaded plugin from an older component request', async () => {
+    const widget = {
+      plugin_id: 'example-plugin',
+      component_name: 'CustomWidget',
+      component_type: 'app_bar',
+      entry_file: 'CustomWidget.vue',
+    }
+    let resolveOld!: (value: unknown) => void
+    mocks.listPluginFrontendComponents.mockResolvedValueOnce([widget]).mockResolvedValueOnce([])
+    mocks.hasPermission.mockReturnValue(true)
+    mocks.loadPluginVueComponent.mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve }))
+    const wrapper = mount(PluginAppBarWidgets)
+    await flushPromises()
+    const update = vi.mocked(bus.on).mock.calls.filter((call: unknown[]) => call[0] === busConstant.UPDATE_PLUGIN_MENU).at(-1)?.[1]
+    expect(update).toBeDefined()
+    update!()
+    await flushPromises()
+    resolveOld(defineComponent({ setup: () => () => h('button', { class: 'stale-widget' }, 'stale') }))
+    await flushPromises()
+    expect(wrapper.find('.stale-widget').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
 })

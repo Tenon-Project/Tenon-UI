@@ -79,7 +79,7 @@ describe('ExecutionStrategyPanel', () => {
     await wrapper.find('.switch').setValue(true)
     const emitted = wrapper.emitted('update:modelValue')
     expect(emitted).toBeTruthy()
-    const payload = emitted!.at(-1)![0] as Record<string, unknown>
+    const payload = emitted!.at(-1)![0]
     expect(Object.keys(payload).sort()).toEqual([
       'batch_size',
       'canary_count',

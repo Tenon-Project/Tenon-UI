@@ -14,10 +14,10 @@ import '@/styles/surfaces.scss'
 import '@/styles/dashboard-modules.scss'
 import { initMotionPreference } from '@/shared/motion/preference'
 
-import {createApp} from 'vue'
+import {createApp, watch} from 'vue'
 import {useUserStore} from "@/store/userInfo";
 import {useWebsiteSettingStore} from "@/store/webSiteSetting";
-import { tokenStorage } from "@/shared/auth/tokenStorage";
+import { externalAuthenticationRevision, tokenStorage } from "@/shared/auth/tokenStorage";
 
 const app = createApp(App)
 initMotionPreference()
@@ -32,11 +32,16 @@ app.config.globalProperties.$user = userStore
 app.config.globalProperties.$web_config = web_config
 app.config.globalProperties.$default_title = "Tenon"
 
-if (tokenStorage.getAccess()) {
-  userStore.getUserInfo().catch((error) => {
-    console.error('Failed to initialize user info:', error)
-  })
-}
+watch(externalAuthenticationRevision, () => {
+  if (!userStore.init && !userStore.id) return
+  // Reset account-specific state before loading the same URL in a new session.
+  userStore.$reset()
+  window.location.reload()
+}, { flush: 'sync' })
+
+void tokenStorage.resumeSharedSession().then(() => {
+  if (tokenStorage.getAccess()) return userStore.getUserInfo()
+}).catch((error) => console.error('Failed to initialize user info:', error))
 web_config.updateServerConfig(true).then(() => {
   if (web_config.serverConfig.init && web_config.serverConfig.webSite_name) {
     app.config.globalProperties.$default_title = web_config.serverConfig.webSite_name

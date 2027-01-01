@@ -6,11 +6,7 @@ import { apiAuditPath } from "@/shared/api/paths";
 const terminalRecordPath = (path = '') => apiAuditPath(`/terminal-records${path.startsWith('/') ? path : path ? `/${path}` : ''}`)
 
 function load_node_list(): Promise<TerminalNodeItem[]> {
-  return new Promise((resolve) => {
-    axios.get(terminalRecordPath('/nodes')).then(res => {
-      resolve(res.data)
-    })
-  })
+  return axios.get(terminalRecordPath('/nodes')).then(res => res.data)
 }
 
 function load_node_terminal_user_list(node_uuid: string) {

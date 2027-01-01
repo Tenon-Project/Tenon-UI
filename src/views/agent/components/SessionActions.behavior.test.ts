@@ -42,7 +42,7 @@ describe('会话动作确认与重试',()=>{
     wrapper.unmount()
   })
   it('分享重试沿用请求标识，复制链接将凭证放在片段',async()=>{
-    const share={id:'public-share-id',token:'private-signature-token',expires_at:'2027-01-01T00:00:00Z',created_at:'2026-11-14T00:00:00Z',revoked:false,title:'原会话'}
+    const share={id:'public-share-id',token:'private-signature-token',expires_at:new Date(Date.now()+7*86400000).toISOString(),created_at:new Date().toISOString(),revoked:false,title:'原会话'}
     api.createSessionShare.mockRejectedValueOnce(new Error('response lost')).mockResolvedValueOnce(share)
     const copy=vi.fn().mockResolvedValue(undefined)
     vi.spyOn(navigator,'clipboard','get').mockReturnValue({writeText:copy} as unknown as Clipboard)

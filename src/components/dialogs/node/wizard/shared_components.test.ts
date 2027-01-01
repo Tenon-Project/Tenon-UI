@@ -73,7 +73,7 @@ describe('SafeConfigSelector', () => {
     await wrapper.get('[data-testid="safe-preset-docker_host"]').trigger('click')
     const emitted = wrapper.emitted('update:modelValue')
     expect(emitted).toBeTruthy()
-    expect((emitted?.[0]?.[0] as Record<string, unknown>).docker_manager).toBe(true)
+    expect(emitted?.[0]?.[0]?.docker_manager).toBe(true)
     expect(wrapper.emitted('preset-change')?.[0]).toEqual(['docker_host'])
 
     await wrapper.get('[data-testid="safe-preset-custom"]').trigger('click')

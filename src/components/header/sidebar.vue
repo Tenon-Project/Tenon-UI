@@ -482,8 +482,8 @@ watch([activeLeafKey, menuSections], () => {
       >
         <v-divider v-if="sectionIndex > 0" class="rail-divider" />
         <template
-          v-for="item in section.items"
-          :key="item.key || item.name"
+          v-for="(item, itemIndex) in section.items"
+          :key="item.key || item.name || itemIndex"
         >
           <v-menu
             v-if="item.children && item.children.length > 1"
@@ -569,8 +569,8 @@ watch([activeLeafKey, menuSections], () => {
         </v-list-subheader>
 
         <template
-          v-for="item in section.items"
-          :key="item.key || item.name"
+          v-for="(item, itemIndex) in section.items"
+          :key="item.key || item.name || itemIndex"
         >
           <v-list-group
             v-if="item.children && item.children.length > 0"

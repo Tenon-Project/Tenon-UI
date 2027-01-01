@@ -27,6 +27,7 @@ const route = useRoute()
 const pluginAuditTabs = ref<PluginAuditTab[]>([])
 const pluginHttpClient = createPluginHttpClient()
 let pluginAuditUpdateHandler: (() => void) | null = null
+let loadSerial = 0
 
 // Agent 审计读取的是 Agent 会话与工具调用记录，只有具备 Agent 使用权限的
 // 用户才有意义；与 `/agent/settings` 的审计 tab 同一口径。
@@ -39,28 +40,32 @@ function pluginTabTitle(item: PluginAuditTab): string {
 }
 
 async function loadPluginAuditTabs() {
+  const serial = ++loadSerial
   try {
     // 共享清单缓存：audit_tab 与 sidebar/global/app_bar 复用同一份按 placement 分桶的请求。
     const items = (await listPluginFrontendComponents('audit_tab'))
       .filter((item) => item.component_type === 'audit_tab')
       .filter((item) => !!item.entry_file && hasPermission(item.required_permission))
 
+    if (serial !== loadSerial) return
     const loaded: PluginAuditTab[] = []
     for (const item of items) {
       try {
         const component = await loadPluginVueComponent(item.plugin_id!, item.entry_file!, item)
+        if (serial !== loadSerial) return
         loaded.push({
           ...item,
           value: `plugin:${item.plugin_id}:${item.component_name}`,
           component: markRaw(component),
         })
       } catch (error) {
+        if (serial !== loadSerial) return
         console.error(`加载插件审计页签 ${item.plugin_id}/${item.component_name} 失败:`, error)
       }
     }
-    pluginAuditTabs.value = loaded
+    if (serial === loadSerial) pluginAuditTabs.value = loaded
   } catch {
-    pluginAuditTabs.value = []
+    if (serial === loadSerial) pluginAuditTabs.value = []
   }
 }
 
@@ -79,6 +84,7 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  ++loadSerial
   if (pluginAuditUpdateHandler) bus.off(busConstant.UPDATE_PLUGIN_MENU, pluginAuditUpdateHandler)
 })
 </script>

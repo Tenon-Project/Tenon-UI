@@ -139,6 +139,8 @@ defineExpose({ refresh })
   <v-card class="node-patch-assessment" variant="tonal">
     <v-card-title class="d-flex align-center justify-space-between text-subtitle-1">
       <span>{{ $t('node.control.patchAssessment.title') }}</span>
+      <v-btn v-if="hasPermission('os_package_proxy.read')" size="x-small" variant="text" color="primary"
+        @click="router.push({path:'/admin/os-package-proxy',query:{node:props.nodeUuid}})">{{t('osRepo.advisory')}}</v-btn>
       <v-btn data-testid="manage-global-policies" size="x-small" variant="text" color="primary" append-icon="mdi-open-in-new" @click="goGlobalPolicies">
         {{ $t('node.control.patchAssessment.actions.manageGlobalBaselines') }}
       </v-btn>

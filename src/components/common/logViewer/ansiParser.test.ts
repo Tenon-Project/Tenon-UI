@@ -15,6 +15,16 @@ describe('ansiParser', () => {
     expect(res.text).toBe('ac')
   })
 
+  it('overwrites a grapheme, preserves untouched suffix and retains a trailing backspace', () => {
+    expect(parseAnsiLine('A😀中\b\bB').text).toBe('AB中')
+    expect(parseAnsiLine('a👩‍💻\b').text).toBe('a👩‍💻')
+    expect(parseAnsiLine('a👩‍💻\b新').text).toBe('a新')
+  })
+  it('resets combined SGR, normalizes CR and removes non-rendering control strings', () => {
+    const result = parseAnsiLine('stale\r\x1b[0;31m新\x1b[0m\x1bPprivate\x1b\\\x1b]52;private\x07OK')
+    expect(result.text).toBe('新OK')
+    expect(result.styles).toEqual([{ start: 0, end: 1, fg: '#cd3131' }])
+  })
   it('compares 64-bit decimal offsets using BigInt', () => {
     expect(compareOffsets('9', '10')).toBe(-1)
     expect(compareOffsets('9223372036854775807', '9223372036854775806')).toBe(1)

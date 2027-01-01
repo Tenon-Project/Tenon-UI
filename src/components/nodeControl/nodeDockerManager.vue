@@ -7,6 +7,7 @@
  */
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { authenticationRevision } from '@/shared/auth/tokenStorage'
 
 import format from '@/scripts/utils/format'
 import message from '@/scripts/utils/message'
@@ -118,6 +119,9 @@ const logsContent = ref<string>('')
 const logsLoading = ref<boolean>(false)
 const logsError = ref<string>('')
 const logsScope = ref<{ resource: 'container' | 'compose'; target: string }>({ resource: 'container', target: '' })
+const logsSnapshotVersion = ref(0)
+let activeLogsRequestId: string | null = null
+const logsResourceKey = computed(() => JSON.stringify([authenticationRevision.value, props.node_uuid, logsScope.value.resource, logsScope.value.target]))
 
 function isRecord(value: unknown): value is DockerPayload {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
@@ -142,7 +146,7 @@ function dispatchDockerRest(payload: Record<string, unknown>): boolean {
   void nodeDockerApi.dockerAction(props.node_uuid, resource, operation, body)
     .then((res) => {
       const pending = dockerSession.settle(requestId)
-      if (!pending) return
+      if (!pending || (pending.operation === 'logs' && requestId !== activeLogsRequestId)) return
       const envelope = isRecord(res?.data) ? (res.data as DockerRestPayload) : {}
       const outerOk = envelope.ok !== false
       const inner = isRecord(envelope.result) ? (envelope.result as DockerRestPayload) : undefined
@@ -162,8 +166,13 @@ function dispatchDockerRest(payload: Record<string, unknown>): boolean {
     })
     .catch((err: unknown) => {
       const pending = dockerSession.settle(requestId)
-      if (!pending) return
-      const errData = (err as { response?: { data?: Record<string, unknown> } })?.response?.data
+      if (!pending || (pending.operation === 'logs' && requestId !== activeLogsRequestId)) return
+      const response = (err as { response?: { data?: Record<string, unknown>; status?: number } })?.response
+      const errData = response?.data
+      if (pending.operation === 'logs' && ([401, 403, 404].includes(response?.status || 0) || errData?.code === 'PERMISSION_DENIED')) {
+        logsContent.value = ''
+        logsSnapshotVersion.value += 1
+      }
       const failure = String(
         getApiMessage(
           errData || { message: err instanceof Error ? err.message : '' },
@@ -178,8 +187,11 @@ function dispatchDockerRest(payload: Record<string, unknown>): boolean {
 
 const dockerSession = useDockerSession({
   send: dispatchDockerRest,
-  onExpired: (_requestId, request) => {
-    message.showError(null, t('node.control.docker.messages.timeout', { action: operationText(request.operation) }))
+  onExpired: (requestId, request) => {
+    if (request.operation === 'logs' && requestId !== activeLogsRequestId) return
+    const failure = t('node.control.docker.messages.timeout', { action: operationText(request.operation) })
+    if (request.operation === 'logs') noteFailure(request.resource, request.operation, failure)
+    message.showError(null, failure)
   },
 })
 
@@ -253,9 +265,13 @@ function syncDetailFromList(): void {
 }
 
 function noteFailure(resource: string, operation: string, failure: string): void {
+  if (operation === 'logs' && (resource === 'container' || resource === 'compose')) {
+    activeLogsRequestId = null
+    logsLoading.value = false
+    logsError.value = failure
+  }
   if (resource === 'container') {
     if (operation === 'stats') statsBusy.value = false
-    if (operation === 'logs') logsLoading.value = false
     if (operation === 'exec') execRunning.value = false
   }
   if (resource === 'image' && operation === 'pull') pullingImage.value = false
@@ -299,8 +315,10 @@ function applyResult(
     statsBusy.value = false
     return
   }
-  if (resource === 'container' && operation === 'logs') {
+  if ((resource === 'container' || resource === 'compose') && operation === 'logs') {
+    activeLogsRequestId = null
     logsContent.value = typeof data === 'string' ? data : String((isRecord(data) ? data.stdout : '') || '')
+    logsSnapshotVersion.value += 1
     logsError.value = ''
     logsLoading.value = false
     return
@@ -334,12 +352,6 @@ function applyResult(
   }
   if (resource === 'compose' && operation === 'list') {
     composeProjects.value = extractArrayField<ComposeProject>(data, 'projects')
-    return
-  }
-  if (resource === 'compose' && operation === 'logs') {
-    logsContent.value = typeof data === 'string' ? data : String((isRecord(data) ? data.stdout : '') || '')
-    logsError.value = ''
-    logsLoading.value = false
     return
   }
   if (resource === 'compose' && operation === 'config') {
@@ -523,11 +535,13 @@ function fetchLogs(): void {
   if (!logsScope.value.target) return
   logsLoading.value = true
   logsError.value = ''
-  if (logsScope.value.resource === 'container') {
-    send('container', 'logs', { container: logsScope.value.target, tail: 500, timestamps: true }, { refresh: false })
-    return
+  activeLogsRequestId = logsScope.value.resource === 'container'
+    ? send('container', 'logs', { container: logsScope.value.target, tail: 500, timestamps: true }, { refresh: false })
+    : send('compose', 'logs', { project: logsScope.value.target, tail: 500 }, { refresh: false })
+  if (!activeLogsRequestId) {
+    logsLoading.value = false
+    logsError.value = t('node.control.docker.messages.offline')
   }
-  send('compose', 'logs', { project: logsScope.value.target, tail: 500 }, { refresh: false })
 }
 
 // ---- 镜像 / 网络 / 卷 / Compose ----
@@ -765,13 +779,28 @@ onMounted(() => {
   }
 })
 
+function clearLogSnapshot(): void {
+  activeLogsRequestId = null
+  logsLoading.value = false
+  logsContent.value = ''
+  logsError.value = ''
+}
+
+watch(logsOpen, open => { if (!open) clearLogSnapshot() }, { flush: 'sync' })
+watch([() => props.node_uuid, authenticationRevision], () => {
+  logsOpen.value = false
+  clearLogSnapshot()
+}, { flush: 'sync' })
+
 onUnmounted(() => {
+  clearLogSnapshot()
   dockerSession.clear()
 })
 
 watch(() => props.online, (value) => {
   if (!value) {
     dockerSession.clear()
+    if (logsLoading.value) noteFailure(logsScope.value.resource, 'logs', t('node.control.docker.messages.offline'))
     statsByContainer.value = new Map()
     statsSampler.stop()
     return
@@ -984,6 +1013,8 @@ watch(detailOpen, (value) => {
       <docker-log-viewer
         v-model:open="logsOpen"
         :title="logsTitle"
+        :resource-key="logsResourceKey"
+        :snapshot-version="logsSnapshotVersion"
         :content="logsContent"
         :loading="logsLoading"
         :error="logsError"

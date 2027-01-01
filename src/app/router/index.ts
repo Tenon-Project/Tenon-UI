@@ -95,6 +95,13 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: "/admin/os-package-proxy",
+    name: "osPackageProxy",
+    components: { default: () => import("@/views/admin/OsPackageProxy.vue"), appBarBtn: DefaultAppBarButton },
+    meta: { titleKey: "osRepo.title", permission: "os_package_proxy.read",
+      menu: { id: 'admin.osPackageProxy', icon: 'mdi-server-network', order: 62, section: 'system' } }
+  },
+  {
     path: "/admin/package-proxy",
     name: "packageProxy",
     components: {
@@ -104,7 +111,15 @@ const routes: RouteRecordRaw[] = [
     meta: {
       titleKey: "routes.packageProxy",
       permission: "package_proxy.read",
-      menu: { id: 'admin.packageProxy', icon: 'mdi-package-variant-closed', order: 61, section: 'system' }
+      menu: { id: 'admin.packageProxy', icon: 'mdi-package-variant-closed', order: 61, section: 'system' },
+      settingsEmbed: {
+        order: 76,
+        section: 'host',
+        group: 'runtime_resources',
+        titleKey: 'packageProxy.title',
+        permission: 'package_proxy.read',
+        component: () => import("@/components/settings/PackageProxyCacheSettings.vue"),
+      }
     }
   },
   {

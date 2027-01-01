@@ -59,6 +59,7 @@ export interface Page {
 
 export type LiveEvent =
   | { type: 'upsert'; lines: readonly Line[] }
+  | { type: 'snapshot'; lines: readonly Line[]; nextCursor: string | null; coverage: Coverage; history: HistoryStatus }
   | { type: 'connection'; state: 'ready' | 'lost' | 'reconnected' }
   | { type: 'end'; finalSeq?: Offset }
   | { type: 'revoked' }
@@ -74,13 +75,13 @@ export interface SearchUpdate {
 
 export interface LogSource {
   page(q: Query, signal: AbortSignal): Promise<Page>
-  subscribe?(onEvent: (event: LiveEvent) => void): () => void
+  subscribe?(onEvent: (event: LiveEvent) => void, filter?: Filter): () => void
   search?(
     q: Query & { keyword: string },
     signal: AbortSignal,
     onUpdate: (update: SearchUpdate) => void,
   ): Promise<Page>
-  context?(p: Position & { before: number; after: number }, signal: AbortSignal): Promise<Page>
+  context?(p: Position & { before: number; after: number; byteStart?: Offset }, signal: AbortSignal): Promise<Page>
   export?(filter: Filter & { keyword?: string }, signal: AbortSignal): Promise<void>
 }
 

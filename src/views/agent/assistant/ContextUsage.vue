@@ -13,11 +13,13 @@ const open=ref(false)
 const pinned=ref(false)
 const keyboardOpen=ref(false)
 let closeTimer:ReturnType<typeof setTimeout> | undefined
-const hasUsage=computed(()=>typeof props.status?.usage_ratio === 'number' && Number.isFinite(props.status.usage_ratio) || typeof props.status?.current_tokens === 'number' && Number.isFinite(props.status.current_tokens) && typeof props.status.window_tokens === 'number' && props.status.window_tokens>0)
+const hasUsage=computed(()=>Number.isFinite(props.status?.current_tokens))
 const ratio=computed(()=>{
-  const value=props.status?.usage_ratio ?? ((props.status?.current_tokens || 0)/Math.max(1,props.status?.window_tokens || 0))
-  return Number.isFinite(value) ? Math.max(0,Math.min(1,value)) : 0
+  const capacity=props.status?.window_tokens
+  if (!capacity || !Number.isFinite(capacity) || capacity <= 0) return null
+  return Math.max(0, (props.status?.current_tokens ?? 0) / capacity)
 })
+const fill=computed(()=>Math.min(1,ratio.value ?? 0)*100)
 const labels:Record<string,string>={messages:'messages',system_tools:'systemTools',tools:'systemTools',system_prompt:'systemPrompt',skills:'skills',other:'other'}
 const rows=computed(()=>{
   const status=props.status
@@ -54,11 +56,11 @@ onBeforeUnmount(()=>clearTimeout(closeTimer))
 </script>
 <template>
   <PopoverRoot v-if="status && hasUsage" v-model:open="open">
-    <PopoverTrigger class="aui-context-usage" :aria-label="t('agent.workspace.capacity.open')" data-test="context-capacity-trigger" @pointerenter="enter" @pointerleave="leave" @click.capture="pin"><span :style="{background:'conic-gradient(currentColor '+ratio*100+'%, var(--aui-border) 0)'}" /></PopoverTrigger>
+    <PopoverTrigger class="aui-context-usage" :aria-label="t('agent.workspace.capacity.open')" data-test="context-capacity-trigger" @pointerenter="enter" @pointerleave="leave" @click.capture="pin"><span :style="{background:'conic-gradient(currentColor ' +fill+'%, var(--aui-border) 0)'}" /></PopoverTrigger>
     <PopoverPortal>
       <PopoverContent class="aui-portal aui-context-usage__panel" :class="{'aui-dark':theme.current.value.dark}" side="top" align="end" :side-offset="12" :collision-padding="12" data-test="context-capacity-popover" @pointerenter="enter" @pointerleave="leave" @open-auto-focus="focusPanel">
-        <header class="aui-context-usage__header"><strong>{{ t('agent.workspace.capacity.title') }}</strong><span>{{ count(status.current_tokens) }}/{{ count(status.window_tokens) }}（{{ (ratio*100).toFixed(1) }}%）</span></header>
-        <div class="aui-context-usage__bar"><span :style="{width:ratio*100+'%'}" /></div>
+        <header class="aui-context-usage__header"><strong>{{ t('agent.workspace.capacity.title') }}</strong><span>{{ count(status.current_tokens) }} / {{ ratio === null ? '—' : count(status.window_tokens) }}<template v-if="ratio !== null">（{{ (ratio*100).toFixed(1) }}%）</template></span></header>
+        <div v-if="ratio !== null" class="aui-context-usage__bar"><span :style="{width:fill+'%'}" /></div>
         <dl class="aui-context-usage__list"><div v-for="(item,index) in rows" :key="item.key"><dt><i :style="{opacity:Math.max(.35,1-index*.15)}" />{{ item.label }}</dt><dd>{{ (item.ratio*100).toFixed(1) }}%</dd></div></dl>
         <footer v-if="cacheRatio !== null" class="aui-context-usage__footer"><span>{{ t('agent.assistantUi.cacheHitRatio') }}</span><strong>{{ (cacheRatio*100).toFixed(1) }}%</strong></footer>
         <button v-if="canCompact" type="button" class="aui-text-button" :disabled="compacting" @click="$emit('compact')">{{ t('agent.workspace.capacity.compactNow') }}</button>

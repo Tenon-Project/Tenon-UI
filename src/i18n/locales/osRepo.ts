@@ -1,6 +1,10 @@
 export const osRepoLocales = {
   "en": {
+    "policy": "Cache policy", "maxBytes": "Cache budget (bytes)", "retention": "Signed snapshots to retain", "maxStale": "Maximum stale window (seconds)", "unusedDays": "Unused artifact age (days)", "fallback": "Serve verified packages from temporary storage when full", "fallbackHint": "Requires the optional isolated transit volume. Does not bypass signature or access checks.",
+    "activeDownloads":"Active downloads",
+    "repoMode": "Repository mode", "hostedMode": "Hosted", "proxyMode": "Upstream proxy", "baseUrl": "Upstream base URL", "extraOrigins": "Additional trusted HTTPS origins (comma-separated)", "apkSchema": "APK index format", "apkLayout": "APK repository layout", "apkBranches": "Release branches", "apkFeeds": "Feeds", "apkTargets": "Targets / subtargets", "apkKernels": "Kernel versions / ABI", "apkKeys": "Trusted APK public keys (JSON: name, pem)",
     "title": "System package repositories",
+    "states": {"unmanaged":"Unmanaged","applying":"Applying","active":"Managed","restoring":"Restoring","failed":"Failed","pending":"Pending","queued":"Queued","checking":"Checking","ready":"Ready","fetching":"Fetching","missing":"Missing","deleting":"Deleting","healthy":"Healthy","unknown":"Unknown","degraded":"Degraded","down":"Offline","succeeded":"Succeeded","running":"Running","blocked":"Blocked","resolving":"Resolving","downloading":"Downloading"},
     "subtitle": "Manage Linux package sources, signed snapshots, and offline packages.",
     "usage": "Cache used",
     "budget": "Cache limit",
@@ -32,7 +36,7 @@ export const osRepoLocales = {
     "mode": "Mode",
     "hosts": "Upstream domains",
     "upload": "Upload private package",
-    "file": "Choose a .deb or .rpm file",
+    "file": "Choose a .deb, .rpm, or .apk file",
     "progress": "Transfer progress",
     "selectPreset": "Select a preset",
     "failed": "Operation failed. Check permissions, repository status, or configuration.",
@@ -71,7 +75,11 @@ export const osRepoLocales = {
     "priority": "Priority"
   },
   "zh-CN": {
+    "policy": "缓存策略", "maxBytes": "缓存上限（字节）", "retention": "保留的签名快照数", "maxStale": "上游故障时可用旧快照的最长秒数", "unusedDays": "未使用制品的保留天数", "fallback": "缓存满时通过临时空间提供已验证的软件包", "fallbackHint": "需要先配置隔离中转卷。不会跳过签名或权限检查。",
+    "activeDownloads":"同时下载",
+    "repoMode": "仓库类型", "hostedMode": "本地托管", "proxyMode": "代理上游", "baseUrl": "上游仓库根地址", "extraOrigins": "额外允许的 HTTPS 来源（逗号分隔）", "apkSchema": "APK 索引格式", "apkLayout": "APK 仓库布局", "apkBranches": "发行分支", "apkFeeds": "软件频道", "apkTargets": "目标平台 / 子平台", "apkKernels": "内核版本 / ABI", "apkKeys": "APK 受信公钥（JSON：name、pem）",
     "title": "系统软件包仓库",
+    "states": {"unmanaged":"未托管","applying":"接管中","active":"已托管","restoring":"还原中","failed":"失败","pending":"待处理","queued":"已排队","checking":"校验中","ready":"就绪","fetching":"获取中","missing":"未缓存","deleting":"清理中","healthy":"正常","unknown":"未探测","degraded":"降级","down":"离线","succeeded":"成功","running":"运行中","blocked":"已阻止","resolving":"解析中","downloading":"下载中"},
     "subtitle": "管理 Linux 软件源、签名快照和离线包缓存。",
     "usage": "已用缓存",
     "budget": "缓存限额",
@@ -103,7 +111,7 @@ export const osRepoLocales = {
     "mode": "模式",
     "hosts": "上游域名",
     "upload": "上传私有包",
-    "file": "选择 .deb 或 .rpm",
+    "file": "选择 .deb、.rpm 或 .apk",
     "progress": "传输进度",
     "selectPreset": "选择预设",
     "failed": "操作失败，请检查权限、仓库状态或配置。",
@@ -142,7 +150,11 @@ export const osRepoLocales = {
     "priority": "优先级"
   },
   "zh-TW": {
+    "policy": "快取策略", "maxBytes": "快取上限（位元組）", "retention": "保留的簽章快照數", "maxStale": "上游故障時可用舊快照的最長秒數", "unusedDays": "未使用製品的保留天數", "fallback": "快取已滿時透過暫存空間提供已驗證的套件", "fallbackHint": "須先設定隔離的中轉卷。不會略過簽章或權限檢查。",
+    "activeDownloads":"同時下載",
+    "repoMode": "套件庫類型", "hostedMode": "本機託管", "proxyMode": "上游代理", "baseUrl": "上游套件庫根位址", "extraOrigins": "其他允許的 HTTPS 來源（以逗號分隔）", "apkSchema": "APK 索引格式", "apkLayout": "APK 套件庫結構", "apkBranches": "發行分支", "apkFeeds": "套件頻道", "apkTargets": "目標平台 / 子平台", "apkKernels": "核心版本 / ABI", "apkKeys": "APK 受信公鑰（JSON：name、pem）",
     "title": "系統軟體套件倉庫",
+    "states": {"unmanaged":"未代管","applying":"套用中","active":"已代管","restoring":"還原中","failed":"失敗","pending":"待處理","queued":"已排隊","checking":"驗證中","ready":"就緒","fetching":"取得中","missing":"尚未快取","deleting":"清理中","healthy":"正常","unknown":"未探測","degraded":"降級","down":"離線","succeeded":"成功","running":"執行中","blocked":"已阻止","resolving":"解析中","downloading":"下載中"},
     "subtitle": "管理 Linux 軟體來源、簽章快照與離線快取。",
     "usage": "已用快取",
     "budget": "快取上限",
@@ -174,7 +186,7 @@ export const osRepoLocales = {
     "mode": "模式",
     "hosts": "上游網域",
     "upload": "上傳私有套件",
-    "file": "選擇 .deb 或 .rpm",
+    "file": "選擇 .deb、.rpm 或 .apk",
     "progress": "傳輸進度",
     "selectPreset": "選擇預設",
     "failed": "操作失敗，請檢查權限、倉庫狀態或設定。",
@@ -213,7 +225,11 @@ export const osRepoLocales = {
     "priority": "優先順序"
   },
   "ja": {
+    "policy": "キャッシュポリシー", "maxBytes": "キャッシュ上限（バイト）", "retention": "署名済みスナップショットの保持数", "maxStale": "障害時に旧スナップショットを利用できる秒数", "unusedDays": "未使用の成果物の保持日数", "fallback": "上限到達時に一時領域から検証済みパッケージを配信", "fallbackHint": "隔離された一時ボリュームが必要です。署名・権限の検証を省略しません。",
+    "activeDownloads":"同時ダウンロード",
+    "repoMode": "リポジトリの種類", "hostedMode": "ホスト型", "proxyMode": "上流プロキシ", "baseUrl": "上流リポジトリ URL", "extraOrigins": "追加で許可する HTTPS オリジン（カンマ区切り）", "apkSchema": "APK インデックス形式", "apkLayout": "APK リポジトリ構成", "apkBranches": "リリースブランチ", "apkFeeds": "フィード", "apkTargets": "ターゲット / サブターゲット", "apkKernels": "カーネル版 / ABI", "apkKeys": "信頼する APK 公開鍵（JSON: name, pem）",
     "title": "システムパッケージリポジトリ",
+    "states": {"unmanaged":"未管理","applying":"適用中","active":"管理中","restoring":"復元中","failed":"失敗","pending":"保留","queued":"待機中","checking":"検証中","ready":"準備完了","fetching":"取得中","missing":"未取得","deleting":"削除中","healthy":"正常","unknown":"未確認","degraded":"低下","down":"オフライン","succeeded":"成功","running":"実行中","blocked":"ブロック","resolving":"解決中","downloading":"ダウンロード中"},
     "subtitle": "Linux パッケージの取得元、署名済みスナップショット、オフラインキャッシュを管理します。",
     "usage": "キャッシュ使用量",
     "budget": "キャッシュ上限",
@@ -245,7 +261,7 @@ export const osRepoLocales = {
     "mode": "モード",
     "hosts": "上流ドメイン",
     "upload": "プライベートパッケージをアップロード",
-    "file": ".deb または .rpm を選択",
+    "file": ".deb、.rpm、.apk を選択",
     "progress": "転送状況",
     "selectPreset": "プリセットを選択",
     "failed": "操作に失敗しました。権限、リポジトリの状態と設定を確認してください。",

@@ -266,7 +266,7 @@ defineExpose({ refresh: refreshAll, viewHistory })
           <span v-if="history.length">{{ $t('node.control.inventory.meta.historySummary', { count: history.length, maintenanceChanges: maintenanceRelatedChanges }) }}</span>
         </div>
         <div v-if="inventoryRows.length" class="node-inventory-panel__grid">
-          <template v-for="row in inventoryRows" :key="row[0]">
+          <template v-for="row in inventoryRows" :key="String(row[0])">
             <span>{{ row[0] }}</span><strong>{{ row[1] }}</strong>
           </template>
         </div>

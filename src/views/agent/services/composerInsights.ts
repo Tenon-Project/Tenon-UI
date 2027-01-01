@@ -1,6 +1,9 @@
 import type { AgentEvent, AssistantTextEvent, FileChangeEvent } from '../types/events.ts'
 
 export interface ComposerTodoItem {
+  id?:string
+  dependencies?:string[]
+  artifacts?:string[]
   text: string
   done: boolean
   status?:'pending'|'in_progress'|'completed'|'blocked'|'cancelled'

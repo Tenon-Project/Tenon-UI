@@ -546,6 +546,8 @@ describe('ContainerImages', () => {
       ?.trigger('click')
     await flushAsync()
 
+    expect(mocks.listBuildContexts).toHaveBeenCalledWith(expect.objectContaining({ summary: true }))
+    expect(mocks.listBuildContextVersions).toHaveBeenCalledWith('context-1', expect.objectContaining({ summary: true }))
     expect(mocks.getBuildContextVersion).toHaveBeenCalledWith('context-1', 'version-1', { include_url: true })
 
     await wrapper.find('[data-test="container-image-save-context"]').trigger('click')

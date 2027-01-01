@@ -101,6 +101,77 @@ describe('settings PluginConfigPanel', () => {
     expect(wrapper.text()).not.toContain('network down')
   })
 
+  it('ignores an obsolete config entry when switching plugins before the metadata response', async () => {
+    let resolveOld!: (value: unknown) => void
+    mocks.getPluginConfigApi.mockImplementation((pluginId: string) =>
+      pluginId === 'plugin-a'
+        ? new Promise(resolve => { resolveOld = resolve })
+        : Promise.resolve({ data: { entry: { entry_file: 'BConfig.vue' } } }),
+    )
+    mocks.loadPluginVueComponent.mockImplementation(async (_pluginId: string, file: string) => ({
+      template: '<div class="fake-config">' + file + '</div>',
+    }))
+    const wrapper = mount(PluginConfigPanel, {
+      props: { pluginId: 'plugin-a', pluginName: 'A' },
+      global: { stubs },
+    })
+    await wrapper.setProps({ pluginId: 'plugin-b', pluginName: 'B' })
+    await flushPromises()
+    expect(wrapper.find('.fake-config').text()).toBe('BConfig.vue')
+    resolveOld({ data: { entry: { entry_file: 'AConfig.vue' } } })
+    await flushPromises()
+
+    expect(wrapper.find('.fake-config').text()).toBe('BConfig.vue')
+    expect(mocks.loadPluginVueComponent).toHaveBeenCalledTimes(1)
+    expect(mocks.loadPluginVueComponent).toHaveBeenCalledWith('plugin-b', 'BConfig.vue', expect.anything())
+  })
+
+  it('ignores a stale component completion after the new plugin has rendered', async () => {
+    let resolveOld!: (value: unknown) => void
+    mocks.getPluginConfigApi.mockImplementation(async (pluginId: string) => ({
+      data: { entry: { entry_file: pluginId + '.vue' } },
+    }))
+    mocks.loadPluginVueComponent.mockImplementation((pluginId: string) =>
+      pluginId === 'plugin-a'
+        ? new Promise(resolve => { resolveOld = resolve })
+        : Promise.resolve({ template: '<div class="fake-config">B</div>' }),
+    )
+    const wrapper = mount(PluginConfigPanel, {
+      props: { pluginId: 'plugin-a', pluginName: 'A' },
+      global: { stubs },
+    })
+    await flushPromises()
+    await wrapper.setProps({ pluginId: 'plugin-b', pluginName: 'B' })
+    await flushPromises()
+    expect(wrapper.find('.fake-config').text()).toBe('B')
+    resolveOld({ template: '<div class="fake-config">A</div>' })
+    await flushPromises()
+
+    expect(wrapper.find('.fake-config').text()).toBe('B')
+  })
+
+  it('does not clear the current loading state or show an obsolete request error', async () => {
+    let rejectOld!: (reason: Error) => void
+    let resolveNew!: (value: unknown) => void
+    mocks.getPluginConfigApi.mockImplementation((pluginId: string) => new Promise((resolve, reject) => {
+      if (pluginId === 'plugin-a') rejectOld = reject
+      else resolveNew = resolve
+    }))
+    const wrapper = mount(PluginConfigPanel, {
+      props: { pluginId: 'plugin-a', pluginName: 'A' },
+      global: { stubs },
+    })
+    await wrapper.setProps({ pluginId: 'plugin-b', pluginName: 'B' })
+    rejectOld(new Error('obsolete plugin failed'))
+    await flushPromises()
+
+    expect(wrapper.find('.loading-spinner').exists()).toBe(true)
+    expect(mocks.showRequestError).not.toHaveBeenCalled()
+    resolveNew({ data: { entry: null } })
+    await flushPromises()
+    expect(wrapper.find('.loading-spinner').exists()).toBe(false)
+  })
+
   it('reloads the config when the pluginId prop changes', async () => {
     mocks.getPluginConfigApi.mockResolvedValue({ data: { entry: null } })
     const wrapper = mount(PluginConfigPanel, {

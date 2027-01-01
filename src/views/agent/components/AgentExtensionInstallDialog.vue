@@ -62,6 +62,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import notify from '@/scripts/utils/message'
+import { PollingClient } from '@/shared/polling'
 import {
   cancelAgentExtensionInstall,
   createAgentExtensionInstall,
@@ -90,10 +91,11 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const dialog = ref<HTMLDialogElement>()
 const tasks = ref<AgentExtensionInstallRecord[]>([])
-let polling = 0
 let disposed = false
-// 弹窗是否处于开启状态：页面不可见时暂停轮询、恢复可见时据此重启。
 let dialogOpen = false
+let dialogGeneration = 0
+let refreshNeeded = true
+const poller = new PollingClient(loadTasks, { interval: 4000, maxInterval: 30000 })
 
 const form = ref<AgentExtensionInstallPayload>({
   kind: props.kind,
@@ -135,69 +137,67 @@ function statusLabel(status: AgentExtensionInstallRecord['status']): string {
 watch(
   () => props.modelValue,
   async (open: boolean) => {
+    const generation = ++dialogGeneration
+    dialogOpen = open
+    poller.stop()
+    if (open) {
+      refreshNeeded = true
+      tasks.value = []
+      form.value = { kind: props.kind, source_url: '', key: '', display_name: '', idempotency_key: crypto.randomUUID() }
+    }
     await nextTick()
-    if (!dialog.value) return
+    if (disposed || generation !== dialogGeneration || !dialog.value) return
     if (open && !dialog.value.open) dialog.value.showModal()
     else if (!open && dialog.value.open) dialog.value.close()
-    dialogOpen = open
-    if (!open) {
-      stopPolling()
-      return
-    }
-    form.value = { kind: props.kind, source_url: '', key: '', display_name: '', idempotency_key: crypto.randomUUID() }
-    await loadTasks()
-    startPolling()
+    if (open && !document.hidden) poller.start(true)
   },
   { immediate: true },
 )
 
+function hasActiveTasks(): boolean {
+  return tasks.value.some((task) => task.status === 'queued' || task.status === 'running')
+}
+
 function handleVisibilityChange(): void {
-  // 页面不可见时暂停轮询（标签页后台 4s 一次的请求纯属空转），恢复可见
-  // 且弹窗仍在开启状态时重启。终态停止与弹窗关闭停止的既有语义不变。
-  if (document.hidden) {
-    stopPolling()
-  } else if (dialogOpen) {
-    startPolling()
-  }
+  if (document.hidden) poller.stop()
+  else if (dialogOpen && (refreshNeeded || hasActiveTasks())) poller.start(true)
 }
 
 document.addEventListener('visibilitychange', handleVisibilityChange)
 
 onBeforeUnmount(() => {
   disposed = true
+  dialogGeneration += 1
   document.removeEventListener('visibilitychange', handleVisibilityChange)
-  stopPolling()
+  poller.stop()
   if (dialog.value?.open) dialog.value.close()
 })
 
-function startPolling(): void {
-  stopPolling()
-  polling = window.setInterval(() => void loadTasks(), 4000)
+/** 安装或取消后立即提交一次新查询，旧请求不得回填。 */
+function refreshTasks(): void {
+  refreshNeeded = true
+  if (dialogOpen && !document.hidden) poller.start(true)
 }
 
-function stopPolling(): void {
-  if (polling) {
-    window.clearInterval(polling)
-    polling = 0
-  }
-}
-
-async function loadTasks(): Promise<void> {
+async function loadTasks(signal: AbortSignal): Promise<void> {
+  const generation = dialogGeneration
   try {
-    const rows = await listAgentExtensionInstalls(props.apiBase, text('agent.config.install.loadFailed', '安装任务加载失败'))
-    if (disposed) return
+    const rows = await listAgentExtensionInstalls(props.apiBase, text('agent.config.install.loadFailed', '安装任务加载失败'), signal)
+    if (disposed || !dialogOpen || signal.aborted || generation !== dialogGeneration) return
     tasks.value = rows
-    // 全部到达终态后停止轮询：安装是低频人工操作，持续轮询只是空转。
-    if (rows.length > 0 && rows.every((task) => task.status !== 'queued' && task.status !== 'running')) {
-      stopPolling()
-    }
+    refreshNeeded = false
+    if (!hasActiveTasks()) poller.stop()
   } catch (error) {
-    if (!disposed) notify.showError(null, error instanceof Error ? error.message : text('agent.config.install.loadFailed', '安装任务加载失败'))
+    if (disposed || !dialogOpen || signal.aborted || generation !== dialogGeneration) return
+    refreshNeeded = true
+    notify.showError(null, error instanceof Error ? error.message : text('agent.config.install.loadFailed', '安装任务加载失败'))
+    throw error
   }
 }
 
 async function submit(): Promise<void> {
   if (props.saving) return
+  const generation = dialogGeneration
   // 浏览器级 required 在 jsdom 不生效，且真实浏览器里表单 submit 与按钮
   // 点击都会到这一步：这里显式校验必填项，避免空载荷打到服务端。
   const source = form.value.source_url.trim()
@@ -211,12 +211,13 @@ async function submit(): Promise<void> {
   emit('update:saving', true)
   try {
     await createAgentExtensionInstall(props.apiBase, payload, text('agent.config.install.submitFailed', '安装任务提交失败'))
+    if (disposed || generation !== dialogGeneration) return
     form.value.source_url = ''
     form.value.key = ''
     form.value.display_name = ''
     form.value.idempotency_key = crypto.randomUUID()
     notify.showSuccess(null, text('agent.config.install.submitted', '安装任务已提交'))
-    await loadTasks()
+    refreshTasks()
   } catch (error) {
     notify.showError(null, error instanceof Error ? error.message : text('agent.config.install.submitFailed', '安装任务提交失败'))
   } finally {
@@ -225,10 +226,12 @@ async function submit(): Promise<void> {
 }
 
 async function cancel(task: AgentExtensionInstallRecord): Promise<void> {
+  const generation = dialogGeneration
   emit('update:saving', true)
   try {
     await cancelAgentExtensionInstall(props.apiBase, task.id, text('agent.config.install.cancelFailed', '取消失败'))
-    await loadTasks()
+    if (disposed || generation !== dialogGeneration) return
+    refreshTasks()
   } catch (error) {
     notify.showError(null, error instanceof Error ? error.message : text('agent.config.install.cancelFailed', '取消失败'))
   } finally {

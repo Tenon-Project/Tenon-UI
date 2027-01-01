@@ -12,7 +12,7 @@
       <div v-else class="aui-settings-resource-list">
         <article v-for="server in servers" :key="server.id || server.server_key" class="aui-settings-resource-row">
           <div class="aui-settings-resource-main"><strong>{{ server.display_name || server.server_key }}</strong><span class="aui-settings-resource-description" :title="server.endpoint_url">{{ server.endpoint_url }}</span><span class="aui-settings-resource-meta"><span>{{ t('agent.settings.toolCount',{count:declaredTools(server).length}) }}</span><span>{{ t(server.enabled ? 'agent.config.common.enabled' : 'agent.config.common.disabled') }}</span></span></div>
-          <div class="aui-settings-resource-actions"><button type="button" class="aui-settings-text-button" :disabled="saving || !canEditServer(server)" @click="openEdit(server)">{{ t('agent.config.actions.edit') }}</button><button type="button" class="aui-settings-text-button" :disabled="saving || !canEditServer(server)" @click="requestDelete(server)">{{ t('agent.config.actions.delete') }}</button></div>
+          <div class="aui-settings-resource-actions"><button v-if="server.enabled && canEditServer(server)" type="button" class="aui-settings-text-button" data-test="discover-tools" :disabled="saving || Boolean(discovery)" @click="discover(server)">{{ t(discovery?.server.id === server.id ? 'agent.config.mcp.discovering' : 'agent.config.mcp.discover') }}</button><button type="button" class="aui-settings-text-button" :disabled="saving || !canEditServer(server)" @click="openEdit(server)">{{ t('agent.config.actions.edit') }}</button><button type="button" class="aui-settings-text-button" :disabled="saving || !canEditServer(server)" @click="requestDelete(server)">{{ t('agent.config.actions.delete') }}</button></div>
         </article>
       </div>
     </template>
@@ -26,9 +26,13 @@
 import StateIllustration from '@/components/common/StateIllustration.vue'
 import { onMounted,onBeforeUnmount,ref,watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { PollingClient } from '@/shared/polling'
 import notify from '@/scripts/utils/message'
 import {
   deleteAgentMcpServer,
+  discoverMcpTools,
+  readMcpDiscovery,
+  type McpDiscovery,
   listAgentMcpServers,
   saveAgentMcpServer,
 } from '../services/agentConfigApi.ts'
@@ -194,11 +198,73 @@ function resetForm() {
 }
 
 function openCreate() {
+  stopDiscovery()
   resetForm()
   formOpen.value = true
 }
 
+const discovery = ref<{server: MCPServerRecord; job?: string} | null>(null)
+
+function stopDiscovery() {
+  discoveryPoll.stop()
+  discovery.value = null
+}
+
+function previewDiscovery(result: McpDiscovery) {
+  const current = discovery.value
+  if (!current) return
+  if (result.status === 'queued' || result.status === 'running') {
+    current.job = result.job_id
+    return
+  }
+  stopDiscovery()
+  if (result.status !== 'succeeded') {
+    message.value = { type: 'error', text: t('agent.config.mcp.discoveryFailed') }
+    return
+  }
+  if (!result.tools.length) {
+    message.value = { type: 'info', text: t('agent.config.mcp.discoveryEmpty') }
+    return
+  }
+  openEdit(current.server)
+  toolRows.value = []
+  for (const tool of result.tools) addToolRow({
+    name: tool.name, description: tool.description, inputSchemaText: JSON.stringify(tool.input_schema, null, 2),
+  })
+}
+
+const discoveryPoll = new PollingClient(async signal => {
+  const current = discovery.value
+  if (!current?.job || !current.server.id) return
+  try {
+    const result = await readMcpDiscovery(props.apiBase, current.server.id, current.job, signal, t('agent.config.mcp.discoveryFailed'))
+    if (!signal.aborted && discovery.value === current) previewDiscovery(result)
+  } catch (error) {
+    if (signal.aborted || discovery.value !== current) return
+    if (!navigator.onLine) throw error
+    stopDiscovery()
+    message.value = { type: 'error', text: t('agent.config.mcp.discoveryFailed') }
+  }
+}, { interval: 3000, maxInterval: 30000, enabled: () => !document.hidden })
+
+async function discover(server: MCPServerRecord) {
+  if (!server.id || discovery.value || !canEditServer(server)) return
+  discovery.value = { server }
+  const current = discovery.value
+  try {
+    const result = await discoverMcpTools(props.apiBase, server.id, server.version || 1, t('agent.config.mcp.discoveryFailed'))
+    if (discovery.value !== current) return
+    previewDiscovery(result)
+    if (discovery.value) discoveryPoll.start(true)
+  } catch {
+    if (discovery.value !== current) return
+    stopDiscovery()
+    message.value = { type: 'error', text: t('agent.config.mcp.discoveryFailed') }
+  }
+}
+
 function openEdit(server: MCPServerRecord) {
+  stopDiscovery()
   editingId.value = server.id || null
   editingVersion.value = Number(server.version || 1)
   const tools = declaredTools(server).map((tool) => ({
@@ -242,11 +308,12 @@ function payloadForSave() {
     scope:activeScope.value,
     display_name: form.value.display_name,
     transport_type: form.value.transport_type || 'http',
-    endpoint_url: form.value.endpoint_url,
+    ...(form.value.transport_type === 'stdio' ? {} : { endpoint_url: form.value.endpoint_url }),
     enabled: form.value.enabled,
     metadata: {
-      ...(form.value.metadata || {}),
       tools: buildTools(),
+      ...(form.value.transport_type === 'stdio' && typeof form.value.metadata?.node_uuid === 'string'
+        ? { node_uuid: form.value.metadata.node_uuid } : {}),
       ...(form.value.transport_type === 'stdio' && Array.isArray(form.value.metadata?.command) ? { command: form.value.metadata.command } : {}),
     },
   }
@@ -274,10 +341,15 @@ function payloadForSave() {
       header_prefix: form.value.credential_header_prefix ?? 'Bearer',
     }
   }
+  if (form.value.transport_type === 'stdio') {
+    delete payload.credential
+    if (form.value.has_credential) payload.clear_credential = true
+  }
   return payload
 }
 
 async function fetchServers() {
+  stopDiscovery()
   const generation=++listGeneration
   loading.value = true
   try {
@@ -320,6 +392,7 @@ async function saveServer() {
 }
 
 function requestDelete(server: MCPServerRecord) {
+  stopDiscovery()
   pendingDelete.value = server
   deleteOpen.value = true
 }
@@ -355,8 +428,8 @@ const baseline=ref('')
 watch(formOpen,open=>{if(open) baseline.value=JSON.stringify([form.value,toolRows.value])},{flush:'sync'})
 watch(()=>formOpen.value && JSON.stringify([form.value,toolRows.value])!==baseline.value,value=>emit('dirty',value))
 watch(saving,value=>emit('busy',value))
-watch(activeScope,()=>{servers.value=[];void fetchServers()})
+watch(activeScope,()=>{stopDiscovery();servers.value=[];void fetchServers()})
 watch(()=>props.canManageGlobal,allowed=>{if(!allowed) activeScope.value='user'})
-onBeforeUnmount(()=>{disposed=true;listGeneration++;emit('dirty',false);emit('busy',false)})
+onBeforeUnmount(()=>{stopDiscovery();disposed=true;listGeneration++;emit('dirty',false);emit('busy',false)})
 onMounted(fetchServers)
 </script>

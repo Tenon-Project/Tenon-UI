@@ -22,6 +22,19 @@ describe('context capacity popover',()=>{
     expect(content?.querySelector('footer')).toBeNull()
     wrapper.unmount()
   })
+  it('没有配置窗口时保留真实计数，超过配置时仅限制进度条宽度',async()=>{
+    const wrapper=panel({current_tokens:82000},true)
+    await wrapper.get('button').trigger('click',{detail:1})
+    await flushPromises()
+    const content=document.querySelector('[data-test="context-capacity-popover"]')!
+    expect(content.querySelector('header')?.textContent).toContain(' / —')
+    expect(content.querySelector('header')?.textContent).not.toContain('%')
+    expect(content.querySelector('button')).not.toBeNull()
+    await wrapper.setProps({status:{current_tokens:82000,window_tokens:32000,usage_ratio:1}})
+    expect(content.querySelector('header')?.textContent).toContain('256.3%')
+    expect(content.querySelector<HTMLElement>('.aui-context-usage__bar > span')?.style.width).toBe('100%')
+    wrapper.unmount()
+  })
   it('键盘打开后可操作压缩，等待压缩时禁止重复提交',async()=>{
     const wrapper=panel({current_tokens:100,window_tokens:200,cache_hit_ratio:1.2},true)
     await wrapper.get('button').trigger('click',{detail:0})

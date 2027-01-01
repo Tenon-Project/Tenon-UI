@@ -41,9 +41,49 @@ import { formatBrowserDateTime } from '../time/datetime'
 import { isReducedMotion } from '../motion/preference'
 import { MOTION_DISTANCE, MOTION_DURATION, MOTION_EASING } from '../motion/tokens'
 import { createPluginHttpClient, type HostHttpClient, type PluginHttpClient } from './pluginHttpClient'
+import {
+  createPluginLifecycleGuard,
+  getPendingPluginUpdate,
+  listPendingPluginUpdates,
+  resolvePendingPluginUpdate,
+  usePluginEditGuard,
+  type DirtyRegistrationOptions,
+  type PendingPluginUpdate,
+  type PluginLifecycleGuard,
+  type SubmitOutcome,
+} from './editGuard'
+import {
+  onPluginRevoked,
+  onPluginUpdated,
+  pluginRenderRevision,
+  reconcilePluginRuntimeState,
+  registerPluginCleanup,
+  startPluginRuntimeSync,
+  stopPluginRuntimeSync,
+} from './runtimeSync'
 
-export { PluginStreamClient }
-export type { PluginStreamClientStatus, StreamEvent, StreamTicket }
+export {
+  PluginStreamClient,
+  usePluginEditGuard,
+  getPendingPluginUpdate,
+  listPendingPluginUpdates,
+  resolvePendingPluginUpdate,
+  startPluginRuntimeSync,
+  stopPluginRuntimeSync,
+  reconcilePluginRuntimeState,
+  onPluginRevoked,
+  onPluginUpdated,
+  pluginRenderRevision,
+}
+export type {
+  PluginStreamClientStatus,
+  StreamEvent,
+  StreamTicket,
+  DirtyRegistrationOptions,
+  PendingPluginUpdate,
+  PluginLifecycleGuard,
+  SubmitOutcome,
+}
 export { mountGuardCardBridge } from './guardCardSdk'
 export type {
   GuardCardReadyMessage,
@@ -99,6 +139,7 @@ export interface PluginSDK {
   realtime: PluginRealtime
   storage: PluginStorage
   log: PluginLogger
+  lifecycle?: PluginLifecycleGuard
 }
 
 export class PluginClientError extends Error {
@@ -226,8 +267,18 @@ function buildRealtime(pluginId: string | null): PluginRealtime {
     resolvePluginWebSocketUrl(path = '') {
       return pluginId ? buildPluginWebSocketUrl(pluginId, path) : ''
     },
-    createWebSocket(url, config) {
-      return createWebSocket(url, config)
+    async createWebSocket(url, config) {
+      const ws = await createWebSocket(url, config)
+      if (pluginId) {
+        registerPluginCleanup(pluginId, () => {
+          try {
+            if (typeof (ws as any)?.close === 'function') (ws as any).close()
+          } catch {
+            // 忽略关闭异常
+          }
+        })
+      }
+      return ws
     },
     withDownloadTicket,
     withWsTicket,
@@ -285,6 +336,7 @@ export function createPluginSDK(context: {
     realtime: buildRealtime(pluginId),
     storage: buildStorage(pluginId),
     log: buildLogger(pluginId),
+    lifecycle: createPluginLifecycleGuard(pluginId),
   }
 }
 

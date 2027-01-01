@@ -165,6 +165,29 @@ describe('userInfo store', () => {
     expect(localStorage.getItem('refreshToken')).toBeNull()
   })
 
+  it('does not clear a newly logged-in account when an old logout finishes', async () => {
+    const { logoutApi } = await import('@/shared/api/auth')
+    const { tokenStorage } = await import('@/shared/auth/tokenStorage')
+    let started!: () => void, finish!: () => void
+    const requestStarted = new Promise<void>(resolve => { started = resolve })
+    vi.mocked(logoutApi).mockImplementationOnce(() => new Promise(resolve => {
+      started()
+      finish = () => resolve({} as any)
+    }))
+    const store = useUserStore()
+    tokenStorage.setTokens(makeJwt('old-access'), makeJwt('old-refresh'), false)
+    store.$patch({ userName: 'old-account', init: true })
+    const pending = store.logout().catch(error => error)
+    await requestStarted
+    const access = makeJwt('new-access')
+    tokenStorage.setTokens(access, makeJwt('new-refresh'), false)
+    store.$patch({ userName: 'new-account', init: true })
+    finish()
+    expect(await pending).toMatchObject({ code: 'ERR_CANCELED' })
+    expect(store.userName).toBe('new-account')
+    expect(tokenStorage.getAccess()).toBe(access)
+  })
+
   it('logout resolves when no userName', async () => {
     const store = useUserStore()
     await expect(store.logout()).rejects.toBeUndefined()

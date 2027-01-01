@@ -1,5 +1,25 @@
 import StateIllustration from '../../components/common/StateIllustration.vue'
-export { StateIllustration }
+import LogViewer from '../../components/common/logViewer/LogViewer.vue'
+export { StateIllustration, LogViewer }
+export { parseAnsiLine, type ParsedAnsiLine } from '../../components/common/logViewer/ansiParser'
+export { segmentLogLine } from '../../components/common/logViewer/segments'
+export {
+  compareOffsets,
+  type Coverage,
+  type Filter as LogFilter,
+  type HistoryStatus,
+  type Line as LogLine,
+  type LiveEvent as LogLiveEvent,
+  type LogSource,
+  type LogViewerProps,
+  type Offset as LogOffset,
+  type Page as LogPage,
+  type Position as LogPosition,
+  type Query as LogQuery,
+  type SearchUpdate as LogSearchUpdate,
+  type StreamOption as LogStreamOption,
+  type TextStyleSpan,
+} from '../../components/common/logViewer/types'
 import { computed, defineComponent, h, ref, Transition, type CSSProperties, type PropType } from 'vue'
 import { resolveAvatarImage, resolveAvatarSeed } from '../users/avatar'
 export { generatedAvatarDataUrl, generatedAvatarStyle, normalizeAvatarImage, resolveAvatarSeed, resolveAvatarImage, type AvatarSeedSource, type GeneratedAvatarStyle } from '../users/avatar'

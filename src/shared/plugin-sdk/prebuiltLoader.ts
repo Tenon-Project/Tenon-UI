@@ -49,6 +49,29 @@ const manifestCache = new Map<string, Promise<PrebuiltFrontendManifest | null>>(
 const chunkTextCache = new Map<string, Promise<string>>()
 const evaluatedChunkCache = new Map<string, Record<string, unknown>>()
 const injectedCssNodes = new Map<string, HTMLStyleElement>()
+const dynamicModuleNamespaces = new WeakMap<Record<string, unknown>, Record<string, unknown>>()
+
+/** Rollup private CJS chunks may omit the ESM marker even for dynamic imports. */
+function asDynamicModuleNamespace(exports: Record<string, unknown>): Record<string, unknown> {
+  if (exports.__esModule === true || Reflect.get(exports, Symbol.toStringTag) === 'Module') return exports
+  const cached = dynamicModuleNamespaces.get(exports)
+  if (cached) return cached
+
+  // Match import() namespace semantics without changing the object used by synchronous require().
+  const namespace: Record<string, unknown> = Object.create(null)
+  for (const key of Object.keys(exports)) {
+    if (key !== '__esModule') {
+      Object.defineProperty(namespace, key, { enumerable: true, get: () => exports[key] })
+    }
+  }
+  Object.defineProperties(namespace, {
+    __esModule: { value: true },
+    [Symbol.toStringTag]: { value: 'Module' },
+  })
+  Object.freeze(namespace)
+  dynamicModuleNamespaces.set(exports, namespace)
+  return namespace
+}
 
 function normalizeRel(path: string): string {
   return String(path || '')
@@ -269,7 +292,7 @@ export async function executePrebuiltEntry(
       for (const item of fetched[0]) {
         codeMap.set(item.relJs, item.code)
       }
-      return evaluateChunk(target)
+      return asDynamicModuleNamespace(evaluateChunk(target))
     }
 
     try {

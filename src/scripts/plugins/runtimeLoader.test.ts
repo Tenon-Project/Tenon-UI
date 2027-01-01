@@ -270,7 +270,21 @@ describe('plugin runtime loader', () => {
 
     await capturedModuleCache!.axios.get('/config')
 
-    expect(axiosGetMock).toHaveBeenLastCalledWith('/api/plugins/example-agent/config', {})
+    expect(axiosGetMock).toHaveBeenLastCalledWith('/api/plugins/example-agent/config', {
+      signal: expect.any(AbortSignal),
+    })
+    const { handlePluginRevokedEvent } = await import('@/shared/plugin-sdk/runtimeSync')
+    let finish!: () => void
+    axiosGetMock.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ status: 1, data: {} })
+    }))
+    const pending = capturedModuleCache!.axios.get('/config')
+    const signal = axiosGetMock.mock.calls.at(-1)![1].signal as AbortSignal
+    expect(signal.aborted).toBe(false)
+    handlePluginRevokedEvent({ reason: 'plugin_disabled', pluginId: 'example-agent' })
+    expect(signal.aborted).toBe(true)
+    finish()
+    await pending
   })
 
   it('provides realtimeClient to loaded plugin components', async () => {

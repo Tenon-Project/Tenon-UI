@@ -88,3 +88,87 @@ it('MCP 类型时标题取自 MCP 键且默认类型随属性切换', async () =
   expect((wrapper.find('[name=install-kind]').element as HTMLSelectElement).value).toBe('mcp')
   wrapper.unmount()
 })
+
+it('empty or terminal load does not poll indefinitely', async () => {
+  vi.useFakeTimers()
+  try {
+    const wrapper = mount(AgentExtensionInstallDialog, {
+      props: { modelValue: true, apiBase: '/api/agent', kind: 'skill' }, global: { plugins: [i18n] },
+    })
+    stubDialog(wrapper)
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(16000)
+    expect(api.listAgentExtensionInstalls).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  } finally { vi.useRealTimers() }
+})
+
+it('slow polling waits for response and stops when tasks reach terminal state', async () => {
+  vi.useFakeTimers()
+  try {
+    const queued = { id: 'q', status: 'queued', payload: { key: 'queue', source_url: 'https://example.invalid' } }
+    let finish!: (rows: unknown[]) => void
+    api.listAgentExtensionInstalls.mockResolvedValueOnce([queued]).mockImplementationOnce(() => new Promise(resolve => { finish=resolve }))
+    const wrapper = mount(AgentExtensionInstallDialog, {
+      props: { modelValue: true, apiBase: '/api/agent', kind: 'skill' }, global: { plugins: [i18n] },
+    })
+    stubDialog(wrapper)
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(api.listAgentExtensionInstalls).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(20000)
+    expect(api.listAgentExtensionInstalls).toHaveBeenCalledTimes(2)
+    finish([{...queued,status:'succeeded'}])
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(20000)
+    expect(api.listAgentExtensionInstalls).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  } finally { vi.useRealTimers() }
+})
+
+it('reopening invalidates an older request and never shows its result', async () => {
+  let finishOld!: (rows: unknown[]) => void
+  api.listAgentExtensionInstalls.mockImplementationOnce(() => new Promise(resolve => { finishOld=resolve }))
+    .mockResolvedValue([])
+  const wrapper = mount(AgentExtensionInstallDialog, {
+    props: { modelValue: true, apiBase: '/api/agent', kind: 'skill' }, global: { plugins: [i18n] },
+  })
+  stubDialog(wrapper)
+  await flushPromises()
+  await wrapper.setProps({modelValue:false})
+  const oldSignal = api.listAgentExtensionInstalls.mock.calls[0]?.[2] as AbortSignal | undefined
+  expect(oldSignal?.aborted).toBe(true)
+  await wrapper.setProps({modelValue:true})
+  await flushPromises()
+  finishOld([{id:'stale',status:'running',payload:{key:'STALE OLD ROW'}}])
+  await flushPromises()
+  expect(wrapper.text()).not.toContain('STALE OLD ROW')
+  wrapper.unmount()
+})
+
+it('initially hidden and terminal dialogs do not make unnecessary requests on visibility changes', async () => {
+  vi.useFakeTimers()
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+  try {
+    const wrapper = mount(AgentExtensionInstallDialog, {
+      props: { modelValue: true, apiBase: '/api/agent', kind: 'skill' }, global: { plugins: [i18n] },
+    })
+    stubDialog(wrapper)
+    await flushPromises()
+    expect(api.listAgentExtensionInstalls).not.toHaveBeenCalled()
+    hidden.mockReturnValue(false)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    expect(api.listAgentExtensionInstalls).toHaveBeenCalledTimes(1)
+    hidden.mockReturnValue(true)
+    document.dispatchEvent(new Event('visibilitychange'))
+    hidden.mockReturnValue(false)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.advanceTimersByTimeAsync(16000)
+    expect(api.listAgentExtensionInstalls).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  } finally {
+    hidden.mockRestore()
+    vi.useRealTimers()
+  }
+})

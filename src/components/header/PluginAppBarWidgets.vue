@@ -15,28 +15,33 @@ defineProps<{ menuItem?: boolean }>()
 const widgets = ref<PluginAppBarComponent[]>([])
 const pluginHttpClient = createPluginHttpClient()
 let updateHandler: (() => void) | null = null
+let loadSerial = 0
 
 provide('httpClient', pluginHttpClient)
 
 async function loadWidgets() {
+  const serial = ++loadSerial
   try {
     // 共享组件清单缓存：app_bar 与 global/sidebar 复用同一份按 placement 分桶的请求结果。
     const items = (await listPluginFrontendComponents('app_bar'))
       .filter((item) => item.component_type === 'app_bar')
       .filter((item) => !!item.entry_file && hasPermission(item.required_permission))
 
+    if (serial !== loadSerial) return
     const loaded: PluginAppBarComponent[] = []
     for (const item of items) {
       try {
         const component = await loadPluginVueComponent(item.plugin_id!, item.entry_file!, item)
+        if (serial !== loadSerial) return
         loaded.push({ ...item, component: markRaw(component) })
       } catch (error) {
+        if (serial !== loadSerial) return
         console.error(`加载插件 AppBar 组件 ${item.plugin_id}/${item.component_name} 失败:`, error)
       }
     }
-    widgets.value = loaded
+    if (serial === loadSerial) widgets.value = loaded
   } catch {
-    widgets.value = []
+    if (serial === loadSerial) widgets.value = []
   }
 }
 
@@ -48,6 +53,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  ++loadSerial
   if (updateHandler) bus.off(busConstant.UPDATE_PLUGIN_MENU, updateHandler)
 })
 </script>

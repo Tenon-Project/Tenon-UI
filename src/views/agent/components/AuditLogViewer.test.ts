@@ -12,6 +12,18 @@ const apiMock = vi.hoisted(() => ({
 }))
 
 vi.mock('../services/agentConfigApi', () => apiMock)
+vi.mock('@tanstack/vue-virtual', async () => {
+  const { computed } = await import('vue')
+  return {
+    useVirtualizer: (options: { value: { count: number } }) => computed(() => ({
+      getVirtualItems: () => Array.from({ length: options.value.count }, (_, index) => ({ index, start: index * 22 })),
+      getTotalSize: () => options.value.count * 22,
+      scrollToIndex: vi.fn(),
+      measureElement: vi.fn(),
+      measure: vi.fn(),
+    })),
+  }
+})
 
 const { default: AuditLogViewer } = await import('./AuditLogViewer.vue')
 
@@ -54,7 +66,7 @@ const VuetifyStubs = {
   'v-tabs': {
     props: ['modelValue'],
     emits: ['update:modelValue'],
-    template: '<div data-stub="v-tabs"><slot /></div>',
+    template: '<div data-stub="v-tabs"><slot /><button data-test="select-payload" @click="$emit(\'update:modelValue\', \'payload\')">报文数据</button></div>',
   },
   'v-text-field': {
     props: ['modelValue', 'placeholder'],
@@ -224,6 +236,16 @@ describe('AuditLogViewer', () => {
     expect(dialog.exists()).toBe(true)
     expect(dialog.text()).toContain('查看负载情况')
     expect(dialog.text()).toContain('当前平均负载为 0.42。')
+    await dialog.find('[data-test="select-payload"]').trigger('click')
+    await flushPromises()
+    const bodyViewers = dialog.findAll('.tenon-log-viewer')
+    expect(bodyViewers).toHaveLength(2)
+    expect(bodyViewers[0].text()).toContain('查看负载情况')
+    expect(bodyViewers[1].text()).toContain('当前平均负载为 0.42。')
+    expect(dialog.find('input[type="search"]').exists()).toBe(false)
+    expect(apiMock.fetchActivityDetail).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+
   })
 
   it('打开无正文占位记录时优雅展示提示而非报错', async () => {
@@ -261,10 +283,10 @@ describe('AuditLogViewer', () => {
         has_response_body: false,
         retention_expires_at: '',
       },
-      request_body: [],
+      request_body: ['不应显示的意外正文'],
       request_body_status: 'placeholder',
-      response_body: [],
-      response_body_status: 'placeholder',
+      response_body: ['不应显示的过期正文'],
+      response_body_status: 'missing_or_expired',
       session_stats: null,
       events: [],
     })
@@ -279,5 +301,49 @@ describe('AuditLogViewer', () => {
     const banner = wrapper.find('[data-test="audit-body-placeholder-banner"]')
     expect(banner.exists()).toBe(true)
     expect(banner.text()).toContain('未采集该请求的完整报文正文')
+    const dialog = wrapper.find('[data-test="llm-audit-detail-dialog"]')
+    await dialog.find('[data-test="select-payload"]').trigger('click')
+    await flushPromises()
+    expect(dialog.findAll('.tenon-log-viewer')).toHaveLength(0)
+    expect(dialog.text()).not.toContain('不应显示')
+    wrapper.unmount()
+
   })
+
+  it('does not restore stale authorized content after the user opens another audit detail', async () => {
+    const buildDetail = (id: string, text: string) => ({
+      activity: { id, model_name: id, status: 'success', input_tokens: 0, output_tokens: 0, duration_ms: 0 },
+      audit: {
+        request_id: id, request_blocks: ['hash'], response_blocks: [], request_bytes: 0,
+        response_bytes: 0, stored_bytes: 0, complete: true,
+      },
+      request_body: [text],
+      request_body_status: 'ok',
+      response_body: [],
+      response_body_status: 'placeholder',
+      events: [],
+    })
+    let resolveOld!: (value: unknown) => void
+    apiMock.fetchActivityDetail.mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve }))
+      .mockResolvedValueOnce(buildDetail('102', 'current payload'))
+    const wrapper = mountViewer()
+    await flushPromises()
+    const rows = wrapper.findAll('[data-test="llm-audit-request-row"]')
+    await rows[0].trigger('click')
+    await rows[1].trigger('click')
+    await flushPromises()
+    resolveOld(buildDetail('101', 'stale payload'))
+    await flushPromises()
+    const dialog = wrapper.find('[data-test="llm-audit-detail-dialog"]')
+    await dialog.find('[data-test="select-payload"]').trigger('click')
+    await flushPromises()
+    expect(dialog.findAll('.tenon-log-viewer')).toHaveLength(1)
+    expect(dialog.text()).toContain('current payload')
+    expect(dialog.text()).not.toContain('stale payload')
+    await dialog.find('button[aria-label="关闭"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.tenon-log-viewer').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
 })

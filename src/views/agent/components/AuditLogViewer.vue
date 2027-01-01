@@ -389,6 +389,7 @@
     <LlmAuditDetailDialog
       v-model="detailOpen"
       :detail="detailData"
+      :resource-scope="detailScope"
       :loading="detailLoading"
       :error="detailError"
     />
@@ -399,6 +400,7 @@
 import StateIllustration from '@/components/common/StateIllustration.vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { authenticationRevision } from '@/shared/auth/tokenStorage'
 import {
   fetchActivityDetail,
   fetchUsageSummary,
@@ -477,6 +479,21 @@ const detailOpen = ref(false)
 const detailLoading = ref(false)
 const detailError = ref('')
 const detailData = ref<AgentAuditConversationDetail | null>(null)
+let detailRequestVersion = 0
+const detailScope = computed(() => JSON.stringify([props.apiBase, authenticationRevision.value]))
+
+function clearActivityDetail() {
+  ++detailRequestVersion
+  detailData.value = null
+  detailError.value = ''
+  detailLoading.value = false
+}
+
+watch(detailOpen, open => { if (!open) clearActivityDetail() }, { flush: 'sync' })
+watch(detailScope, () => {
+  detailOpen.value = false
+  clearActivityDetail()
+}, { flush: 'sync' })
 
 const summaryCacheRate = computed(() =>
   computeCacheHitRate(summary.value.input_tokens, summary.value.cached_tokens),
@@ -639,21 +656,25 @@ async function loadSessionReqs(sessionId: string) {
 
 async function openActivityDetail(activityId: string) {
   if (!activityId) return
+  const version = ++detailRequestVersion
+  const isCurrent = () => version === detailRequestVersion && detailOpen.value
   detailOpen.value = true
   detailLoading.value = true
   detailError.value = ''
   detailData.value = null
   try {
-    detailData.value = await fetchActivityDetail(
+    const detail = await fetchActivityDetail(
       props.apiBase,
       activityId,
       tr('agent.config.audit.loadFailed', '审计加载失败'),
     )
+    if (isCurrent()) detailData.value = detail
   } catch (err) {
+    if (!isCurrent()) return
     console.error('Failed to fetch LLM audit detail:', err)
     detailError.value = err instanceof Error ? err.message : tr('agent.config.audit.loadFailed', '审计加载失败')
   } finally {
-    detailLoading.value = false
+    if (isCurrent()) detailLoading.value = false
   }
 }
 
@@ -730,6 +751,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  clearActivityDetail()
   if (searchTimer !== null) window.clearTimeout(searchTimer)
 })
 </script>

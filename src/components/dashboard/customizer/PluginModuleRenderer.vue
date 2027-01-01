@@ -47,6 +47,7 @@ export default defineComponent({
       // 是否已进入视口（或被强制激活）。未激活前不加载组件源码。
       visible: false,
       loading: false,
+      loadVersion: 0,
       component: null,
       error: '',
     }
@@ -61,6 +62,7 @@ export default defineComponent({
     this.setupIntersectionObserver()
   },
   beforeUnmount() {
+    ++this.loadVersion
     this.teardownIntersectionObserver()
   },
   methods: {
@@ -94,16 +96,19 @@ export default defineComponent({
       }
     },
     async loadComponent() {
-      if (this.loading) return
+      const version = ++this.loadVersion
       this.loading = true
       this.error = ''
       try {
-        this.component = await loadPluginDashboardComponent(this.definition)
+        const component = await loadPluginDashboardComponent(this.definition)
+        if (version !== this.loadVersion) return
+        this.component = component
       } catch (e) {
+        if (version !== this.loadVersion) return
         this.component = null
         this.error = e?.message || String(e)
       } finally {
-        this.loading = false
+        if (version === this.loadVersion) this.loading = false
       }
     },
   },

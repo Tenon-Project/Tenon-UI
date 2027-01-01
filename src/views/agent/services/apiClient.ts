@@ -89,6 +89,16 @@ export function createAgentApiClient(apiBase: string): AgentApiClient {
         params: { q: query, limit },
       })
     },
+    steerChild(sessionId,data) {
+      return requestJson<{subagent_id:number;seq:number}>(
+        apiBase,`/sessions/${encodeURIComponent(sessionId)}/workflow`,{method:'POST',data},
+      )
+    },
+    steerRun(sessionId,data) {
+      return requestJson<{message_id:string;seq:number;run_id:string;content:string;created_at:string}>(
+        apiBase,`/sessions/${encodeURIComponent(sessionId)}/workflow`,{method:'POST',data},
+      )
+    },
     getWorkflow(sessionId:string) {
       return requestJson<AgentWorkflow>(apiBase,`/sessions/${encodeURIComponent(sessionId)}/workflow`)
     },

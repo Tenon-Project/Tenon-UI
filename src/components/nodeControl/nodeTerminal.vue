@@ -33,9 +33,7 @@ const elapsedText = ref<string>('00:00')
 
 let terminal!: Terminal
 let fitAddon!: FitAddon
-let keyDisposable: { dispose: () => void } | null = null
-let compositionEndHandler: ((event: CompositionEvent) => void) | null = null
-let documentKeydownHandler: ((event: KeyboardEvent) => void) | null = null
+let dataDisposable: { dispose: () => void } | null = null
 let fullscreenChangeHandler: (() => void) | null = null
 let elapsedTimer: ReturnType<typeof setInterval> | null = null
 let readyBound = false
@@ -106,21 +104,55 @@ function init() {
   if (terminalRef.value) terminal.open(terminalRef.value)
 }
 
+function handleClipboardKey(event: KeyboardEvent): boolean {
+  const key = event.key.toLowerCase()
+  const isCopy = key === 'c' || event.code === 'KeyC'
+  const isPaste = key === 'v' || event.code === 'KeyV'
+  if (!isCopy && !isPaste) return true
+
+  // Leave the browser's native copy/paste events to xterm on macOS.
+  if (event.metaKey && !event.ctrlKey && !event.altKey) return false
+  if (!event.ctrlKey || !event.shiftKey || event.metaKey || event.altKey) return true
+  if (event.type !== 'keydown') return false
+
+  if (isCopy) {
+    event.preventDefault()
+    if (event.repeat || !terminal.hasSelection()) return false
+    const selection = terminal.getSelection()
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(selection).catch(() => {
+        message.showError(null, t('node.control.terminal.clipboardUnavailable'))
+      })
+    } else if (!document.execCommand('copy')) {
+      message.showError(null, t('node.control.terminal.clipboardUnavailable'))
+    }
+    return false
+  }
+
+  // In insecure contexts the browser's native paste event can still work.
+  if (!navigator.clipboard?.readText) return false
+  event.preventDefault()
+  if (event.repeat || terminalSessionPhase !== 'active') return false
+  const generation = connectGeneration
+  void navigator.clipboard.readText().then(text => {
+    if (text && generation === connectGeneration && terminalSessionPhase === 'active'
+      && props.online && terminal.element?.contains(document.activeElement)) {
+      terminal.paste(text)
+    }
+  }).catch(() => {
+    if (generation === connectGeneration) {
+      message.showError(null, t('node.control.terminal.clipboardUnavailable'))
+    }
+  })
+  return false
+}
+
 function ready() {
   if (readyBound) return
   readyBound = true
   window.addEventListener('resize', resize)
-  keyDisposable = terminal.onKey(({ key }: { key: string }) => { input(key) })
-  compositionEndHandler = (event: CompositionEvent) => { input(event.data) }
-  terminal.element?.addEventListener('compositionend', compositionEndHandler)
-  documentKeydownHandler = (e: KeyboardEvent) => {
-    if (e.ctrlKey && e.shiftKey && e.code === 'KeyC') { document.execCommand('copy'); e.preventDefault() }
-    if (e.ctrlKey && e.shiftKey && e.code === 'KeyV') {
-      navigator.clipboard?.readText().then((text: string) => { input(text) }).catch(() => {})
-      e.preventDefault()
-    }
-  }
-  document.addEventListener('keydown', documentKeydownHandler)
+  dataDisposable = terminal.onData(input)
+  terminal.attachCustomKeyEventHandler(handleClipboardKey)
 }
 
 function extractErrorReason(payload: unknown): string {
@@ -212,12 +244,30 @@ function resize() {
   send({ action: 'terminal:resize', data: { cols: terminal.cols, rows: terminal.rows } })
 }
 
-function input(key: string) { send({ action: 'terminal:input', data: key }) }
+const MAX_TERMINAL_MESSAGE_BYTES = 1 << 20
+
+function input(key: string): boolean {
+  if (!key || terminalSessionPhase !== 'active' || !props.online
+    || terminalClient?.readyState !== WebSocket.OPEN) return false
+  const frame = { action: 'terminal:input', data: key }
+  // The gateway reads a complete WebSocket message, including JSON escaping.
+  // Reject an oversized paste as a whole instead of silently truncating it.
+  if (key.length > 100_000
+    && new TextEncoder().encode(JSON.stringify(frame)).byteLength > MAX_TERMINAL_MESSAGE_BYTES) {
+    message.showError(null, t('node.control.terminal.inputTooLarge'))
+    return false
+  }
+  return send(frame)
+}
 
 function send_line() {
-  if (!resend.value) return
-  input(`${resend.value}\r`)
-  resend.value = ''
+  if (resend.value && input(`${resend.value}\r`)) resend.value = ''
+}
+
+function handleCommandEnter(event: KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229) return
+  event.preventDefault()
+  send_line()
 }
 
 function adjustFontSize(delta: number) {
@@ -414,12 +464,8 @@ onUnmounted(() => {
   disposeTerminalTransport()
   stopElapsedTimer()
   window.removeEventListener('resize', resize)
-  keyDisposable?.dispose()
-  keyDisposable = null
-  if (compositionEndHandler) terminal?.element?.removeEventListener('compositionend', compositionEndHandler)
-  compositionEndHandler = null
-  if (documentKeydownHandler) document.removeEventListener('keydown', documentKeydownHandler)
-  documentKeydownHandler = null
+  dataDisposable?.dispose()
+  dataDisposable = null
   if (fullscreenChangeHandler) document.removeEventListener('fullscreenchange', fullscreenChangeHandler)
   fullscreenChangeHandler = null
   readyBound = false
@@ -510,7 +556,7 @@ usePanelRefresh(() => {
           variant="outlined"
           hide-details
           :label="$t('node.control.terminal.commandInput')"
-          @keyup.enter="send_line"
+          @keydown.enter="handleCommandEnter"
         />
         <v-btn
           prepend-icon="mdi-send"

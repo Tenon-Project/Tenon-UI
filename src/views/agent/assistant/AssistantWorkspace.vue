@@ -30,7 +30,7 @@ const emit = defineEmits<{
   approve: [payload: { event: ApprovalRequestEvent; otpCode: string; trustSeconds?: number }]; reject: [event: ApprovalRequestEvent];
   'allow-session': [payload: { event: ApprovalRequestEvent; otpCode: string; trustSeconds?: number; remember?: boolean; grantLifetime?: 'session' | 'until' | 'forever' }];
   'tool-action': [payload: ToolCardActionEvent];
-  'queued-send': [id: string]; 'queued-remove': [id: string]; 'queued-move': [payload: { id: string; targetIndex: number }];
+  'queued-steer': [id: string]; 'queued-send': [id: string]; 'queued-remove': [id: string]; 'queued-move': [payload: { id: string; targetIndex: number }];
   'queued-edit': [payload: { id: string; message: AgentQueuedMessagePayload }]; compact: [];
 }>()
 const { t, locale } = useI18n()
@@ -110,6 +110,7 @@ function changeThinking(value: AgentThinkingMode): void {
               <div v-if="queuedMessages.length && session?.state!=='archived'" class="aui-queue">
                 <div v-for="(item,index) in queuedMessages" :key="item.id" class="aui-queue__item">
                   <span class="aui-queue__number">{{ index + 1 }}</span><span class="aui-queue__text">{{ item.content }}</span>
+                  <button v-if="busy && !item.attachments.length" type="button" class="aui-text-button" @click="emit('queued-steer',item.id)">{{ t('agent.assistantUi.steer') }}</button>
                   <button class="aui-icon-button" :aria-label="t('agent.assistantUi.sendNow')" @click="emit('queued-send',item.id)"><i class="mdi mdi-arrow-up" aria-hidden="true" /></button>
                   <button class="aui-icon-button" :disabled="index === 0" :aria-label="t('agent.assistantUi.moveUp')" @click="emit('queued-move',{id:item.id,targetIndex:index-1})"><i class="mdi mdi-chevron-up" aria-hidden="true" /></button>
                   <button class="aui-icon-button" :aria-label="t('agent.assistantUi.remove')" @click="emit('queued-remove',item.id)"><i class="mdi mdi-close" aria-hidden="true" /></button>

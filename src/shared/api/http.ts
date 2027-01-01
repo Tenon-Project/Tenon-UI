@@ -78,8 +78,8 @@ function isAuthError(resData: any): boolean {
   )
 }
 
-function clearAuthSession() {
-  tokenStorage.clear()
+function clearAuthSession(session = tokenStorage.getSessionId(), revision = authenticationRevision.value) {
+  return tokenStorage.clearIfCurrent(session, revision)
 }
 
 function getLoginHref(): string {
@@ -145,10 +145,46 @@ const responseError = (err: AxiosError) => {
   const authRejected = (status === 401 || status === 403) && isAuthError(resData)
 
   if (isLogin) return Promise.reject(err)
+  // Tenon's backend binds both access and refresh JTIs to the device row.
+  // An access issued before another tab's rotation is therefore TOKEN_REVOKED,
+  // even though the shared device session remains valid with its newer pair.
+  if (authRejected && authCode === 'TOKEN_REVOKED' && !isRefresh) {
+    const retryConfig = err.config as SessionRequestConfig | undefined
+    const sent = retryConfig?.headers.Authorization
+    const session = requestSession ?? tokenStorage.getSessionId()
+    const revision = requestRevision ?? authenticationRevision.value
+    const currentSession = () => session === tokenStorage.getSessionId() && revision === authenticationRevision.value
+    if (retryConfig && !retryConfig._retry && sent && tokenStorage.getRefresh()) {
+      retryConfig._retry = true
+      const controller = new AbortController()
+      const timer = window.setTimeout(() => controller.abort(), 12000)
+      return tokenStorage.withRefreshLock(session, controller.signal, async () => {
+        if (!currentSession()) throw new CanceledError('Authentication session changed')
+        const ready = await tokenStorage.resumeSharedSession()
+        if (!currentSession()) throw new CanceledError('Authentication session changed')
+        const access = tokenStorage.getAccess()
+        return ready && access && sent !== `Bearer ${access}` ? access : null
+      }).finally(() => window.clearTimeout(timer)).then(access => {
+        if (!currentSession()) throw new CanceledError('Authentication session changed')
+        if (access) {
+          retryConfig.headers.Authorization = `Bearer ${access}`
+          return axiosplus(retryConfig)
+        }
+        // No proven renewal: respect the server's revocation. Do not refresh it.
+        if (clearAuthSession(session, revision) && window.location.pathname !== '/login') window.location.href = getLoginHref()
+        return Promise.reject(err)
+      })
+    }
+  }
   if (authRejected && (authCode === 'ACCOUNT_DISABLED' || authCode === 'TOKEN_REVOKED'
     || (isRefresh && (authCode?.startsWith('REFRESH_TOKEN_') || authCode === 'TOKEN_TYPE_MISMATCH')))) {
-    clearAuthSession()
-    if (window.location.pathname !== '/login') window.location.href = getLoginHref()
+    if (tokenStorage.getAccess() || tokenStorage.getRefresh()) {
+      if (clearAuthSession(requestSession ?? tokenStorage.getSessionId(), requestRevision ?? authenticationRevision.value)
+          && window.location.pathname !== '/login') window.location.href = getLoginHref()
+    } else {
+      tokenStorage.clearLocal()
+      if (window.location.pathname !== '/login') window.location.href = getLoginHref()
+    }
     return Promise.reject(err)
   }
   if (isRefresh) return Promise.reject(err)
@@ -172,14 +208,28 @@ const responseError = (err: AxiosError) => {
         const controller = new AbortController()
         const refreshKey = JSON.stringify([session, revision])
         refreshControllers.set(refreshKey, { session, revision, controller })
-        const refreshConfig: AxiosRequestConfig & { _authenticationSession: string | null; _authenticationRevision: number } = { _authenticationSession: session, _authenticationRevision: revision, signal: controller.signal }
-        return axiosplus.post(apiAuthPath('refresh'), { refresh: refreshToken }, refreshConfig).then(res => {
+        const refreshConfig: AxiosRequestConfig & { _authenticationSession: string | null; _authenticationRevision: number } = { _authenticationSession: session, _authenticationRevision: revision, signal: controller.signal, timeout: 10000 }
+        const refreshTimer = window.setTimeout(() => controller.abort(), 12000)
+        return tokenStorage.withRefreshLock(session, controller.signal, async () => {
+          if (!currentSession()) throw new CanceledError('Authentication session changed')
+          // Another tab may have rotated this refresh token while this request
+          // waited for the browser-wide lock. Never send the stale credential.
+          const ready = await tokenStorage.resumeSharedSession()
+          if (!currentSession()) throw new CanceledError('Authentication session changed')
+          const access = tokenStorage.getAccess(), refresh = tokenStorage.getRefresh()
+          if (!ready || !access || !refresh) throw new Error('Authentication session synchronization unavailable')
+          const sent = retryConfig.headers.Authorization
+          if (sent && sent !== `Bearer ${access}`) return access
+          const res = await axiosplus.post(apiAuthPath('refresh'), { refresh }, refreshConfig)
           if (!currentSession()) throw new CanceledError('Authentication session changed')
           const tokens = getRefreshTokenPair(res)
           if (!tokens) throw new Error('Invalid refresh token response')
           tokenStorage.setTokens(tokens.access, tokens.refresh, undefined, { renewal: true })
-          onRefreshed(tokens.access, session, revision)
           return tokens.access
+        }).then(access => {
+          if (!currentSession()) throw new CanceledError('Authentication session changed')
+          onRefreshed(access, session, revision)
+          return access
         }).catch(refreshErr => {
           if (!currentSession()) {
             const cancelled = new CanceledError('Authentication session changed')
@@ -189,6 +239,7 @@ const responseError = (err: AxiosError) => {
           onRefreshFailed(refreshErr, session, revision)
           return Promise.reject(refreshErr)
         }).finally(() => {
+          window.clearTimeout(refreshTimer)
           if (refreshControllers.get(refreshKey)?.controller === controller) refreshControllers.delete(refreshKey)
           if (refreshingSession === session && refreshingRevision === revision) { isRefreshing = false; refreshingSession = null; refreshingRevision = -1 }
         }).then(access => {
@@ -208,7 +259,9 @@ const responseError = (err: AxiosError) => {
     }
     const isLoginPage = window.location.pathname === '/login'
     if (!isLoginPage && !refreshToken) {
-      clearAuthSession()
+      // An anonymous tab must not clear another tab's active shared session.
+      if (tokenStorage.getAccess()) clearAuthSession(session, revision)
+      else tokenStorage.clearLocal()
       window.location.href = getLoginHref()
     }
   }
@@ -220,8 +273,13 @@ const responseError = (err: AxiosError) => {
   return Promise.reject(err)
 }
 
-const requestStart = (config: InternalAxiosRequestConfig) => {
+const requestStart = async (config: InternalAxiosRequestConfig) => {
   const scopedConfig = config as SessionRequestConfig
+  const path = config.url?.split('?')[0]
+  if (scopedConfig._authenticationSession === undefined && !tokenStorage.getAccess()
+      && path !== apiAuthPath('login') && path !== apiAuthPath('refresh')) {
+    await tokenStorage.resumeSharedSession()
+  }
   const session = tokenStorage.getSessionId()
   if (scopedConfig._authenticationRevision !== undefined && scopedConfig._authenticationRevision !== authenticationRevision.value) return Promise.reject(new CanceledError('Authentication session changed'))
   if (scopedConfig._authenticationSession !== undefined && scopedConfig._authenticationSession !== session) return Promise.reject(new CanceledError('Authentication session changed'))

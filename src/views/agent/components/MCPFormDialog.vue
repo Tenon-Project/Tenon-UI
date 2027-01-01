@@ -5,8 +5,29 @@
       <fieldset class="aui-settings-form-fields" :disabled="saving"><legend class="aui:sr-only">{{ i18nText('agent.config.mcp.title','MCP 连接') }}</legend>
         <div class="aui-settings-two-columns"><label class="aui-settings-field"><span>{{ i18nText('agent.config.mcp.name','名称') }}</span><input :value="form.display_name" name="mcp-name" required maxlength="200" data-test="agent-mcp-name-input" @input="onFormText('display_name',$event)"></label><label class="aui-settings-field"><span>{{ i18nText('agent.config.mcp.key','标识') }}</span><input :value="form.server_key" name="mcp-key" :disabled="editing" required maxlength="100" data-test="agent-mcp-key-input" autocapitalize="none" autocorrect="off" @input="onFormText('server_key',$event)"></label></div>
         <label class="aui-settings-field"><span>{{ i18nText('agent.config.mcp.transport','传输类型') }}</span><select :value="form.transport_type" name="mcp-transport" data-test="agent-mcp-transport-input" @change="onFormText('transport_type',$event)"><option v-for="transport in transportTypes" :key="transport" :value="transport">{{ transport }}</option></select></label>
-        <label v-if="form.transport_type !== 'stdio'" class="aui-settings-field"><span>{{ i18nText('agent.config.mcp.endpoint','HTTP 端点') }}</span><input :value="form.endpoint_url" name="mcp-endpoint" type="url" required pattern="https://.*" maxlength="2048" placeholder="https://example.com/mcp" data-test="agent-mcp-endpoint-input" autocapitalize="none" autocorrect="off" :spellcheck="false" @input="onFormText('endpoint_url',$event)"></label>
-        <label v-else class="aui-settings-field"><span>{{ i18nText('agent.config.mcp.command','沙箱启动命令') }}</span><input :value="stdioCommandText" name="mcp-command" required maxlength="4096" placeholder="npx -y @modelcontextprotocol/server-everything" data-test="agent-mcp-command-input" autocapitalize="none" autocorrect="off" :spellcheck="false" @input="onCommandText($event)"><small class="aui-settings-hint">{{ i18nText('agent.config.mcp.commandHint','在部署层固定的沙箱镜像内执行；镜像未配置时该连接不可用') }}</small></label>
+        <label v-if="form.transport_type !== 'stdio'" class="aui-settings-field"><span>{{ i18nText('agent.config.mcp.endpoint','HTTP 端点') }}</span><input :value="form.endpoint_url" name="mcp-endpoint" type="url" required pattern="https?://.*" maxlength="500" placeholder="https://example.com/mcp" data-test="agent-mcp-endpoint-input" autocapitalize="none" autocorrect="off" :spellcheck="false" @input="onFormText('endpoint_url',$event)"></label>
+        <template v-else>
+          <label class="aui-settings-field">
+            <span>{{ i18nText('agent.config.mcp.location','运行位置') }}</span>
+            <select name="mcp-location" :value="onNode ? 'node' : 'panel'" data-test="agent-mcp-location" @change="changeLocation">
+              <option value="panel">{{ i18nText('agent.config.mcp.panel','面板服务器') }}</option>
+              <option value="node">{{ i18nText('agent.config.mcp.node','受管节点') }}</option>
+            </select>
+          </label>
+          <div v-if="onNode" class="aui-settings-field">
+            <label for="mcp-node">{{ i18nText('agent.config.mcp.node','受管节点') }}</label>
+            <input v-model="search" type="search" :placeholder="i18nText('agent.config.mcp.searchNode','搜索节点')" @keydown.enter.prevent="loadNodes(1)">
+            <select id="mcp-node" required :value="form.metadata?.node_uuid || ''" data-test="agent-mcp-node" @change="selectNode">
+              <option disabled value="">{{ i18nText('agent.config.mcp.selectNode','选择节点') }}</option>
+              <option v-if="form.metadata?.node_uuid && !nodes.some(item => item.uuid === form.metadata?.node_uuid)" :value="form.metadata.node_uuid">{{ form.metadata.node_uuid }}</option>
+              <option v-for="item in nodes" :key="item.uuid" :value="item.uuid">{{ item.name }} · {{ item.uuid }}</option>
+            </select>
+            <button v-if="nodeError || more" type="button" class="aui-settings-text-button" :disabled="loadingNodes" @click="loadNodes(nodeError ? 1 : page + 1)">
+              {{ nodeError ? i18nText('agent.config.mcp.retryNodes','重新加载节点') : i18nText('agent.config.mcp.moreNodes','更多节点') }}
+            </button>
+          </div>
+          <label class="aui-settings-field"><span>{{ i18nText('agent.config.mcp.command','沙箱启动命令') }}</span><input :value="stdioCommandText" name="mcp-command" required maxlength="4096" placeholder="python -u /app/server.py" data-test="agent-mcp-command-input" autocapitalize="none" autocorrect="off" :spellcheck="false" @input="onCommandText($event)"><small class="aui-settings-hint">{{ i18nText('agent.config.mcp.commandHint','在部署层固定的沙箱镜像内执行；镜像未配置时该连接不可用') }}</small></label>
+        </template>
         <fieldset v-if="form.transport_type !== 'stdio'" class="aui-settings-form-fields" data-test="agent-mcp-credential">
           <legend class="aui:sr-only">{{ i18nText('agent.config.mcp.credential','访问凭据') }}</legend>
           <p v-if="editing && form.has_credential" class="aui-settings-muted" data-test="agent-mcp-credential-configured">{{ i18nText('agent.config.mcp.credentialConfigured','已配置访问凭据；留空表示保留，可替换或清除') }}</p>
@@ -34,7 +55,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import nodeManager from '@/shared/api/node_manager'
+import { formatCommand, parseCommand } from './mcpCommand'
 
 export interface MCPToolDraft {
   local_id: number
@@ -101,17 +124,67 @@ function onFormText(key: 'display_name' | 'server_key' | 'transport_type' | 'end
   updateField(key, target?.value ?? '')
 }
 
-const stdioCommandText = computed(() => {
-  const command = props.form.metadata?.command
-  return Array.isArray(command) ? command.join(' ') : ''
-})
+const onNode = computed(() => props.form.transport_type === 'stdio' && typeof props.form.metadata?.node_uuid === 'string')
+const search = ref('')
+const nodes = ref<{uuid: string; name: string}[]>([])
+const page = ref(1)
+const more = ref(false)
+const nodeError = ref(false)
+const loadingNodes = ref(false)
+let controller: AbortController | undefined
+
+function changeLocation(event: Event) {
+  const metadata = { ...props.form.metadata }
+  if ((event.target as HTMLSelectElement).value === 'node') metadata.node_uuid = ''
+  else delete metadata.node_uuid
+  updateField('metadata', metadata)
+}
+
+function selectNode(event: Event) {
+  updateField('metadata', { ...props.form.metadata, node_uuid: (event.target as HTMLSelectElement).value })
+}
+
+async function loadNodes(next: number) {
+  controller?.abort()
+  const { signal } = controller = new AbortController()
+  loadingNodes.value = true
+  nodeError.value = false
+  try {
+    const { data } = await nodeManager.get_base_node_list(search.value.trim(), next, 30, { signal })
+    if (signal.aborted) return
+    const list = data.list || []
+    nodes.value = next === 1 ? list : [...nodes.value, ...list]
+    page.value = next
+    more.value = next < data.maxPage
+  } catch {
+    if (!signal.aborted) nodeError.value = true
+  } finally {
+    if (!signal.aborted) loadingNodes.value = false
+  }
+}
+
+watch([onNode, search], ([enabled], previous, cleanup) => {
+  controller?.abort()
+  if (!enabled) return
+  if (!previous?.[0]) {
+    void loadNodes(1)
+    return
+  }
+  const timer = setTimeout(() => void loadNodes(1), 250)
+  cleanup(() => clearTimeout(timer))
+}, { immediate: true })
+onBeforeUnmount(() => controller?.abort())
+
+const stdioCommandText = ref(formatCommand(props.form.metadata?.command))
 
 function onCommandText(event: Event): void {
-  const target = event.target as HTMLInputElement | null
-  const parts = String(target?.value ?? '').trim().split(/\s+/).filter(Boolean)
+  const target = event.target as HTMLInputElement
+  stdioCommandText.value = target.value
+  const parts = parseCommand(target.value)
+  target.setCustomValidity(parts ? '' : props.i18nText('agent.config.mcp.invalidCommand', '请检查命令、引号和空参数'))
   emit('update:form', {
     ...props.form,
-    metadata: { ...(props.form.metadata || {}), command: parts },
+    metadata: { ...(props.form.metadata || {}), command: parts ?? [] },
   })
 }
 

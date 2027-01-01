@@ -7,6 +7,8 @@ const xtermMocks = vi.hoisted(() => ({
   written: vi.fn(),
   showError: vi.fn(),
   createNodeWebSocket: vi.fn(),
+  onData: vi.fn(),
+  attachCustomKeyEventHandler: vi.fn(),
 }))
 
 vi.mock('@xterm/xterm', () => ({
@@ -18,7 +20,8 @@ vi.mock('@xterm/xterm', () => ({
 
     loadAddon() {}
     open(element: HTMLElement) { this.element = element }
-    onKey() { return { dispose: vi.fn() } }
+    onData(handler: (data: string) => void) { xtermMocks.onData(handler); return { dispose: vi.fn() } }
+    attachCustomKeyEventHandler(handler: (event: KeyboardEvent) => boolean) { xtermMocks.attachCustomKeyEventHandler(handler) }
     write(data: string) { xtermMocks.written(data) }
     clear() {}
     focus() {}
@@ -118,6 +121,8 @@ describe('nodeTerminal pure local PTY session lifecycle', () => {
     xtermMocks.written.mockReset()
     xtermMocks.showError.mockReset()
     xtermMocks.createNodeWebSocket.mockReset()
+    xtermMocks.onData.mockReset()
+    xtermMocks.attachCustomKeyEventHandler.mockReset()
   })
 
   it('does not open a ws or close a server terminal when no connect was requested on Linux', () => {
@@ -265,4 +270,32 @@ describe('nodeTerminal pure local PTY session lifecycle', () => {
     )
     wrapper.unmount()
   })
+  it('uses xterm data once, refuses oversized frames and retains unsent draft', async () => {
+    const { created } = createFakeWsHarness()
+    const wrapper = mount(NodeTerminal, { props: { node_uuid: 'node-1', online: true, os: 'Linux' }, global: globalOptions })
+    await wrapper.get('[data-testid="terminal-connect"]').trigger('click')
+    await flushPromises()
+    created[0].open()
+    created[0].emitServerFrame('terminal:ready', { session_id: 'sess-1' })
+    await nextTick()
+    expect(xtermMocks.onData).toHaveBeenCalledOnce()
+    const data = xtermMocks.onData.mock.calls[0][0] as (value: string) => void
+    data('中文\rtext')
+    data('\u0003')
+    // 180K NULs become >1MiB after JSON escaping; do not send a partial command.
+    data('\u0000'.repeat(180_000))
+    expect(created[0].sent.filter(frame => frame.action === 'terminal:input').map(frame => frame.data)).toEqual(['中文\rtext', '\u0003'])
+    expect(xtermMocks.showError).toHaveBeenCalledWith(null, 'node.control.terminal.inputTooLarge')
+    const command = wrapper.get('.terminal-input-bar input')
+    await command.setValue('retained')
+    const vm = wrapper.vm as unknown as { connecting: boolean }
+    expect(vm.connecting).toBe(false)
+    await wrapper.get('[data-testid="terminal-disconnect"]').trigger('click')
+    await command.trigger('keydown', { key: 'Enter' })
+    expect((command.element as HTMLInputElement).value).toBe('retained')
+    data('late-input')
+    expect(created[0].sent.filter(frame => frame.action === 'terminal:input')).toHaveLength(2)
+    wrapper.unmount()
+  })
+
 })

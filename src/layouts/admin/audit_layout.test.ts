@@ -50,6 +50,8 @@ vi.mock('@/components/tables/auditPage/AuditEventList.vue', () => ({ default: { 
 vi.mock('@/views/agent/AgentAuditTab.vue', () => ({ default: { template: '<div />' } }))
 
 import AuditLayout from './audit_layout.vue'
+import bus from 'vue3-eventbus'
+import busConstant from '@/scripts/constant/bus_constant'
 
 describe('audit_layout plugin tabs', () => {
   it('appends permitted plugin audit tabs', async () => {
@@ -126,4 +128,42 @@ describe('audit_layout plugin tabs', () => {
     // tab 标题来自语言包 key；宿主组件已挂载即可证明入口存在。
     expect(wrapper.text()).toContain('agent.config.audit.title')
   })
+
+  it('discards a stale plugin tab after the menu unload update', async () => {
+    const widget = {
+      plugin_id: 'example-agent',
+      component_name: 'AgentAuditTab',
+      component_type: 'audit_tab',
+      entry_file: 'AgentAuditTab.vue',
+      title: '陈旧审计',
+    }
+    let resolveOld!: (value: unknown) => void
+    mocks.listPluginFrontendComponents.mockResolvedValueOnce([widget]).mockResolvedValueOnce([])
+    mocks.hasPermission.mockReturnValue(true)
+    mocks.loadPluginVueComponent.mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve }))
+    const wrapper = mount(AuditLayout, {
+      global: {
+        mocks: { $t: (key: string) => key },
+        stubs: {
+          'v-tabs': { template: '<div><slot /></div>' },
+          'v-tab': { template: '<button><slot /></button>' },
+          'v-window': { template: '<div><slot /></div>' },
+          'v-window-item': { template: '<div><slot /></div>' },
+          'v-icon': { template: '<i />' },
+        },
+        directives: { permission: () => {} },
+      },
+    })
+    await flushPromises()
+    const update = vi.mocked(bus.on).mock.calls.filter((call: unknown[]) => call[0] === busConstant.UPDATE_PLUGIN_MENU).at(-1)?.[1]
+    expect(update).toBeDefined()
+    update!()
+    await flushPromises()
+    resolveOld(defineComponent({ setup: () => () => h('button', { class: 'stale-audit-tab' }, 'stale') }))
+    await flushPromises()
+    expect(wrapper.find('.stale-audit-tab').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('陈旧审计')
+    wrapper.unmount()
+  })
+
 })

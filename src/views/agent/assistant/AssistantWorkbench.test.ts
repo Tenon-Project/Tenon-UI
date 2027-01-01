@@ -1,5 +1,5 @@
-import { mount } from '@vue/test-utils'
-import { describe,expect,it } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { describe,expect,it,vi } from 'vitest'
 import AssistantWorkbench from '@/views/agent/assistant/AssistantWorkbench.vue'
 import { createTestI18n } from '@/tests/createTestI18n'
 
@@ -23,4 +23,24 @@ describe('Assistant workbench actions',()=>{
     expect(wrapper.get('.aui-workbench__sources button').attributes('disabled')).toBeDefined()
     wrapper.unmount()
   })
+})
+
+it('子任务纠偏失败后保留内容并复用请求编号',async()=>{
+  const steerChild=vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+  const wrapper=mount(AssistantWorkbench,{props:{events:[],steerChild,workflow:{
+    session_id:'1',goals:[],tasks:[],context:null,plan:{plan:[],version:0,explanation:''},
+    subagents:[{subagent_id:2,task:'检查节点',role:'general',status:'running',result:'',error:''}],
+  }},global:{plugins:[createTestI18n()],stubs:{ComposerPrimitiveAddAttachment:true}}})
+  const input=wrapper.get('textarea')
+  await input.setValue('只检查节点 A')
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  expect(wrapper.find('[role=alert]').exists()).toBe(true)
+  expect(input.element.value).toBe('只检查节点 A')
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  expect(steerChild.mock.calls[0]).toEqual(['2','只检查节点 A',expect.any(String)])
+  expect(steerChild.mock.calls[1]).toEqual(steerChild.mock.calls[0])
+  expect(input.element.value).toBe('')
+  wrapper.unmount()
 })

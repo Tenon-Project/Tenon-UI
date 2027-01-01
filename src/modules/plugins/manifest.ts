@@ -31,6 +31,30 @@ export const pluginsModule = defineModule({
       },
     },
     {
+      path: '/plugins/gateway',
+      name: 'pluginGateway',
+      components: {
+        default: () => import('../../views/plugin/PluginGateway.vue'),
+        appBarBtn: appbar_default,
+      },
+      meta: {
+        titleKey: 'routes.pluginGateway',
+        permission: 'plugin.gateway.view',
+      },
+    },
+    {
+      path: '/gateway/access',
+      name: 'gatewayAccess',
+      component: () => import('../../views/plugin/GatewayAccess.vue'),
+      meta: {
+        titleKey: 'routes.gatewayAccess',
+        requiresAuth: true,
+        pass_bind_two_factor: true,
+        hide_sidebar: true,
+        hide_app_bar: true,
+      },
+    },
+    {
       path: '/plugins/:pluginId/page',
       name: 'pluginPage',
       components: {
@@ -57,5 +81,11 @@ export const pluginsModule = defineModule({
   menuItems: [
     { id: 'admin.plugins', label: 'navigation.system.plugins', icon: 'mdi-puzzle', route: '/plugins', permission: 'plugin.manage', order: 93 },
   ],
-  permissions: ['plugin.manage', 'plugin.develop'],
+  permissions: [
+    'plugin.manage',
+    'plugin.develop',
+    'plugin.gateway.view',
+    'plugin.gateway.manage',
+    'plugin.gateway.revoke',
+  ],
 })

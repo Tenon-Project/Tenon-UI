@@ -45,7 +45,7 @@ const ACCOUNT = {
   password: process.env.E2E_PASS ?? 'McpE2e@2026x',
 }
 const REDIRECT_URI = 'http://127.0.0.1:8473/mcp-callback'
-const ART_DIR = path.resolve('src/test-artifacts/mcp-open-api')
+const ART_DIR = path.resolve(process.env.E2E_MCP_ART_DIR ?? 'src/test-artifacts/mcp-open-api')
 
 // 跨用例共享的 TOTP secret（A2 绑定后采集；模块级 loginViaUi 需读取 → 置顶）。
 // 其余跨用例状态（token/凭据/PAKE/step-up code）同理——execDriver 等模块级
@@ -59,7 +59,7 @@ let stepUpCode = ''
 
 async function shot(page: Page, name: string): Promise<void> {
   mkdirSync(ART_DIR, { recursive: true })
-  writeFileSync(path.join(ART_DIR, name), await page.screenshot())
+  writeFileSync(path.join(ART_DIR, name), await page.screenshot({ mask: [page.locator('.mcp-key-manage__secret-code, input[type="password"], input[autocomplete="one-time-code"]')] }))
   console.log(`[mcp-e2e] shot: ${name}`)
 }
 
@@ -308,9 +308,7 @@ test.describe('MCP 开放 API 真实链路（独立 8017/4176 环境）', () => 
     const createResponses: string[] = []
     const onResponse = (res: import('@playwright/test').Response): void => {
       if (res.request().method() === 'POST' && res.url().replace(/[?#].*$/, '').endsWith('/api/api_keys/')) {
-        res.text()
-          .then(t => createResponses.push(`HTTP ${res.status()}: ${t.slice(0, 300)}`))
-          .catch(() => null)
+        createResponses.push(`HTTP ${res.status()}`)
       }
     }
     page.on('response', onResponse)
@@ -459,7 +457,7 @@ function parseDriver(out: string): { ok: boolean; results: Record<string, unknow
 
 async function execDriver(phase: string): Promise<string> {
   const out = await execFileAsync('python3', [
-    path.resolve(__dirname, '../../../tests/e2e/real/mcp_client_driver.py'),
+    path.resolve(__dirname, '../../../src/tests/e2e/real/mcp_client_driver.py'),
   ], {
     cwd: path.resolve(__dirname, '../..'),
     env: {

@@ -28,7 +28,11 @@ export function buildWorkbench(events:readonly AgentEvent[], files:readonly Work
       if(['update_plan','read_plan'].includes(event.toolName) && isRecord(result) && Number.isSafeInteger(result.version) && Array.isArray(result.plan) && result.plan.every((item)=>isRecord(item) && typeof item.step==='string' && ['pending','in_progress','completed','blocked','cancelled'].includes(String(item.status))) && Number(result.version)>=(structured?.version || 0)) structured=result as unknown as WorkflowPlan
     }
   }
-  if(structured && structured.version>0) todos=structured.plan.map((item)=>({text:item.step,done:item.status==='completed',status:item.status}))
+  if(structured && structured.version>0) todos=structured.plan.map((item)=>({text:item.step,done:item.status==='completed',status:item.status,
+    ...(typeof item.id==='string' ? {id:item.id}:{}),
+    ...(Array.isArray(item.depends_on) ? {dependencies:item.depends_on.filter(id=>typeof id==='string')}:{}),
+    ...(Array.isArray(item.artifacts) ? {artifacts:item.artifacts.filter(path=>typeof path==='string')}:{}),
+  }))
   for(const file of files) sources.set(file.artifact_id,{id:file.artifact_id,name:file.name,size:file.size_bytes,removable:true})
   const changed=[...changes.values()].filter((item)=>item.path)
   return {changes:changed,sources:[...sources.values()],agents:[...agents.values()],todos,explanation:structured?.explanation || '',total:todos.filter((item)=>item.status!=='cancelled').length,completed:todos.filter((item)=>item.done).length,

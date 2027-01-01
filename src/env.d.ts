@@ -84,7 +84,7 @@ declare global {
   }
 }
 
-declare module '@vue/runtime-core' {
+declare module 'vue' {
   interface ComponentCustomProperties {
     $t: (key: string, params?: Record<string, unknown> | unknown[] | string | number | null) => string
     $i18n: unknown

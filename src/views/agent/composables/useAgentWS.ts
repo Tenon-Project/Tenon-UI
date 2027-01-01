@@ -361,6 +361,13 @@ function abort() {
     return true
   }
 
+  function resumeRun(sessionId: string, runId: string) {
+    if (sessionId !== connectedSessionId || activeSocket.value?.readyState !== OPEN_STATE) return false
+    activeSocket.value.sendJson({ action: 'agent:command', data: { type: 'chat.resume', run_id: runId } })
+    armResponseWatchdog(sessionId)
+    return true
+  }
+
   function switchMode(mode: AgentSessionMode) {
     if (!connectedSessionId || activeSocket.value?.readyState !== OPEN_STATE) return false
     activeSocket.value.sendJson({ action: 'chat:mode_switch', data: { mode } })
@@ -409,6 +416,7 @@ function abort() {
     sendConfirmation,
     switchMode,
     requestCompact,
+    resumeRun,
     answerQuestion,
     submitUiResponse,
   }

@@ -164,7 +164,7 @@ const globalStubs = {
   'node-panel-state': { name: 'NodePanelState', props: ['kind', 'title', 'description', 'compact'], template: '<div />' },
   'node-offline-overlay': { name: 'NodeOfflineOverlay', props: ['flag'], template: '<div class="offline" />' },
   'docker-container-drawer': { name: 'DockerContainerDrawer', props: ['open', 'container', 'usage', 'busy'], template: '<div />' },
-  'docker-log-viewer': { name: 'DockerLogViewer', props: ['open', 'title', 'content', 'loading', 'error'], template: '<div />' },
+  'docker-log-viewer': { name: 'DockerLogViewer', props: ['open', 'title', 'content', 'loading', 'error', 'resourceKey', 'snapshotVersion'], template: '<div />' },
 }
 
 function mountPanel(options: {
@@ -359,4 +359,73 @@ describe('nodeDockerManager', () => {
     expect(mocks.dockerAction).toHaveBeenCalledWith('node-1', 'network', 'prune', {})
     expect(mocks.dockerAction).toHaveBeenCalledWith('node-1', 'volume', 'prune', {})
   })
+
+  it('keeps container/Compose snapshots scoped and ignores older request results', async () => {
+    const replies: Array<(value: unknown) => void> = []
+    const { wrapper } = mountPanel({
+      handler: async (_nodeUuid, resource, operation) => {
+        if (operation === 'logs') return new Promise(resolve => { replies.push(resolve) })
+        return { data: { ok: true, resource, operation, result: [] } }
+      },
+    })
+    await flushPromises()
+    const container = wrapper.findComponent({ name: 'DockerContainersTab' })
+    const viewer = wrapper.findComponent({ name: 'DockerLogViewer' })
+    // Exercise the existing resource component's public event.
+    container.vm.$emit('open-logs', { id: 'a', name: 'first' })
+    container.vm.$emit('open-logs', { id: 'b', name: 'second' })
+    await flushPromises()
+    expect(mocks.dockerAction).toHaveBeenCalledWith('node-1', 'container', 'logs', { container: 'a', tail: 500, timestamps: true })
+    expect(mocks.dockerAction).toHaveBeenCalledWith('node-1', 'container', 'logs', { container: 'b', tail: 500, timestamps: true })
+    expect(viewer.props('title')).toBe('second')
+    replies[1]({ data: { ok: true, result: { stdout: 'B snapshot' } } })
+    await flushPromises()
+    const version = Number(viewer.props('snapshotVersion'))
+    expect(viewer.props('content')).toBe('B snapshot')
+    replies[0]({ data: { ok: true, result: { stdout: 'stale A' } } })
+    await flushPromises()
+    expect(viewer.props('content')).toBe('B snapshot')
+    expect(viewer.props('snapshotVersion')).toBe(version)
+    viewer.vm.$emit('refresh')
+    await flushPromises()
+    replies[2]({ data: { ok: true, result: { stdout: 'B snapshot' } } })
+    await flushPromises()
+    expect(viewer.props('snapshotVersion')).toBe(version + 1)
+    const compose = wrapper.findComponent({ name: 'DockerComposeTab' })
+    compose.vm.$emit('logs', { project: 'same-name' })
+    await flushPromises()
+    expect(mocks.dockerAction).toHaveBeenCalledWith('node-1', 'compose', 'logs', { project: 'same-name', tail: 500 })
+    expect(viewer.props('resourceKey')).toContain('compose')
+    expect(viewer.props('content')).toBe('')
+    replies[3]({ data: { ok: true, result: { stdout: 'C snapshot' } } })
+    await flushPromises()
+    expect(viewer.props('content')).toBe('C snapshot')
+    wrapper.unmount()
+  })
+
+
+  it('clears the prior snapshot when a refresh is denied', async () => {
+    let logCount = 0
+    const { wrapper } = mountPanel({
+      handler: async (_nodeUuid, resource, operation) => {
+        if (operation === 'logs') {
+          if (logCount++ === 0) return { data: { ok: true, result: { stdout: 'previously visible' } } }
+          throw { response: { status: 403, data: { code: 'PERMISSION_DENIED' } } }
+        }
+        return { data: { ok: true, resource, operation, result: [] } }
+      },
+    })
+    await flushPromises()
+    const viewer = wrapper.findComponent({ name: 'DockerLogViewer' })
+    wrapper.findComponent({ name: 'DockerContainersTab' }).vm.$emit('open-logs', { id: 'a', name: 'test' })
+    await flushPromises()
+    expect(viewer.props('content')).toBe('previously visible')
+    viewer.vm.$emit('refresh')
+    await flushPromises()
+    expect(viewer.props('content')).toBe('')
+    expect(viewer.props('error')).toBeTruthy()
+    expect(viewer.props('loading')).toBe(false)
+    wrapper.unmount()
+  })
+
 })

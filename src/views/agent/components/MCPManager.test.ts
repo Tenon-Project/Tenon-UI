@@ -26,6 +26,8 @@ beforeAll(() => {
 
 const api = vi.hoisted(() => ({
   listAgentMcpServers: vi.fn(),
+  discoverMcpTools: vi.fn(),
+  readMcpDiscovery: vi.fn(),
   saveAgentMcpServer: vi.fn(),
   deleteAgentMcpServer: vi.fn(),
 }))
@@ -282,6 +284,23 @@ describe('MCPManager 表单', () => {
     await flushPromises()
 
     expect(formDialogOpen(wrapper)).toBe(false)
+  })
+
+  it('发现远端工具后只预填编辑器，保存前不覆盖已有配置', async () => {
+    api.discoverMcpTools.mockResolvedValue({ job_id: '12', status: 'queued' })
+    api.readMcpDiscovery.mockResolvedValue({ job_id: '12', status: 'succeeded', tools: [
+      { name: 'logs.read', description: '查看日志', input_schema: { type: 'object' } },
+    ] })
+    const wrapper = mountManager()
+    await flushPromises()
+    await wrapper.get('[data-test="discover-tools"]').trigger('click')
+    await flushPromises()
+    expect(api.readMcpDiscovery).toHaveBeenCalledOnce()
+    expect((findByTestId('agent-mcp-tool-name-input') as HTMLInputElement).value).toBe('logs.read')
+    expect(api.saveAgentMcpServer).not.toHaveBeenCalled()
+    findButtonByText(wrapper, '保存', formActions()).click()
+    await flushPromises()
+    expect(api.saveAgentMcpServer.mock.calls[0][2].metadata.tools[0].name).toBe('logs.read')
   })
 
   it('提交时带上工具行载荷', async () => {

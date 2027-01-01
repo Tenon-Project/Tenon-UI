@@ -3,6 +3,7 @@ import { markRaw, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue
 import { hasPermission } from '@/shared/session/user'
 import { loadPluginVueComponent } from '@/scripts/plugins/runtimeLoader'
 import { fetchSlotContributions, isReservedHostSlotId, type HostSlotContribution } from './hostSlotApi'
+import { pluginRenderRevision } from './runtimeSync'
 
 interface LoadedContribution {
   contribution: HostSlotContribution
@@ -20,6 +21,7 @@ const props = withDefaults(defineProps<{
 })
 
 const loaded = shallowRef<LoadedContribution[]>([])
+const trackedPluginIds = shallowRef<string[]>([])
 const leaveGuards = new Map<string, () => Promise<boolean>>()
 let requestVersion = 0
 function registerLeaveGuard(key: string, guard: (() => Promise<boolean>) | null) {
@@ -45,15 +47,19 @@ async function loadSlot() {
   const version = ++requestVersion
   loaded.value = []
   failed.value = []
-  if (!props.slotId || !isReservedHostSlotId(props.slotId)) return
+  if (!props.slotId || !isReservedHostSlotId(props.slotId)) {
+    trackedPluginIds.value = []
+    return
+  }
 
   loading.value = true
   try {
     const contributions = props.contributions ?? await fetchSlotContributions(props.slotId)
     if (version !== requestVersion) return
+    const eligible = contributions.filter(contribution => contribution.slot_id === props.slotId && contribution.required_permissions.every(permission => hasPermission(permission)))
+    trackedPluginIds.value = [...new Set(eligible.map(contribution => contribution.plugin_id))]
     const next: LoadedContribution[] = []
-    for (const contribution of contributions) {
-      if (contribution.slot_id !== props.slotId || !contribution.required_permissions.every(permission => hasPermission(permission))) continue
+    for (const contribution of eligible) {
       try {
         const component = markRaw(
           await loadPluginVueComponent(contribution.plugin_id, contribution.component_path, contribution),
@@ -81,6 +87,13 @@ async function loadSlot() {
 
 onMounted(loadSlot)
 watch(() => [props.slotId, props.contributions], loadSlot)
+watch(
+  () => trackedPluginIds.value.map(id => [id, pluginRenderRevision[id] || 0] as const),
+  (next, prev) => {
+    const previous = new Map(prev)
+    if (next.some(([id, revision]) => previous.has(id) && previous.get(id) !== revision)) void loadSlot()
+  },
+)
 onBeforeUnmount(() => { requestVersion++; leaveGuards.clear() })
 defineExpose({ reload: loadSlot, canLeaveSection })
 </script>

@@ -1,6 +1,8 @@
 import httpClient from "@/shared/api/http"
 import { apiPluginsPath } from '@/shared/api/paths'
 import { putPluginPresigned, type PresignedUploadOptions } from './presignedUpload'
+import { createPluginLifecycleGuard, isPluginSubmissionBlocked } from './editGuard'
+import { registerPluginCleanup } from './runtimeSync'
 
 type HostRequestConfig = Record<string, unknown>
 type HostMethod = 'get' | 'post' | 'put' | 'patch' | 'delete' | 'head' | 'options'
@@ -60,6 +62,7 @@ export type PluginHttpErrorCode =
   | 'PLUGIN_HTTP_HOST_API_DENIED'
   | 'PLUGIN_HTTP_CROSS_PLUGIN_DENIED'
   | 'PLUGIN_HTTP_PATH_TRAVERSAL'
+  | 'PLUGIN_UPDATE_INCOMPATIBLE_BLOCKED'
 
 export class PluginHttpError extends Error {
   code: PluginHttpErrorCode
@@ -286,48 +289,143 @@ export function createPluginHttpClient(options: PluginHttpClientOptions = {}): P
   const client = options.client ?? httpClient
   const pluginId = options.pluginId?.trim() || null
 
+  const checkMutationAllowed = (method: string): PluginHttpError | null => {
+    const upper = String(method || 'GET').toUpperCase()
+    if (
+      pluginId &&
+      upper !== 'GET' &&
+      upper !== 'HEAD' &&
+      upper !== 'OPTIONS' &&
+      isPluginSubmissionBlocked(pluginId)
+    ) {
+      return new PluginHttpError('PLUGIN_UPDATE_INCOMPATIBLE_BLOCKED')
+    }
+    return null
+  }
+
+  const withPluginAbortGuard = <T>(
+    config: HostRequestConfig,
+    dispatch: (guardedConfig: HostRequestConfig) => Promise<T>,
+    mutation = false,
+  ): Promise<T> => {
+    const run = (cfg: HostRequestConfig): Promise<T> => {
+      if (!mutation || !pluginId) return dispatch(cfg)
+      return trackSubmit(pluginId, cfg)
+    }
+    const trackSubmit = async (pluginId: string, cfg: HostRequestConfig): Promise<T> => {
+      const guard = createPluginLifecycleGuard(pluginId)
+      try {
+        const id = guard.beginSubmit()
+        try {
+          const result = await dispatch(cfg)
+          guard.endSubmit(id, 'succeeded')
+          return result
+        } catch (error) {
+          guard.endSubmit(id, 'unknown')
+          throw error
+        }
+      } finally {
+        guard.dispose()
+      }
+    }
+    const shouldAttachSignal =
+      Boolean(pluginId) &&
+      typeof AbortController !== 'undefined' &&
+      (client === httpClient || Boolean(config.signal))
+    if (!shouldAttachSignal) {
+      return run(config)
+    }
+    const controller = new AbortController()
+    const externalSignal = config.signal as AbortSignal | undefined
+    const onExternalAbort = () => controller.abort()
+    if (externalSignal) {
+      if (externalSignal.aborted) controller.abort()
+      else externalSignal.addEventListener('abort', onExternalAbort, { once: true })
+    }
+    const unregister = registerPluginCleanup(pluginId!, () => controller.abort())
+    return run({ ...config, signal: controller.signal }).finally(() => {
+      unregister()
+      if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort)
+    })
+  }
+
   return {
     pluginId,
     raw: blockedRawClient(),
     async request(urlOrConfig: string | PluginRequestConfig, options: HostRequestConfig = {}, requestOptions: PluginRequestOptions = {}): Promise<PluginResponse> {
       const { url, config, raw } = normalizeRequestInput(urlOrConfig, options, requestOptions)
-      const result = await requestHost(client, resolvePluginUrl(pluginId, url, raw), {
-        method: config.method || "GET",
-        headers: config.headers,
-        data: config.data ?? config.body,
-        params: config.params,
-        responseType: config.responseType,
-        withCredentials: config.withCredentials,
-        timeout: config.timeout,
-        validateStatus: config.validateStatus,
-        suppressErrorToast: config.suppressErrorToast,
-      })
+      const method = String(config.method || 'GET').toUpperCase()
+      const blocked = checkMutationAllowed(method)
+      if (blocked) throw blocked
+      const result = await withPluginAbortGuard(config, (guarded) => {
+        const reqCfg: HostRequestConfig = {
+          method,
+          headers: guarded.headers,
+          data: guarded.data ?? guarded.body,
+          params: guarded.params,
+          responseType: guarded.responseType,
+          withCredentials: guarded.withCredentials,
+          timeout: guarded.timeout,
+          validateStatus: guarded.validateStatus,
+          suppressErrorToast: guarded.suppressErrorToast,
+        }
+        if (guarded.signal !== undefined) reqCfg.signal = guarded.signal
+        return requestHost(client, resolvePluginUrl(pluginId, url, raw), reqCfg)
+      }, !['GET', 'HEAD', 'OPTIONS'].includes(method))
       const normalized = normalizeHostResult(result)
       return buildPluginResponse(normalized.data, normalized.status, normalized.ok)
     },
     get(url: string, config: HostRequestConfig = {}) {
-      return callHostMethod(client, 'get', resolvePluginUrl(pluginId, url), config)
+      return withPluginAbortGuard(config, (guarded) =>
+        callHostMethod(client, 'get', resolvePluginUrl(pluginId, url), guarded),
+      )
     },
     post(url: string, data?: unknown, config: HostRequestConfig = {}) {
-      return callHostMethod(client, 'post', resolvePluginUrl(pluginId, url), data, config)
+      const blocked = checkMutationAllowed('POST')
+      if (blocked) return Promise.reject(blocked)
+      return withPluginAbortGuard(config, (guarded) =>
+        callHostMethod(client, 'post', resolvePluginUrl(pluginId, url), data, guarded),
+        true,
+      )
     },
     put(url: string, data?: unknown, config: HostRequestConfig = {}) {
-      return callHostMethod(client, 'put', resolvePluginUrl(pluginId, url), data, config)
+      const blocked = checkMutationAllowed('PUT')
+      if (blocked) return Promise.reject(blocked)
+      return withPluginAbortGuard(config, (guarded) =>
+        callHostMethod(client, 'put', resolvePluginUrl(pluginId, url), data, guarded),
+        true,
+      )
     },
     putPresigned(url: string, body: Blob, options: PresignedUploadOptions) {
+      const blocked = checkMutationAllowed('PUT')
+      if (blocked) return Promise.reject(blocked)
       return putPluginPresigned(pluginId, url, body, options)
     },
     patch(url: string, data?: unknown, config: HostRequestConfig = {}) {
-      return callHostMethod(client, 'patch', resolvePluginUrl(pluginId, url), data, config)
+      const blocked = checkMutationAllowed('PATCH')
+      if (blocked) return Promise.reject(blocked)
+      return withPluginAbortGuard(config, (guarded) =>
+        callHostMethod(client, 'patch', resolvePluginUrl(pluginId, url), data, guarded),
+        true,
+      )
     },
     delete(url: string, config: HostRequestConfig = {}) {
-      return callHostMethod(client, 'delete', resolvePluginUrl(pluginId, url), config)
+      const blocked = checkMutationAllowed('DELETE')
+      if (blocked) return Promise.reject(blocked)
+      return withPluginAbortGuard(config, (guarded) =>
+        callHostMethod(client, 'delete', resolvePluginUrl(pluginId, url), guarded),
+        true,
+      )
     },
     head(url: string, config: HostRequestConfig = {}) {
-      return callHostMethod(client, 'head', resolvePluginUrl(pluginId, url), config)
+      return withPluginAbortGuard(config, (guarded) =>
+        callHostMethod(client, 'head', resolvePluginUrl(pluginId, url), guarded),
+      )
     },
     options(url: string, config: HostRequestConfig = {}) {
-      return callHostMethod(client, 'options', resolvePluginUrl(pluginId, url), config)
+      return withPluginAbortGuard(config, (guarded) =>
+        callHostMethod(client, 'options', resolvePluginUrl(pluginId, url), guarded),
+      )
     },
   }
 }
