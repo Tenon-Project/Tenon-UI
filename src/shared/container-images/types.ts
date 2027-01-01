@@ -11,6 +11,11 @@ export interface ApiResponse<T> {
   data?: T
 }
 
+// Registry accounts historically return a bare array, unlike paginated images.
+export function registryAccountList<T>(data: T[] | PageResult<T> | undefined): T[] | undefined {
+  return Array.isArray(data) ? data : Array.isArray(data?.list) ? data.list : undefined
+}
+
 export interface LocalizedText {
   description?: string
   descriptionKey?: string

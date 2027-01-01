@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import containerImagesApi from '@/shared/api/container_images'
 import { displayBrowserDateTime } from '@/shared/time/datetime'
-import type { RegistryAccount } from '@/shared/container-images/types'
+import { registryAccountList, type RegistryAccount, type PageResult } from '@/shared/container-images/types'
 
 export interface ContainerImagePullForm {
   source_reference: string
@@ -84,8 +84,8 @@ const registryAccountsLoading = ref(false)
 
 function loadRegistryAccounts() {
   registryAccountsLoading.value = true
-  containerImagesApi.listRegistryAccounts({ page: 1, pageSize: 100, scope: 'global' }).then((res: { data?: { list?: RegistryAccount[] } }) => {
-    registryAccounts.value = Array.isArray(res.data?.list) ? res.data.list : []
+  containerImagesApi.listRegistryAccounts({ page: 1, pageSize: 100, scope: 'global' }).then((res: { data?: RegistryAccount[] | PageResult<RegistryAccount> }) => {
+    registryAccounts.value = (registryAccountList(res.data) ?? []).filter(account => account.scope === 'global')
   }).catch(() => {
     registryAccounts.value = []
   }).finally(() => {

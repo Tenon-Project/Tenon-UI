@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import ContainerImagePullDialog, {
   type ContainerImagePullForm,
@@ -45,7 +45,10 @@ vi.mock('vue-i18n', () => ({
 
 vi.mock('@/shared/api/container_images', () => ({
   default: {
-    listRegistryAccounts: () => Promise.resolve({ data: { list: [], maxPage: 1, currentPage: 1 } }),
+    listRegistryAccounts: () => Promise.resolve({ data: [
+      { id: 1, name: 'Docker Hub', registry_url: 'docker.io', scope: 'global' },
+      { id: 2, name: 'Node only', registry_url: 'node.local', scope: 'node' },
+    ] }),
   },
 }))
 
@@ -163,6 +166,14 @@ function mountDialog(props: Partial<InstanceType<typeof ContainerImagePullDialog
 }
 
 describe('ContainerImagePullDialog', () => {
+  it('loads actual bare-array accounts and excludes node-scoped accounts', async () => {
+    const wrapper = mountDialog({ modelValue: false })
+    await wrapper.setProps({ modelValue: true })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Docker Hub (docker.io)')
+    expect(wrapper.text()).not.toContain('Node only')
+    wrapper.unmount()
+  })
   it('renders pull fields and the recent task section', () => {
     const wrapper = mountDialog()
 

@@ -13,6 +13,7 @@ import format from '@/scripts/utils/format'
 import message from '@/scripts/utils/message'
 import dialogs from '@/scripts/utils/dialogs'
 import containerImagesApi from '@/shared/api/container_images'
+import { registryAccountList, type PageResult } from '@/shared/container-images/types'
 import nodeDockerApi from '@/shared/api/node_docker'
 import { getApiMessage } from '@/scripts/utils/apiMessage'
 import CodeEditor from '@/components/editor/CodeEditor.vue'
@@ -764,7 +765,7 @@ function loadRegistryImages(): void {
 function loadPullRegistryAccounts(): void {
   pullAccountsLoading.value = true
   containerImagesApi.listRegistryAccounts({ node_uuid: props.node_uuid })
-    .then((res: ApiListResponse<RegistryAccountOption>) => { pullRegistryAccounts.value = res.data?.list || [] })
+    .then((res: { data?: RegistryAccountOption[] | PageResult<RegistryAccountOption> }) => { pullRegistryAccounts.value = registryAccountList(res.data) ?? [] })
     .catch(() => { pullRegistryAccounts.value = [] })
     .finally(() => { pullAccountsLoading.value = false })
 }

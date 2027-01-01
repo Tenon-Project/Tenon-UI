@@ -45,6 +45,7 @@ import type {
   RegistryInfo,
   StsCredentialPayload,
 } from "@/shared/container-images/types"
+import { registryAccountList } from "@/shared/container-images/types"
 import ContainerImageCreateDialog, {
   type ContainerImageCreateForm,
 } from "@/components/containerImages/ContainerImageCreateDialog.vue"
@@ -1189,8 +1190,8 @@ function copyText(text: string, successKey = 'containerImages.messages.copied') 
 
 function loadRegistryAccounts() {
   registryAccountsLoading.value = true
-  containerImagesApi.listRegistryAccounts({ page: 1, pageSize: 100 }).then((res: ApiResponse<{ list?: RegistryAccount[] }>) => {
-    registryAccounts.value = Array.isArray(res.data?.list) ? res.data.list : []
+  containerImagesApi.listRegistryAccounts({ page: 1, pageSize: 100 }).then((res: ApiResponse<RegistryAccount[] | PageResult<RegistryAccount>>) => {
+    registryAccounts.value = registryAccountList(res.data) ?? []
   }).catch((err: unknown) => {
     showRequestError(message, null, err, t('common.feedback.operationFailed'))
   }).finally(() => { registryAccountsLoading.value = false })
