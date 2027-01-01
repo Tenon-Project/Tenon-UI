@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { displayBrowserDateTime } from '@/shared/time/datetime'
+import { buildRegistryLoginCommand } from '@/shared/container-images/credentialCommands'
 
 defineOptions({
   name: 'ContainerImagePushDialog',
@@ -38,6 +39,7 @@ export interface ContainerImagePushSession {
   architecture?: string
   status?: string
   username?: string
+  password?: string
   expires_at?: string
   created_at?: string
   last_used_at?: string
@@ -127,7 +129,14 @@ const commandLines = computed(() => {
   return [`docker push ${host ? `${host}/` : ''}${imageRef}`]
 })
 
-const commandText = computed(() => commandLines.value.join('\n'))
+const copyableCommands = computed(() => {
+  const session = props.pushSession
+  if (!session || session.status === 'revoked' || session.status === 'expired') return ''
+  const login = buildRegistryLoginCommand(session)
+  if (!login) return ''
+  // 屏幕上的 commandLines 永远不包含明文密码，只有用户主动复制才生成登录命令。
+  return [login, ...commandLines.value.filter(line => !/^docker login\b/.test(line))].join('\n')
+})
 
 const canSubmit = computed(() => {
   return Boolean(
@@ -163,8 +172,8 @@ async function syncMetadata() {
 }
 
 function copyCommand() {
-  if (!props.pushSession || !commandText.value.trim()) return
-  emit('copy-command', commandText.value)
+  if (!copyableCommands.value) return
+  emit('copy-command', copyableCommands.value)
 }
 
 watch(() => props.modelValue, async (visible) => {
@@ -406,7 +415,7 @@ watch(() => props.modelValue, async (visible) => {
               color="primary"
               variant="outlined"
               prepend-icon="mdi-content-copy"
-              :disabled="sessionLoading || syncLoading || !pushSession || !commandText.trim()"
+              :disabled="sessionLoading || syncLoading || !copyableCommands"
               data-test="container-image-push-copy-command"
               @click="copyCommand"
             >

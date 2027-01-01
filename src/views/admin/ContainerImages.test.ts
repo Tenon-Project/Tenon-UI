@@ -351,7 +351,7 @@ describe('ContainerImages', () => {
       expires: 3600,
     })
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
-      'docker login registry.local:5000 -u pull-user -p pull-password\n'
+      "printf '%s\\n' 'pull-password' | docker login 'registry.local:5000' -u 'pull-user' --password-stdin\n"
       + 'docker pull registry.local:5000/library/nginx:latest',
     )
     expect(mocks.showSuccess).toHaveBeenCalledWith(null, 'containerImages.messages.pullCredentialsIssued')

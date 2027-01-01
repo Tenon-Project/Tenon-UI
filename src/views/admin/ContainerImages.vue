@@ -724,6 +724,7 @@ function revokePushSession(session: PushSession) {
   if (!session?.id) return
   revokingPushSessionId.value = session.id
   containerImagesApi.revokePushSession(session.id).then(() => {
+    if (pushSession.value?.id === session.id) pushSession.value = null
     message.showSuccess(null, t('containerImages.messages.pushSessionRevoked'))
     loadPushSessions()
   }).catch((err: unknown) => {
@@ -1181,9 +1182,9 @@ function deleteImage(image: ContainerImage | null) {
 }
 
 function copyText(text: string, successKey = 'containerImages.messages.copied') {
-  return navigator.clipboard.writeText(text).then(() => {
+  return Promise.resolve().then(() => navigator.clipboard.writeText(text)).then(() => {
     message.showSuccess(null, t(successKey))
-  })
+  }).catch(() => message.showError(null, t('common.feedback.operationFailed')))
 }
 
 function loadRegistryAccounts() {

@@ -197,6 +197,8 @@ describe('ContainerImagePushDialog', () => {
     const wrapper = mountDialog({
       pushSession: {
         username: 'push-user',
+        password: 'push-password',
+        registry_host: 'registry.example.com',
         expires_at: '2026-06-26 18:00:00',
         commands: ['docker login registry.example.com', 'docker push registry.example.com/library/nginx:latest'],
       },
@@ -204,9 +206,10 @@ describe('ContainerImagePushDialog', () => {
     await wrapper.find('[data-test="container-image-push-copy-command"]').trigger('click')
 
     expect(wrapper.emitted('copy-command')?.[0]?.[0]).toBe(
-      'docker login registry.example.com\ndocker push registry.example.com/library/nginx:latest',
+      "printf '%s\\n' 'push-password' | docker login 'registry.example.com' -u 'push-user' --password-stdin\ndocker push registry.example.com/library/nginx:latest",
     )
     expect(wrapper.text()).toContain('push-user')
+    expect(wrapper.text()).not.toContain('push-password')
   })
 
   it('shows warning, error, loading, and readonly states', () => {

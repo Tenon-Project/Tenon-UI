@@ -1,4 +1,5 @@
 import { getApiMessage } from '@/scripts/utils/apiMessage'
+import { buildRegistryLoginCommand } from './credentialCommands'
 import type {
   ContainerImage,
   ContainerImageTask,
@@ -61,7 +62,7 @@ export function localizedDescription(image: Pick<ContainerImage, 'description' |
 export function buildPullCredentialCommands(session: PullSession) {
   const commands: string[] = []
   if (session.registry_host && session.username && session.password) {
-    commands.push(`docker login ${session.registry_host} -u ${session.username} -p ${session.password}`)
+    commands.push(buildRegistryLoginCommand(session))
   }
   if (session.image) {
     commands.push(`docker pull ${session.image}`)
