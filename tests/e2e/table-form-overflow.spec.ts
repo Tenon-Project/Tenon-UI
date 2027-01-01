@@ -240,13 +240,14 @@ test('全站核心表格与表单在极端长数据及桌面/移动端下无溢�
     await assertNoViewportOverflow(page, `users / ${viewport.name}`)
     await maybeCapture(page, `users-${viewport.name}`)
 
+    await expect(page.locator('.user-list-table .user-contact-cell__line').first()).toHaveAttribute('title', LONG_EMAIL)
     const userTableMetrics = await page.locator('.user-list-table').evaluate(el => {
       const ths = Array.from(el.querySelectorAll('thead th'))
       const headerWraps = ths.filter(th => getComputedStyle(th).whiteSpace !== 'nowrap').length
-      const emailSpan = el.querySelector('tbody td:nth-child(4) .sm-cell-ellipsis') as HTMLElement | null
+      const emailSpan = el.querySelector('tbody .user-contact-cell__line .sm-cell-ellipsis') as HTMLElement | null
       return {
         headerWraps,
-        emailTitle: emailSpan?.getAttribute('title') || '',
+        emailTitle: emailSpan?.closest('.user-contact-cell__line')?.getAttribute('title') || '',
         emailOverflow: emailSpan ? getComputedStyle(emailSpan).textOverflow : '',
       }
     })
@@ -326,4 +327,75 @@ test('全站核心表格与表单在极端长数据及桌面/移动端下无溢�
   await maybeCapture(page, 'scheduler-jobs-dark')
 
   expect(pageErrors, '浏览器运行期间不应出现未捕获的页面错误').toEqual([])
+})
+
+// Shared primary-list contract: the viewport is a maximum, never a minimum.
+// Exercise both Vuetify pagination and the custom page-frame pagination.
+test('普通管理列表随内容收缩，长列表保持滚动且分页紧随表格', async ({ page }) => {
+  test.setTimeout(90_000)
+  await page.setViewportSize({ width: 1440, height: 1100 })
+  await loginAsAdmin(page)
+  await mockOverflowApis(page)
+
+  const schedulerJobs = Array.from({ length: 120 }, (_, index) => ({
+    job_id: `scheduler.fixture.${index}`, owner: 'scheduler', source: 'builtin',
+    kind: 'interval', schedule: '30s', description: 'fixture', running: false,
+  }))
+  let jobs = schedulerJobs
+  await page.route('**/api/scheduler/overview/**', route => route.fulfill(apiData({
+    runner_active: true, total: jobs.length, running: 0, builtin_count: jobs.length,
+    plugin_count: 0, jobs,
+  })))
+
+  const scheduler = page.locator('.scheduler-jobs-table')
+  const wrapper = scheduler.locator(':scope > .v-table__wrapper')
+  const footer = scheduler.locator(':scope > .v-data-table-footer')
+  await page.goto('/admin/scheduler/jobs')
+  await expect(scheduler.locator('tbody tr')).toHaveCount(10)
+  await expect(footer).toBeVisible()
+  await expect.poll(() => scheduler.evaluate(el => {
+    const table = el.querySelector('table')!.getBoundingClientRect()
+    const footer = el.querySelector('.v-data-table-footer')!.getBoundingClientRect()
+    return Math.abs(footer.top - table.bottom)
+  })).toBeLessThanOrEqual(32) // horizontal scrollbar and footer separator
+  await expect.poll(() => wrapper.evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1)
+  await maybeCapture(page, 'scheduler-natural-height')
+
+  // Reducing the available space must constrain the same list without clipping
+  // the footer or losing the sticky table header / keyboard scroll region.
+  await page.setViewportSize({ width: 1440, height: 650 })
+  await expect.poll(() => wrapper.evaluate(el => el.scrollHeight - el.clientHeight)).toBeGreaterThan(20)
+  await expect(wrapper).toHaveAttribute('tabindex', '0')
+  await expect.poll(() => footer.evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(651)
+  const headerBefore = await scheduler.locator('thead th').first().evaluate(el => el.getBoundingClientRect().top)
+  await wrapper.evaluate(el => { el.scrollTop = el.scrollHeight })
+  await expect.poll(() => wrapper.evaluate(el => el.scrollTop)).toBeGreaterThan(20)
+  await expect.poll(() => scheduler.locator('thead th').first().evaluate((el, before) => Math.abs(el.getBoundingClientRect().top - before), headerBefore)).toBeLessThanOrEqual(2)
+  await maybeCapture(page, 'scheduler-scroll-bound')
+
+  // Empty states should not reserve a full-height blank surface.
+  jobs = []
+  await page.setViewportSize({ width: 1440, height: 1100 })
+  await page.reload()
+  await expect(scheduler.locator('.table-state:not([aria-busy])')).toContainText('暂无')
+  await expect.poll(() => scheduler.evaluate(el => el.getBoundingClientRect().height)).toBeLessThan(380)
+
+  await page.goto('/admin/users')
+  const userFrame = page.locator('.user-manager-layout__table:visible').first()
+  await expect(userFrame.locator('.user-list-table tbody tr')).toHaveCount(1)
+  await expect(userFrame.locator('.user-pagination-bar')).toBeVisible()
+  await expect.poll(() => userFrame.evaluate(el => {
+    const table = el.querySelector('table')!.getBoundingClientRect()
+    const pagination = el.querySelector('.user-pagination-bar')!.getBoundingClientRect()
+    return Math.abs(pagination.top - table.bottom)
+  })).toBeLessThanOrEqual(32)
+  await maybeCapture(page, 'users-natural-height')
+
+  await page.goto('/admin/workers/dlq')
+  const worker = page.locator('.worker-dlq-table')
+  await expect(worker.locator('tbody tr')).toHaveCount(1)
+  await expect.poll(() => worker.evaluate(el => el.getBoundingClientRect().height - el.querySelector('table')!.getBoundingClientRect().height)).toBeLessThanOrEqual(32)
+  await maybeCapture(page, 'worker-natural-height')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await assertNoViewportOverflow(page, 'worker natural height / mobile')
 })

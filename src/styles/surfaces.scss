@@ -93,18 +93,19 @@
   overflow-x: auto;
 }
 
-/* Primary page lists reserve a real scrolling body with pagination pinned below it.
-   Compact embedded tables intentionally keep their natural height. */
+/* Primary page lists follow their contents until they reach the available
+   viewport height. Only overflowing rows scroll; pagination stays adjacent. */
 .sm-list-table--page,
 .sm-list-table--page-frame {
   display: flex;
   flex-direction: column;
-  block-size: var(--sm-page-table-height, max(280px, calc(100dvh - 280px)));
+  block-size: auto;
+  max-block-size: var(--sm-page-table-height, max(280px, calc(100dvh - 280px)));
   min-block-size: 0;
 }
 
 .sm-list-table--page > .v-table__wrapper {
-  flex: 1 1 0;
+  flex: 1 1 auto;
   min-block-size: 0;
   max-block-size: none;
   overflow: auto;
@@ -139,30 +140,29 @@
 }
 
 .sm-list-table--page-frame > .sm-page-table__body {
-  flex: 1 1 0;
+  flex: 1 1 auto;
   min-block-size: 0;
   overflow: auto;
   align-content: start;
 }
 
-.sm-page-table__body > .app-empty-state:only-child {
-  min-block-size: 100%;
+.sm-list-table--page-frame > :not(.sm-page-table__body) {
+  flex: 0 0 auto;
 }
 
-.sm-list-table--page-frame > .sm-page-table__body:has(> .state-illustration) {
-  align-content: safe center;
+/* Nested Vuetify tables must shrink with the frame rather than scrolling the
+   frame itself, so their own wrappers retain the sticky header. */
+.sm-page-table__body:has(> .v-table, > .v-card > .v-table),
+.sm-page-table__body > .v-card:has(> .v-table) {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
 }
 
-.sm-page-table__body .v-table__wrapper > table:has(> tbody > tr:only-child > td:only-child > .state-illustration) {
-  height: 100%;
-
-  > thead {
-    height: 1px;
-  }
-
-  > tbody > tr > td {
-    vertical-align: middle;
-  }
+.sm-page-table__body > .v-card:has(> .v-table),
+.sm-page-table__body > .v-table,
+.sm-page-table__body > .v-card > .v-table {
+  flex: 1 1 auto;
 }
 
 .sm-page-table__body.v-table,
@@ -170,14 +170,14 @@
 .sm-page-table__body > .v-card > .v-table {
   display: flex;
   flex-direction: column;
-  block-size: 100%;
+  block-size: auto;
   min-block-size: 0;
 }
 
 .sm-page-table__body.v-table > .v-table__wrapper,
 .sm-page-table__body > .v-table > .v-table__wrapper,
 .sm-page-table__body > .v-card > .v-table > .v-table__wrapper {
-  flex: 1 1 0;
+  flex: 1 1 auto;
   overflow: auto;
   min-block-size: 0;
   scrollbar-gutter: stable;
