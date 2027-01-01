@@ -202,6 +202,8 @@ export interface RegistryAccount {
   auth_enabled: boolean
   username: string
   password?: string
+  proxy_url?: string
+  has_proxy_credentials?: boolean
   is_default: boolean
   is_insecure: boolean
   scope: 'global' | 'node'
@@ -235,6 +237,9 @@ export interface RegistryAccountUpdatePayload {
   auth_enabled?: boolean
   username?: string
   password?: string
+  proxy_url?: string
+  proxy_username?: string
+  proxy_secret?: string
   scope?: 'global' | 'node'
   node_uuid?: string | null
   is_insecure?: boolean

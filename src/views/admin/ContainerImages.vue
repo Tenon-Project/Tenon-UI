@@ -1202,7 +1202,6 @@ function openRegistryAccountCreate() {
 }
 
 function openRegistryAccountEdit(account: RegistryAccount) {
-  if (account.is_default) return
   editingRegistryAccount.value = account
   registryAccountDialog.value = true
 }
@@ -1324,10 +1323,9 @@ watch(() => buildForm.value.build_context_version_id, (versionId) => {
         </div>
       </div>
       <div class="sm-page__actions container-images-actions">
-        <v-btn variant="tonal" prepend-icon="mdi-cloud-download" @click="openPullDialog">{{ t('containerImages.actions.publicPull') }}</v-btn>
         <v-btn variant="tonal" prepend-icon="mdi-hammer-wrench" @click="openBuildDialog">{{ t('containerImages.actions.dockerBuild') }}</v-btn>
         <v-btn variant="tonal" prepend-icon="mdi-upload-network" @click="openPushDialog()">{{ t('containerImages.source.dockerPush') }}</v-btn>
-        <v-btn color="primary" prepend-icon="mdi-plus" @click="openCreateDialog">{{ t('containerImages.actions.add') }}</v-btn>
+        <v-btn color="primary" prepend-icon="mdi-cloud-download" @click="openPullDialog">{{ t('containerImages.actions.publicPull') }}</v-btn>
       </div>
     </header>
 
@@ -1606,7 +1604,7 @@ watch(() => buildForm.value.build_context_version_id, (versionId) => {
                       {{ t('containerImages.registryAccount.isDefault') }}
                     </v-chip>
                   </td>
-                  <td class="object-name">{{ account.registry_url }}</td>
+                  <td class="object-name">{{ account.registry_url }}<div v-if="account.proxy_url" class="text-caption text-medium-emphasis">{{ t('containerImages.registryAccount.proxyUrl') }}: {{ account.proxy_url }}</div></td>
                   <td>
                     <v-chip size="small" :color="account.protocol === 'https' ? 'success' : 'warning'" variant="tonal">
                       {{ account.protocol?.toUpperCase() }}
@@ -1645,7 +1643,7 @@ watch(() => buildForm.value.build_context_version_id, (versionId) => {
                         />
                       </template>
                     </v-tooltip>
-                    <v-tooltip v-if="!account.is_default" :text="t('common.actions.edit')">
+                    <v-tooltip :text="t('common.actions.edit')">
                       <template #activator="{ props }">
                         <v-btn
                           icon="mdi-pencil"

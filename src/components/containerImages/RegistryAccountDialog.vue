@@ -50,17 +50,17 @@ const showPassword = ref(false)
 const nodeItems = ref<Array<{ title: string; value: string }>>([])
 const nodeLoading = ref(false)
 const verifying = ref(false)
+const proxyUrl = ref('')
+const proxyUsername = ref('')
+const proxySecret = ref('')
+const clearProxyCredentials = ref(false)
+const normalizedProxyUrl = computed(() => String(proxyUrl.value || '').trim())
 
 const isEdit = computed(() => Boolean(props.editAccount?.id))
 const isDefault = computed(() => Boolean(props.editAccount?.is_default))
 const dialogTitle = computed(() =>
   isEdit.value ? t('containerImages.registryAccount.editAccount') : t('containerImages.registryAccount.addAccount'),
 )
-
-const presetItems = computed(() => [
-  { title: t('containerImages.registryAccount.presetDockerHub'), value: 'docker_hub' },
-  { title: t('containerImages.registryAccount.presetCustom'), value: 'custom' },
-])
 
 const scopeItems = computed(() => [
   { title: t('containerImages.registryAccount.scopeGlobal'), value: 'global' },
@@ -82,11 +82,21 @@ const isFormValid = computed(() => {
   if (form.value.auth_enabled && (!form.value.username.trim() || (!isEdit.value && !form.value.password.trim()))) return false
   if (form.value.scope === 'node' && !form.value.node_uuid) return false
   if (showHttpWarning.value && !httpInsecureConfirmed.value) return false
+  if (isDefault.value) {
+    if (form.value.auth_enabled && !form.value.password && (!props.editAccount?.password || form.value.username !== props.editAccount.username)) return false
+    if (normalizedProxyUrl.value && !/^(https?|socks5h?):\/\/[^\s]+$/i.test(normalizedProxyUrl.value)) return false
+    if (!clearProxyCredentials.value && Boolean(proxyUsername.value) !== Boolean(proxySecret.value)) return false
+    if (!normalizedProxyUrl.value && (proxyUsername.value || proxySecret.value)) return false
+  }
   return true
 })
 
 watch(() => props.modelValue, (open) => {
+  proxyUsername.value = ''
+  proxySecret.value = ''
+  clearProxyCredentials.value = false
   if (open) {
+    proxyUrl.value = props.editAccount?.proxy_url || ''
     errorMessage.value = ''
     httpInsecureConfirmed.value = false
     if (props.editAccount) {
@@ -119,24 +129,13 @@ watch(() => props.modelValue, (open) => {
 })
 
 watch(() => form.value.protocol, (val) => {
-  if (val === 'http') {
-    form.value.is_insecure = true
-  }
+  form.value.is_insecure = val === 'http'
+  httpInsecureConfirmed.value = false
 })
 
 watch(() => form.value.scope, (val) => {
   if (val === 'node') loadNodes()
 })
-
-function applyPreset(preset: string) {
-  if (preset === 'docker_hub') {
-    form.value.registry_url = 'docker.io'
-    form.value.protocol = 'https'
-    form.value.is_insecure = false
-  } else {
-    form.value.registry_url = ''
-  }
-}
 
 function loadNodes(search = '') {
   nodeLoading.value = true
@@ -158,7 +157,25 @@ async function submit() {
   submitting.value = true
   errorMessage.value = ''
   try {
-    if (isEdit.value && props.editAccount?.id) {
+    if (isDefault.value && props.editAccount?.id) {
+      const payload: RegistryAccountUpdatePayload = {
+        auth_enabled: form.value.auth_enabled,
+        proxy_url: normalizedProxyUrl.value,
+      }
+      if (form.value.auth_enabled) {
+        payload.username = form.value.username
+        if (form.value.password) payload.password = form.value.password
+      }
+      if (clearProxyCredentials.value) {
+        payload.proxy_username = ''
+        payload.proxy_secret = ''
+      } else if (proxyUsername.value && proxySecret.value) {
+        payload.proxy_username = proxyUsername.value
+        payload.proxy_secret = proxySecret.value
+      }
+      await containerImagesApi.updateRegistryAccount(props.editAccount.id, payload as Record<string, unknown>)
+      message.showSuccess(null, t('containerImages.registryAccount.updateSuccess'))
+    } else if (isEdit.value && props.editAccount?.id) {
       const payload: RegistryAccountUpdatePayload = {
         name: form.value.name,
         registry_url: form.value.registry_url,
@@ -233,57 +250,43 @@ async function verify() {
         <v-icon class="mr-2" color="primary">mdi-key-variant</v-icon>
         {{ dialogTitle }}
       </v-card-title>
-      <v-card-text>
+      <v-card-text class="registry-account-dialog__body">
         <v-alert v-if="errorMessage" type="error" variant="tonal" density="comfortable" class="mb-4">
           {{ errorMessage }}
         </v-alert>
 
-        <v-alert v-if="isDefault" type="info" variant="tonal" density="comfortable" class="mb-4">
-          {{ t('containerImages.registryAccount.cannotEditDefault') }}
-        </v-alert>
+        <div v-if="isDefault" class="registry-account-dialog__identity mb-4">
+          <div class="d-flex align-center ga-3">
+            <v-avatar color="primary" variant="tonal" rounded="lg"><v-icon icon="mdi-docker"/></v-avatar>
+            <div class="flex-grow-1">
+              <div class="font-weight-bold">Docker Hub <v-chip size="x-small" color="primary" variant="tonal">{{ t('containerImages.registryAccount.isDefault') }}</v-chip></div>
+              <div class="text-caption text-medium-emphasis">docker.io · HTTPS · {{ t('containerImages.registryAccount.scopeGlobal') }}</div>
+            </div>
+          </div>
+          <div class="text-caption text-medium-emphasis mt-3">{{ t('containerImages.registryAccount.defaultConfigNote') }}</div>
+        </div>
 
         <v-form @submit.prevent="submit">
-          <v-row dense>
-            <v-col cols="12" md="6">
+          <v-row>
+            <template v-if="!isDefault">
+            <v-col cols="12" class="registry-account-dialog__heading">{{ t('containerImages.registryAccount.registryInfoTitle') }}</v-col>
+            <v-col cols="12">
               <v-text-field
                 v-model="form.name"
                 :label="t('containerImages.registryAccount.name')"
-                :disabled="isDefault"
                 variant="outlined"
                 density="comfortable"
                 hide-details="auto"
                 required
               />
             </v-col>
-            <v-col cols="12" md="6">
-              <v-select
-                v-model="form.scope"
-                :items="scopeItems"
-                :label="t('containerImages.registryAccount.scope')"
-                :disabled="isDefault"
-                variant="outlined"
-                density="comfortable"
-                hide-details="auto"
-              />
-            </v-col>
-
-            <v-col v-if="!isEdit && !isDefault" cols="12" md="6">
-              <v-select
-                :model-value="form.registry_url === 'docker.io' ? 'docker_hub' : 'custom'"
-                :items="presetItems"
-                :label="t('containerImages.registryAccount.presetDockerHub')"
-                variant="outlined"
-                density="comfortable"
-                hide-details="auto"
-                @update:model-value="applyPreset($event)"
-              />
-            </v-col>
-            <v-col cols="12" :md="isEdit || isDefault ? 12 : 6">
+            <v-col cols="12">
               <v-text-field
                 v-model="form.registry_url"
                 :label="t('containerImages.registryAccount.registryUrl')"
-                :disabled="isDefault"
-                placeholder="docker.io / registry.example.com"
+                placeholder="registry.example.com:5000"
+                :hint="t('containerImages.registryAccount.registryUrlHint')"
+                persistent-hint spellcheck="false" autocapitalize="none"
                 variant="outlined"
                 density="comfortable"
                 hide-details="auto"
@@ -296,18 +299,17 @@ async function verify() {
                 v-model="form.protocol"
                 :items="protocolItems"
                 :label="t('containerImages.registryAccount.protocol')"
-                :disabled="isDefault"
                 variant="outlined"
                 density="comfortable"
                 hide-details="auto"
               />
             </v-col>
             <v-col cols="12" md="6">
-              <v-switch
-                v-model="form.is_insecure"
-                :label="t('containerImages.registryAccount.isInsecure')"
-                :disabled="isDefault"
-                color="warning"
+              <v-select
+                v-model="form.scope"
+                :items="scopeItems"
+                :label="t('containerImages.registryAccount.scope')"
+                variant="outlined"
                 density="comfortable"
                 hide-details="auto"
               />
@@ -330,15 +332,17 @@ async function verify() {
                 @update:search="(v) => loadNodes(String(v || ''))"
               />
             </v-col>
+            </template>
 
-            <v-col cols="12">
+            <v-col cols="12" class="registry-account-dialog__heading registry-account-dialog__section-heading d-flex align-center justify-space-between ga-2">
+              <span>{{ t('containerImages.registryAccount.authTitle') }}</span>
               <v-switch
                 v-model="form.auth_enabled"
                 :label="t('containerImages.registryAccount.authEnabled')"
-                :disabled="isDefault"
                 density="comfortable"
                 hide-details="auto"
                 color="primary"
+                class="flex-grow-0"
               />
             </v-col>
 
@@ -356,9 +360,11 @@ async function verify() {
               <v-col cols="12" md="6">
                 <v-text-field
                   v-model="form.password"
-                  :label="t('containerImages.registryAccount.password')"
-                  :placeholder="isEdit ? $t('containerImages.registryAccount.password') : ''"
+                  :label="t(isDefault ? 'containerImages.registryAccount.tokenLabel' : 'containerImages.registryAccount.password')"
+                  :hint="isEdit && editAccount?.password ? t('containerImages.registryAccount.keepSecretHint') : ''"
+                  :persistent-hint="isEdit && Boolean(editAccount?.password)"
                   :type="showPassword ? 'text' : 'password'"
+                  autocomplete="new-password"
                   :append-inner-icon="showPassword ? 'mdi-eye-off' : 'mdi-eye'"
                   variant="outlined"
                   density="comfortable"
@@ -367,6 +373,28 @@ async function verify() {
                   @click:append-inner="showPassword = !showPassword"
                 />
               </v-col>
+            </template>
+
+            <template v-if="isDefault">
+              <v-col cols="12" class="registry-account-dialog__heading registry-account-dialog__section-heading">{{ t('containerImages.registryAccount.proxyTitle') }}</v-col>
+              <v-col cols="12">
+                <v-text-field v-model="proxyUrl" :label="t('containerImages.registryAccount.proxyUrl')"
+                  placeholder="socks5://192.168.1.1:1080" :hint="t('containerImages.registryAccount.proxyHint')"
+                  persistent-hint variant="outlined" density="comfortable" name="proxy_url" autocomplete="off" spellcheck="false" autocapitalize="none" clearable data-test="hub-proxy-url"/>
+              </v-col>
+              <template v-if="normalizedProxyUrl">
+                <v-col v-if="editAccount?.has_proxy_credentials" cols="12">
+                  <v-switch v-model="clearProxyCredentials" :label="t('containerImages.registryAccount.proxyClear')" density="compact" hide-details/>
+                </v-col>
+                <v-col cols="12" md="6">
+                  <v-text-field v-model="proxyUsername" :disabled="clearProxyCredentials" :label="t('containerImages.registryAccount.proxyUsername')"
+                    name="proxy_username" autocomplete="off" spellcheck="false" autocapitalize="none" variant="outlined" density="comfortable" hide-details="auto" data-test="hub-proxy-username"/>
+                </v-col>
+                <v-col cols="12" md="6">
+                  <v-text-field v-model="proxySecret" :disabled="clearProxyCredentials" :label="t('containerImages.registryAccount.proxySecret')"
+                    name="proxy_secret" type="password" autocomplete="new-password" variant="outlined" density="comfortable" hide-details="auto" data-test="hub-proxy-secret"/>
+                </v-col>
+              </template>
             </template>
 
             <v-col v-if="showHttpWarning" cols="12">
@@ -387,7 +415,7 @@ async function verify() {
       </v-card-text>
       <v-card-actions>
         <v-btn
-          v-if="isEdit && !isDefault"
+          v-if="isEdit"
           variant="text"
           color="info"
           prepend-icon="mdi-connection"
@@ -403,7 +431,8 @@ async function verify() {
         <v-btn
           color="primary"
           :loading="submitting"
-          :disabled="!isFormValid || isDefault"
+          :disabled="!isFormValid"
+          data-test="registry-account-save"
           @click="submit"
         >
           {{ isEdit ? t('common.actions.save') : t('common.actions.create') }}
@@ -412,6 +441,28 @@ async function verify() {
     </v-card>
   </v-dialog>
 </template>
+
+<style scoped>
+.registry-account-dialog__body {
+  padding-top: 20px;
+}
+.registry-account-dialog__identity {
+  padding: 16px;
+  border: 1px solid rgba(var(--v-theme-on-surface), .12);
+  border-radius: 10px;
+  background: rgba(var(--v-theme-on-surface), .025);
+}
+.registry-account-dialog__heading {
+  font-size: .875rem;
+  font-weight: 600;
+  padding-bottom: 2px;
+}
+.registry-account-dialog__section-heading {
+  border-block-start: 1px solid rgba(var(--v-theme-on-surface), .12);
+  margin-block-start: 8px;
+  padding-block-start: 16px;
+}
+</style>
 
 <script lang="ts">
 export default { name: 'RegistryAccountDialog' }

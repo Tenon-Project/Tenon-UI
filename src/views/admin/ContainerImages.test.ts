@@ -478,6 +478,8 @@ describe('ContainerImages', () => {
 
     await flushAsync()
 
+    expect(wrapper.findAll('button').filter(node => node.text().includes('containerImages.actions.publicPull'))).toHaveLength(1)
+    expect(wrapper.findAll('button').some(node => node.text().includes('containerImages.actions.add'))).toBe(false)
     await wrapper.findAll('button')
       .find((node) => node.text().includes('containerImages.actions.publicPull'))
       ?.trigger('click')
