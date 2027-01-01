@@ -31,6 +31,29 @@ export interface ContainerImageArtifact {
   object_name?: string
 }
 
+export interface ContainerImagePlatform {
+  digest: string
+  os: string
+  architecture: string
+  variant?: string
+}
+
+export interface ContainerImageLayer {
+  index: number
+  digest: string
+  command: string
+  size: number
+  empty: boolean
+}
+
+export interface ContainerImageLayerInfo {
+  status: 'ready' | 'unavailable' | 'error'
+  selected_digest: string
+  created_at?: string
+  platforms: ContainerImagePlatform[]
+  layers: ContainerImageLayer[]
+}
+
 export interface ContainerImage extends LocalizedText {
   id: ContainerImageId
   name?: string
@@ -51,6 +74,15 @@ export interface ContainerImage extends LocalizedText {
   push_reference?: string
   manifest_object?: string
   artifacts?: ContainerImageArtifact[]
+  layer_info?: ContainerImageLayerInfo
+  created_at?: string
+  scan_status?: string
+  scan_timestamp?: string | null
+  total_vulnerabilities?: number
+  critical_count?: number
+  high_count?: number
+  medium_count?: number
+  low_count?: number
 }
 
 export interface ContainerImageVulnerability {

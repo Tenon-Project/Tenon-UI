@@ -18,8 +18,8 @@ function deleteImage(imageId: string | number) {
   return axios.delete(`/api/container-images/${imageId}`)
 }
 
-function getImageDetail(imageId: string | number) {
-  return axios.get(`/api/container-images/${imageId}`)
+function getImageDetail(imageId: string | number, params: ApiPayload = {}) {
+  return axios.get(`/api/container-images/${imageId}`, { params })
 }
 
 function createArtifact(imageId: string | number, payload: ApiPayload) {

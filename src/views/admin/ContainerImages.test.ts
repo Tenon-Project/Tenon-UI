@@ -130,6 +130,18 @@ const readyImage = {
   immutable: false,
   push_reference: 'registry.local:5000/library/nginx:latest',
   artifacts: [],
+  digest: 'sha256:' + 'a'.repeat(64),
+  scan_status: 'completed',
+  total_vulnerabilities: 3,
+  high_count: 2,
+  medium_count: 1,
+  layer_info: {
+    status: 'ready',
+    selected_digest: 'sha256:' + 'a'.repeat(64),
+    platforms: [],
+    created_at: '2026-12-01T00:00:00Z',
+    layers: [{ index: 0, digest: 'sha256:' + 'b'.repeat(64), size: 2415, command: 'COPY hello /', empty: false }],
+  },
 }
 
 const buildContext = {
@@ -410,7 +422,7 @@ describe('ContainerImages', () => {
     await nextTick()
     await new Promise((resolve) => setTimeout(resolve, 0))
 
-    expect(mocks.getImageDetail).toHaveBeenCalledWith('image-1')
+    expect(mocks.getImageDetail).toHaveBeenCalledWith('image-1', { include_layers: true })
     expect(mocks.issueS3Credentials).toHaveBeenCalledWith({
       image_id: 'image-1',
       mode: 'download',
@@ -464,14 +476,23 @@ describe('ContainerImages', () => {
     await wrapper.find('[data-test="container-image-save-metadata"]').trigger('click')
     await flushAsync()
 
-    expect(mocks.updateImage).toHaveBeenCalledWith('image-1', expect.objectContaining({
-      repository: 'library/nginx',
-      tag: 'latest',
-      architecture: 'x86_64',
-      source_type: 'docker_push',
-      status: 'ready',
-    }))
+    expect(mocks.updateImage).toHaveBeenCalledWith('image-1', { name: '', description: '' })
     expect(mocks.showSuccess).toHaveBeenCalledWith(null, 'containerImages.messages.imageUpdated')
+  })
+
+  it('shows verified layer instructions and vulnerability summary without raw storage fields', async () => {
+    mocks.listImages.mockResolvedValue({ data: { list: [readyImage], maxPage: 1, currentPage: 1 } })
+    const wrapper = shallowMount(ContainerImages, { global: { stubs } })
+    await flushAsync()
+    await wrapper.findAll('button').find(node => node.text().includes('common.actions.detail'))?.trigger('click')
+    await flushAsync()
+    const detail = wrapper.get('[data-test="container-image-detail-dialog"]')
+    expect(detail.text()).toContain('COPY hello /')
+    expect(detail.text()).toContain('containerImages.detail.severityHigh')
+    expect(detail.text()).not.toContain('containerImages.fields.objectPath')
+    expect(detail.text()).not.toContain('containerImages.fields.artifactFile')
+    expect(detail.get('details').attributes('open')).toBeUndefined()
+    wrapper.unmount()
   })
 
   it('opens import task detail from the pull dialog', async () => {

@@ -23,7 +23,6 @@ import {
   taskErrorText as formatTaskErrorText,
   taskProgressText as formatTaskProgressText,
   taskStatusColor,
-  vulnerabilitySeverityColor,
 } from "@/shared/container-images/formatters"
 import type {
   ApiResponse,
@@ -37,7 +36,6 @@ import type {
   ContainerImage,
   ContainerImageId,
   ContainerImageTask,
-  ContainerImageVulnerability,
   PageResult,
   PullSession,
   PushSession,
@@ -179,10 +177,6 @@ const importLoading = ref<boolean>(false)
 const importTasksLoading = ref<boolean>(false)
 const retryingTaskId = ref<ContainerImageId | ''>('')
 const scanningImageId = ref<string | number>('')
-const scanResultsDialog = ref<boolean>(false)
-const scanResultsImage = ref<ContainerImage | null>(null)
-const scanResults = ref<ContainerImageVulnerability[]>([])
-const scanLoading = ref<boolean>(false)
 const buildLoading = ref<boolean>(false)
 const buildContextLoading = ref<boolean>(false)
 const buildContextCreating = ref<boolean>(false)
@@ -213,6 +207,16 @@ const pushDialog = ref<boolean>(false)
 const buildDialog = ref<boolean>(false)
 const selectedImage = ref<ContainerImage | null>(null)
 const selectedImageDetail = ref<ContainerImage | null>(null)
+const detailLoading = ref(false)
+const detailPlatform = ref('')
+const detailError = ref('')
+let detailGeneration = 0
+const detailImage = computed(() => selectedImageDetail.value || selectedImage.value)
+const detailLayers = computed(() => selectedImageDetail.value?.layer_info)
+const detailPlatformItems = computed(() => (detailLayers.value?.platforms || []).map(platform => ({
+  title: [platform.os, platform.architecture, platform.variant].filter(Boolean).join('/'),
+  value: platform.digest,
+})))
 const pushSession = ref<PushSession | null>(null)
 const revokingPushSessionId = ref<string | number>('')
 const pushTarget = ref<{ repository?: string, tag?: string }>({})
@@ -318,7 +322,6 @@ const statusFilterItems = computed(() => [
   { title: t('containerImages.status.ready'), value: 'ready' },
   { title: t('containerImages.status.disabled'), value: 'disabled' },
 ])
-const imageStatusItems = computed(() => statusFilterItems.value.filter(item => item.value))
 const sourceFilterItems = computed(() => [
   { title: t('containerImages.filters.allSources'), value: '' },
   { title: t('containerImages.source.manual'), value: 'manual' },
@@ -326,7 +329,6 @@ const sourceFilterItems = computed(() => [
   { title: t('containerImages.source.dockerPush'), value: 'docker_push' },
   { title: t('containerImages.source.dockerBuild'), value: 'docker_build' },
 ])
-const imageSourceItems = computed(() => sourceFilterItems.value.filter(item => item.value))
 const architectureFilterItems = computed(() => [
   { title: t('containerImages.filters.allArchitectures'), value: '' },
   ...translatedArchOptions.value,
@@ -797,6 +799,7 @@ function triggerImageScan(image: ContainerImage) {
   containerImagesApi.triggerScan(image.id).then(() => {
     message.showSuccess(null, t('containerImages.messages.scanTriggered'))
     loadImages(1)
+    if (detailDialog.value && selectedImageDetail.value?.id === image.id) refreshDetail()
   }).catch((err) => {
     showRequestError(message, null, err, t('containerImages.messages.scanTriggerFailed'))
   }).finally(() => { scanningImageId.value = '' })
@@ -804,15 +807,7 @@ function triggerImageScan(image: ContainerImage) {
 
 function openScanResults(image: ContainerImage | null) {
   if (!image?.id) return
-  scanResultsImage.value = image
-  scanResults.value = []
-  scanResultsDialog.value = true
-  scanLoading.value = true
-  containerImagesApi.getScanResults(image.id).then((res: ApiResponse<{ vulnerabilities?: ContainerImageVulnerability[] }>) => {
-    scanResults.value = res.data?.vulnerabilities || []
-  }).catch((err) => {
-    showRequestError(message, null, err, t('containerImages.messages.scanResultsLoadFailed'))
-  }).finally(() => { scanLoading.value = false })
+  openDetail(image)
 }
 
 function openBuildDialog() {
@@ -945,26 +940,48 @@ async function createPushSession() {
 
 function openDetail(image: ContainerImage) {
   selectedImage.value = image
+  selectedImageDetail.value = null
+  detailPlatform.value = ''
+  detailError.value = ''
   detailDialog.value = true
   refreshDetail()
 }
 
 function refreshDetail() {
   if (!selectedImage.value) return
-  containerImagesApi.getImageDetail(selectedImage.value.id).then((res: ApiResponse<ContainerImage>) => {
+  const imageId = selectedImage.value.id
+  const generation = ++detailGeneration
+  detailLoading.value = true
+  detailError.value = ''
+  containerImagesApi.getImageDetail(imageId, { include_layers: true, ...(detailPlatform.value ? { platform_digest: detailPlatform.value } : {}) }).then((res: ApiResponse<ContainerImage>) => {
+    if (generation !== detailGeneration || selectedImage.value?.id !== imageId) return
     selectedImageDetail.value = res.data || null
+    detailPlatform.value = res.data?.layer_info?.selected_digest || ''
     syncImageEditForm(res.data)
+  }).catch((err: unknown) => {
+    if (generation === detailGeneration) detailError.value = getApiErrorMessage(err, t('common.feedback.operationFailed'))
+  }).finally(() => {
+    if (generation === detailGeneration) detailLoading.value = false
   })
+}
+
+function selectDetailPlatform(value: string) {
+  if (value === detailPlatform.value) return
+  detailPlatform.value = value
+  refreshDetail()
 }
 
 function updateSelectedImage() {
   if (!selectedImageDetail.value?.id) return
   imageEditLoading.value = true
-  containerImagesApi.updateImage(selectedImageDetail.value.id, imageEditForm.value).then((res: ApiResponse<ContainerImage>) => {
+  const imageId = selectedImageDetail.value.id
+  containerImagesApi.updateImage(imageId, { name: imageEditForm.value.name, description: imageEditForm.value.description }).then((res: ApiResponse<ContainerImage>) => {
     if (!res.data) return
-    selectedImageDetail.value = res.data
-    selectedImage.value = res.data
-    syncImageEditForm(res.data)
+    if (selectedImage.value?.id === imageId) {
+      selectedImageDetail.value = { ...res.data, layer_info: selectedImageDetail.value?.layer_info }
+      selectedImage.value = res.data
+      syncImageEditForm(res.data)
+    }
     message.showSuccess(null, t('containerImages.messages.imageUpdated'))
     loadImages()
   }).catch((err: unknown) => {
@@ -1000,10 +1017,6 @@ function openBuildTaskDetail(task: ContainerImageTask) {
 
 const importStatusColor = taskStatusColor
 
-function artifactTypeText(type: string) {
-  return translatedArtifactTypes.value.find(item => item.value === type)?.title || type
-}
-
 function taskProgressText(task: ContainerImageTask | ContainerImagePullTask) {
   return formatTaskProgressText(task as ContainerImageTask, t)
 }
@@ -1017,8 +1030,8 @@ function runnerText(runner?: string) {
   return t(`containerImages.runners.${key}`)
 }
 
-function vulnerabilityCount(image: Pick<ContainerImage, 'vulnerability_count'> | null | undefined) {
-  return Number(image?.vulnerability_count || 0)
+function vulnerabilityCount(image: Pick<ContainerImage, 'vulnerability_count' | 'total_vulnerabilities'> | null | undefined) {
+  return Number(image?.total_vulnerabilities ?? image?.vulnerability_count ?? 0)
 }
 
 function localizedDescription(image: ContainerImage | null | undefined) {
@@ -1143,7 +1156,7 @@ function toggleImageImmutable(image: ContainerImage | null) {
   containerImagesApi.toggleImmutable(image.id, { immutable }).then((res: ApiResponse<ContainerImage>) => {
     message.showSuccess(null, t(immutable ? 'containerImages.messages.imageImmutableEnabled' : 'containerImages.messages.imageImmutableDisabled'))
     if (selectedImageDetail.value?.id === image.id && res.data) {
-      selectedImageDetail.value = res.data
+      selectedImageDetail.value = { ...res.data, layer_info: selectedImageDetail.value.layer_info }
     }
     loadImages()
   }).catch((err: unknown) => {
@@ -2282,226 +2295,121 @@ watch(() => buildForm.value.build_context_version_id, (versionId) => {
       </v-card>
     </v-dialog>
 
-    <v-dialog v-model="scanResultsDialog" max-width="900px">
-      <v-card>
-        <v-card-title class="d-flex align-center">
-          <v-icon class="mr-2" color="info">mdi-shield-search</v-icon>
-          {{ t('containerImages.scan.resultsTitle') }}
-          <v-spacer/>
-          <v-btn icon="mdi-refresh" variant="text" :loading="scanLoading" @click="openScanResults(scanResultsImage)"/>
-          <v-btn icon="mdi-close" variant="text" @click="scanResultsDialog = false"/>
-        </v-card-title>
-        <v-card-text>
-          <div class="text-body-2 mb-4">
-            {{ scanResultsImage?.repository }}:{{ scanResultsImage?.tag }}
-            <v-chip v-if="vulnerabilityCount(scanResultsImage) > 0" size="small" class="ml-2" :color="vulnerabilityCount(scanResultsImage) > 10 ? 'error' : 'warning'" variant="tonal">
-              {{ t('containerImages.scan.vulnerabilities', { count: vulnerabilityCount(scanResultsImage) }) }}
-            </v-chip>
-          </div>
-          <v-progress-linear v-if="scanLoading" indeterminate color="info" class="mb-4"/>
-          <v-alert v-else-if="scanResults.length === 0" type="info" variant="tonal" density="comfortable">
-            {{ t('containerImages.scan.noVulnerabilities') }}
-          </v-alert>
-          <v-table v-else class="sm-list-table" density="compact">
-            <thead>
-            <tr>
-              <th class="text-left">{{ t('containerImages.scan.severity') }}</th>
-              <th class="text-left">{{ t('containerImages.scan.vulnerabilityId') }}</th>
-              <th class="text-left">{{ t('containerImages.scan.package') }}</th>
-              <th class="text-left">{{ t('containerImages.scan.description') }}</th>
-            </tr>
-            </thead>
-            <tbody>
-            <tr v-for="(vuln, idx) in scanResults" :key="idx">
-              <td>
-                <v-chip size="x-small" :color="vulnerabilitySeverityColor(vuln.severity)" variant="tonal">
-                  {{ vuln.severity || '-' }}
-                </v-chip>
-              </td>
-              <td class="object-name">{{ vuln.id || vuln.vulnerability_id || '-' }}</td>
-              <td>{{ vuln.package_name || vuln.pkg_name || '-' }}</td>
-              <td class="object-name">{{ vuln.description || '-' }}</td>
-            </tr>
-            </tbody>
-          </v-table>
-        </v-card-text>
-        <v-card-actions>
-          <v-spacer/>
-          <v-btn variant="text" @click="scanResultsDialog = false">{{ t('common.actions.close') }}</v-btn>
-        </v-card-actions>
-      </v-card>
-    </v-dialog>
-
-    <v-dialog v-model="detailDialog" max-width="980px">
-      <v-card>
-        <v-card-title class="d-flex align-center">
-          <v-icon class="mr-2">mdi-package-variant-closed</v-icon>
-          {{ selectedImageDetail?.repository }}:{{ selectedImageDetail?.tag }}
-          <v-spacer/>
-          <v-btn icon="mdi-refresh" variant="text" @click="refreshDetail"/>
-        </v-card-title>
-        <v-card-text>
-          <v-row dense>
-            <v-col cols="12" md="4">
-              <v-select v-model="artifactForm.artifact_type" :items="translatedArtifactTypes" :label="t('containerImages.fields.artifactType')" variant="outlined" density="comfortable"/>
-            </v-col>
-            <v-col cols="12" md="8">
-              <v-text-field v-model="artifactForm.media_type" label="Media Type" variant="outlined" density="comfortable"/>
-            </v-col>
-            <v-col cols="12" md="8">
-              <v-file-input
-                v-model="artifactForm.file"
-                :label="t('containerImages.fields.artifactFile')"
-                variant="outlined"
-                density="comfortable"
-                hide-details="auto"
-                required
-                :disabled="uploading"
-                show-size
-                :error-messages="artifactErrors.file"
-                @update:model-value="artifactErrors.file = []"
-              />
-            </v-col>
-            <v-col cols="12" md="4" class="d-flex align-center">
-              <v-btn color="primary" prepend-icon="mdi-cloud-upload" :loading="uploading" :disabled="!artifactForm.file" @click="uploadArtifact">{{ t('common.actions.upload') }}</v-btn>
-            </v-col>
-            <v-col cols="12" v-if="uploading">
-              <v-progress-linear v-model="uploadProgress" height="18" color="primary">
-                <template #default="{ value }">{{ Math.ceil(value) }}%</template>
-              </v-progress-linear>
-            </v-col>
-          </v-row>
-
-          <v-sheet class="context-tool mt-4" border rounded>
-            <div class="context-tool__title">
-              <v-icon color="primary">mdi-pencil-outline</v-icon>
-              {{ t('containerImages.sections.imageMetadata') }}
+    <v-dialog v-model="detailDialog" max-width="1080px" scrollable aria-labelledby="image-detail-title">
+      <v-card class="image-detail-dialog" data-test="container-image-detail-dialog">
+        <header class="image-detail-header">
+          <v-icon color="primary" size="24">mdi-package-variant-closed</v-icon>
+          <div class="image-detail-title">
+            <h2 id="image-detail-title">{{ detailImage?.repository }}:{{ detailImage?.tag }}</h2>
+            <div v-if="detailImage?.digest" class="image-detail-digest">
+              <code :title="detailImage.digest">{{ detailImage.digest.slice(0, 19) }}…</code>
+              <v-btn icon="mdi-content-copy" variant="text" size="x-small" :aria-label="t('containerImages.actions.copyCommand')" @click="copyText(detailImage.digest)"/>
             </div>
-            <v-row dense>
-              <v-col cols="12" md="4">
-                <v-text-field v-model="imageEditForm.name" :label="t('containerImages.fields.imageName')" variant="outlined" density="comfortable"/>
-              </v-col>
-              <v-col cols="12" md="4">
-                <v-text-field v-model="imageEditForm.repository" :label="t('containerImages.fields.repository')" variant="outlined" density="comfortable"/>
-              </v-col>
-              <v-col cols="12" md="4">
-                <v-text-field v-model="imageEditForm.tag" :label="t('containerImages.fields.tag')" variant="outlined" density="comfortable"/>
-              </v-col>
-              <v-col cols="12" md="4">
-                <v-select v-model="imageEditForm.architecture" :items="translatedArchOptions" :label="t('containerImages.filters.architecture')" variant="outlined" density="comfortable"/>
-              </v-col>
-              <v-col cols="12" md="4">
-                <v-select v-model="imageEditForm.source_type" :items="imageSourceItems" :label="t('containerImages.filters.source')" variant="outlined" density="comfortable"/>
-              </v-col>
-              <v-col cols="12" md="4">
-                <v-select v-model="imageEditForm.status" :items="imageStatusItems" :label="t('common.fields.status')" variant="outlined" density="comfortable"/>
-              </v-col>
-              <v-col cols="12" md="6">
-                <v-text-field v-model="imageEditForm.digest" :label="t('containerImages.fields.digest')" variant="outlined" density="comfortable"/>
-              </v-col>
-              <v-col cols="12" md="6">
-                <v-text-field v-model="imageEditForm.source_reference" :label="t('containerImages.fields.sourceReference')" variant="outlined" density="comfortable"/>
-              </v-col>
-              <v-col cols="12">
-                <v-textarea v-model="imageEditForm.description" :label="t('containerImages.fields.description')" variant="outlined" density="comfortable" rows="2"/>
-              </v-col>
-              <v-col cols="12" class="d-flex justify-end">
-                <v-btn
-                  color="primary"
-                  prepend-icon="mdi-content-save"
-                  :loading="imageEditLoading"
-                  data-test="container-image-save-metadata"
-                  @click="updateSelectedImage"
-                >
-                  {{ t('containerImages.actions.saveImageMetadata') }}
-                </v-btn>
-              </v-col>
-            </v-row>
-          </v-sheet>
+          </div>
+          <v-btn icon="mdi-refresh" variant="text" size="small" :loading="detailLoading" :aria-label="t('common.actions.refresh')" @click="refreshDetail()"/>
+          <v-btn icon="mdi-close" variant="text" size="small" :aria-label="t('common.actions.close')" @click="detailDialog = false"/>
+        </header>
 
-          <v-row dense class="mt-2">
-            <v-col cols="12" md="6">
-              <div class="text-caption text-grey">{{ t('containerImages.filters.source') }}</div>
-              <div>{{ selectedImageDetail?.source_type && sourceText[selectedImageDetail.source_type] ? t(sourceText[selectedImageDetail.source_type]) : (selectedImageDetail?.source_type || '-') }}</div>
-            </v-col>
-            <v-col cols="12" md="6">
-              <div class="text-caption text-grey">{{ t('containerImages.fields.immutable') }}</div>
-              <div>
-                <v-chip :color="selectedImageDetail?.immutable ? 'warning' : 'grey'" size="small" variant="tonal">
-                  {{ selectedImageDetail?.immutable ? t('containerImages.status.immutable') : t('containerImages.status.mutable') }}
-                </v-chip>
+        <v-card-text class="image-detail-body">
+          <v-alert v-if="detailError" type="error" density="compact" variant="tonal">{{ detailError }}</v-alert>
+          <div v-if="detailImage" class="image-detail-overview">
+            <div><span>{{ t('containerImages.filters.architecture') }}</span><strong>{{ detailImage.architecture || '—' }}</strong></div>
+            <div><span>{{ t('containerImages.detail.registrySize') }}</span><strong>{{ detailImage.digest ? format.formatBytes(detailImage.total_size || 0) : '—' }}</strong></div>
+            <div><span>{{ t('common.fields.status') }}</span><v-chip :color="statusColor(detailImage.status)" size="small" variant="tonal">{{ statusText[detailImage.status] ? t(statusText[detailImage.status]) : detailImage.status }}</v-chip></div>
+            <div><span>{{ t('containerImages.filters.source') }}</span><strong>{{ sourceText[detailImage.source_type] ? t(sourceText[detailImage.source_type]) : detailImage.source_type }}</strong></div>
+            <div v-if="detailLayers?.created_at"><span>{{ t('containerImages.detail.imageCreated') }}</span><strong>{{ displayDateTime(detailLayers.created_at) }}</strong></div>
+          </div>
+
+          <div v-if="detailImage?.push_reference" class="image-detail-reference">
+            <div><span>{{ t('containerImages.detail.registryReference') }}</span><code>{{ detailImage.push_reference }}</code></div>
+            <v-btn variant="tonal" size="small" prepend-icon="mdi-content-copy" @click="copyText(detailImage.push_reference)">{{ t('containerImages.actions.copyCommand') }}</v-btn>
+            <v-btn variant="tonal" color="primary" size="small" prepend-icon="mdi-key-variant" :disabled="detailImage.status !== 'ready' || !detailImage.digest" :loading="pullCredentialLoadingId === detailImage.id" @click="issuePullCredentials(detailImage)">{{ t('containerImages.actions.issuePullCredentials') }}</v-btn>
+          </div>
+
+          <div class="image-detail-columns">
+            <section class="image-detail-panel image-detail-layer-panel" aria-labelledby="image-layer-title">
+              <div class="image-detail-section-heading">
+                <h3 id="image-layer-title">{{ t('containerImages.detail.layers') }} <span v-if="detailLayers?.status === 'ready'" class="image-detail-count">{{ detailLayers.layers.length }}</span></h3>
+                <v-select v-if="detailPlatformItems.length > 1" :model-value="detailPlatform" :items="detailPlatformItems" variant="outlined" density="compact" hide-details :disabled="detailLoading" :aria-label="t('containerImages.filters.architecture')" class="image-detail-platform" @update:model-value="selectDetailPlatform"/>
               </div>
-            </v-col>
-            <v-col cols="12" md="6">
-              <div class="text-caption text-grey">{{ t('containerImages.fields.pullPushReference') }}</div>
-              <div class="object-name">{{ selectedImageDetail?.push_reference }}</div>
-            </v-col>
-            <v-col cols="12">
-              <div class="text-caption text-grey">Manifest</div>
-              <div class="object-name">{{ selectedImageDetail?.manifest_object || '-' }}</div>
-            </v-col>
-            <v-col cols="12" v-if="localizedDescription(selectedImageDetail)">
-              <div class="text-caption text-grey">{{ t('common.fields.description') }}</div>
-              <div>{{ localizedDescription(selectedImageDetail) }}</div>
-            </v-col>
-          </v-row>
+              <v-progress-linear v-if="detailLoading" indeterminate color="primary"/>
+              <div v-else-if="detailLayers?.status === 'ready' && detailLayers.layers.length" class="image-detail-layer-table" tabindex="0" role="region" aria-labelledby="image-layer-title">
+                <table>
+                  <thead><tr><th scope="col">#</th><th scope="col">{{ t('containerImages.detail.instruction') }}</th><th scope="col" class="layer-size">{{ t('containerImages.detail.compressedSize') }}</th></tr></thead>
+                  <tbody>
+                    <tr v-for="layer in detailLayers.layers" :key="layer.index">
+                      <td>{{ layer.index }}</td>
+                      <td><span class="layer-command" :title="layer.command || layer.digest">{{ layer.command || layer.digest }}</span><code v-if="layer.command && layer.digest" class="layer-digest" :title="layer.digest">{{ layer.digest.slice(0, 19) }}…</code></td>
+                      <td class="layer-size">{{ format.formatBytes(layer.size) }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <div v-else class="image-detail-empty">
+                <v-icon size="30" color="medium-emphasis">mdi-layers-outline</v-icon>
+                <span>{{ detailLayers?.status === 'ready' ? t('containerImages.detail.noLayers') : detailLayers?.status === 'error' ? t('containerImages.detail.layerError') : t('containerImages.detail.layersUnavailable') }}</span>
+              </div>
+            </section>
 
-          <v-table class="mt-4 sm-list-table" density="compact">
-            <thead>
-            <tr>
-              <th class="text-left">{{ t('common.fields.type') }}</th>
-              <th class="text-left">{{ t('containerImages.fields.fileName') }}</th>
-              <th class="text-left">{{ t('containerImages.fields.size') }}</th>
-              <th class="text-left">{{ t('common.fields.status') }}</th>
-              <th class="text-left">{{ t('containerImages.fields.objectPath') }}</th>
-            </tr>
-            </thead>
-            <tbody>
-            <tr v-for="artifact in selectedImageDetail?.artifacts || []" :key="artifact.id">
-              <td>{{ artifactTypeText(artifact.artifact_type) }}</td>
-              <td>{{ artifact.file_name }}</td>
-              <td>{{ format.formatBytes(artifact.size || 0) }}</td>
-              <td>
-                <v-chip :color="artifact.uploaded ? 'success' : 'warning'" size="small" variant="tonal">
-                  {{ artifact.uploaded ? t('containerImages.artifacts.uploaded') : t('containerImages.artifacts.pendingUpload') }}
-                </v-chip>
-              </td>
-              <td class="object-name">{{ artifact.object_name }}</td>
-            </tr>
-            <tr v-if="!selectedImageDetail?.artifacts?.length">
-              <td colspan="5" class="text-center py-6 text-grey">
-                <StateIllustration name="no-artifacts" :width="108" />
-                {{ t('containerImages.empty.artifacts') }}
-              </td>
-            </tr>
-            </tbody>
-          </v-table>
+            <section class="image-detail-panel image-detail-scan-panel" aria-labelledby="image-scan-title">
+              <div class="image-detail-section-heading">
+                <h3 id="image-scan-title">{{ t('containerImages.scan.resultsTitle') }}</h3>
+              </div>
+              <template v-if="detailImage?.scan_status === 'completed'">
+                <div class="image-detail-scan-total">
+                  <v-icon :color="vulnerabilityCount(detailImage) ? 'warning' : 'success'" size="26">{{ vulnerabilityCount(detailImage) ? 'mdi-shield-alert-outline' : 'mdi-shield-check-outline' }}</v-icon>
+                  <strong>{{ t('containerImages.scan.vulnerabilities', { count: vulnerabilityCount(detailImage) }) }}</strong>
+                </div>
+                <dl class="image-detail-scan-counts">
+                  <div><dt>{{ t('containerImages.detail.severityCritical') }}</dt><dd class="text-error">{{ detailImage.critical_count ?? 0 }}</dd></div>
+                  <div><dt>{{ t('containerImages.detail.severityHigh') }}</dt><dd class="text-warning">{{ detailImage.high_count ?? 0 }}</dd></div>
+                  <div><dt>{{ t('containerImages.detail.severityMedium') }}</dt><dd>{{ detailImage.medium_count ?? 0 }}</dd></div>
+                  <div><dt>{{ t('containerImages.detail.severityLow') }}</dt><dd>{{ detailImage.low_count ?? 0 }}</dd></div>
+                </dl>
+                <small v-if="detailImage.scan_timestamp">{{ displayDateTime(detailImage.scan_timestamp) }}</small>
+              </template>
+              <div v-else class="image-detail-empty">
+                <v-progress-circular v-if="detailImage?.scan_status === 'running'" indeterminate size="28" color="primary"/>
+                <v-icon v-else size="34" color="medium-emphasis">mdi-shield-search-outline</v-icon>
+                <span>{{ t('containerImages.detail.scanStatus.' + (['running', 'failed', 'skipped'].includes(detailImage?.scan_status || '') ? detailImage?.scan_status : 'pending')) }}</span>
+              </div>
+              <v-btn v-if="detailImage" :disabled="detailImage.status !== 'ready' || !detailImage.digest || detailImage.scan_status === 'running'" :loading="scanningImageId === detailImage.id" size="small" color="primary" variant="tonal" prepend-icon="mdi-shield-search" @click="triggerImageScan(detailImage)">{{ t('containerImages.actions.scan') }}</v-btn>
+            </section>
+          </div>
+
+          <p v-if="localizedDescription(detailImage)" class="image-detail-description">{{ localizedDescription(detailImage) }}</p>
+
+          <details v-if="selectedImageDetail" class="image-detail-advanced" :key="selectedImageDetail.id">
+            <summary>{{ t('containerImages.detail.advanced') }}</summary>
+            <div class="image-detail-advanced-body">
+              <div class="image-detail-edit">
+                <v-text-field v-model="imageEditForm.name" :label="t('containerImages.fields.imageName')" variant="outlined" density="comfortable" hide-details="auto"/>
+                <v-textarea v-model="imageEditForm.description" :label="t('containerImages.fields.description')" variant="outlined" density="comfortable" rows="2" hide-details="auto"/>
+                <v-btn color="primary" variant="tonal" prepend-icon="mdi-content-save" :loading="imageEditLoading" data-test="container-image-save-metadata" @click="updateSelectedImage">{{ t('common.actions.save') }}</v-btn>
+              </div>
+              <div class="image-detail-advanced-actions">
+                <v-btn color="error" variant="text" @click="deleteImage(selectedImageDetail)">{{ t('containerImages.actions.deleteImage') }}</v-btn>
+                <v-btn variant="text" :loading="stsCredentialLoadingId === selectedImageDetail.id" @click="issueObjectStorageCredentials(selectedImageDetail)">{{ t('containerImages.actions.issueStsCredentials') }}</v-btn>
+                <v-btn variant="text" :loading="immutableLoadingId === selectedImageDetail.id" @click="toggleImageImmutable(selectedImageDetail)">{{ selectedImageDetail.immutable ? t('containerImages.actions.unlockImmutable') : t('containerImages.actions.lockImmutable') }}</v-btn>
+              </div>
+
+              <template v-if="selectedImageDetail.source_type === 'manual' && selectedImageDetail.status === 'draft'">
+                <v-divider/>
+                <h4>{{ t('containerImages.detail.legacyArtifacts') }}</h4>
+                <v-row dense>
+                  <v-col cols="12" md="4"><v-select v-model="artifactForm.artifact_type" :items="translatedArtifactTypes" :label="t('containerImages.fields.artifactType')" variant="outlined" density="comfortable"/></v-col>
+                  <v-col cols="12" md="8"><v-text-field v-model="artifactForm.media_type" label="Media Type" variant="outlined" density="comfortable"/></v-col>
+                  <v-col cols="12" md="8"><v-file-input v-model="artifactForm.file" :label="t('containerImages.fields.artifactFile')" variant="outlined" density="comfortable" hide-details="auto" :disabled="uploading" show-size :error-messages="artifactErrors.file" @update:model-value="artifactErrors.file = []"/></v-col>
+                  <v-col cols="12" md="4"><v-btn color="primary" prepend-icon="mdi-cloud-upload" :loading="uploading" :disabled="!artifactForm.file" @click="uploadArtifact">{{ t('common.actions.upload') }}</v-btn></v-col>
+                  <v-col cols="12" v-if="uploading"><v-progress-linear v-model="uploadProgress" color="primary"/></v-col>
+                </v-row>
+              </template>
+            </div>
+          </details>
         </v-card-text>
-        <v-card-actions>
-          <v-btn color="error" variant="text" @click="deleteImage(selectedImageDetail)">{{ t('containerImages.actions.deleteImage') }}</v-btn>
-          <v-btn
-            variant="text"
-            :disabled="selectedImageDetail?.status !== 'ready'"
-            :loading="pullCredentialLoadingId === selectedImageDetail?.id"
-            @click="issuePullCredentials(selectedImageDetail)"
-          >
-            {{ t('containerImages.actions.issuePullCredentials') }}
-          </v-btn>
-          <v-btn
-            variant="text"
-            :loading="stsCredentialLoadingId === selectedImageDetail?.id"
-            @click="issueObjectStorageCredentials(selectedImageDetail)"
-          >
-            {{ t('containerImages.actions.issueStsCredentials') }}
-          </v-btn>
-          <v-btn
-            :color="selectedImageDetail?.immutable ? 'warning' : undefined"
-            variant="text"
-            :loading="immutableLoadingId === selectedImageDetail?.id"
-            @click="toggleImageImmutable(selectedImageDetail)"
-          >
-            {{ selectedImageDetail?.immutable ? t('containerImages.actions.unlockImmutable') : t('containerImages.actions.lockImmutable') }}
-          </v-btn>
+
+        <v-card-actions class="image-detail-footer">
+          <v-chip v-if="detailImage?.immutable" size="small" color="warning" variant="tonal">{{ t('containerImages.status.immutable') }}</v-chip>
           <v-spacer/>
           <v-btn variant="text" @click="detailDialog = false">{{ t('common.actions.close') }}</v-btn>
         </v-card-actions>
@@ -2518,6 +2426,55 @@ watch(() => buildForm.value.build_context_version_id, (versionId) => {
 </template>
 
 <style scoped>
+.image-detail-dialog { max-height: min(860px, calc(100dvh - 32px)); }
+.image-detail-header { display: flex; align-items: center; gap: 12px; padding: 14px 20px; border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); }
+.image-detail-title { flex: 1; min-width: 0; }
+.image-detail-title h2 { margin: 0; font-size: 1rem; font-weight: 650; overflow-wrap: anywhere; }
+.image-detail-digest { display: flex; align-items: center; gap: 5px; color: rgba(var(--v-theme-on-surface), .66); font-size: .75rem; }
+.image-detail-body { display: grid; gap: 16px; min-width: 0; overscroll-behavior: contain; padding: 20px; }
+.image-detail-overview { display: flex; align-items: start; flex-wrap: wrap; gap: 12px 28px; padding-bottom: 12px; border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); }
+.image-detail-overview > div { display: grid; gap: 4px; min-width: 88px; }
+.image-detail-overview span, .image-detail-reference span { color: rgba(var(--v-theme-on-surface), .66); font-size: .75rem; }
+.image-detail-overview strong { font-size: .875rem; font-weight: 650; }
+.image-detail-reference { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; background: rgba(var(--v-theme-on-surface), .035); border-radius: 8px; }
+.image-detail-reference > div { flex: 1 1 220px; min-width: 0; display: grid; gap: 4px; }
+.image-detail-reference code { overflow-wrap: anywhere; font-size: .8rem; }
+.image-detail-columns { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(235px, 1fr); gap: 18px; align-items: start; }
+.image-detail-panel { min-width: 0; display: grid; gap: 12px; padding: 14px; border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); border-radius: 8px; }
+.image-detail-section-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.image-detail-section-heading h3 { margin: 0; font-size: .95rem; font-weight: 650; }
+.image-detail-count { margin-inline-start: 5px; color: rgba(var(--v-theme-on-surface), .6); font-size: .8rem; }
+.image-detail-platform { max-width: 190px; min-width: 135px; }
+.image-detail-layer-table { max-block-size: 360px; max-inline-size: 100%; overflow: auto; overscroll-behavior: contain; }
+.image-detail-layer-table table { width: 100%; border-collapse: separate; border-spacing: 0; min-width: 320px; font-size: .82rem; table-layout: fixed; }
+.image-detail-layer-table th { position: sticky; inset-block-start: 0; z-index: 1; background: rgb(var(--v-theme-surface)); color: rgba(var(--v-theme-on-surface), .68); text-align: start; font-weight: 500; }
+.image-detail-layer-table th, .image-detail-layer-table td { padding: 9px 6px; border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); vertical-align: top; }
+.image-detail-layer-table th:first-child { width: 30px; }
+.image-detail-layer-table th:last-child { width: 110px; }
+.image-detail-layer-table .layer-size { text-align: end; white-space: nowrap; }
+.layer-command, .layer-digest { display: block; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.layer-command { font-family: ui-monospace, monospace; }
+.layer-digest { font-size: .72rem; color: rgba(var(--v-theme-on-surface), .58); margin-top: 4px; }
+.image-detail-empty { min-height: 100px; display: grid; justify-items: center; align-content: center; gap: 10px; color: rgba(var(--v-theme-on-surface), .62); font-size: .82rem; text-align: center; }
+.image-detail-scan-total { display: flex; align-items: center; gap: 8px; }
+.image-detail-scan-counts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0; }
+.image-detail-scan-counts > div { border-radius: 6px; background: rgba(var(--v-theme-on-surface), .035); padding: 8px; }
+.image-detail-scan-counts dt { font-size: .75rem; color: rgba(var(--v-theme-on-surface), .64); }
+.image-detail-scan-counts dd { margin: 2px 0 0; font-size: 1rem; font-weight: 650; }
+.image-detail-description { color: rgba(var(--v-theme-on-surface), .66); font-size: .83rem; margin: 0; overflow-wrap: anywhere; }
+.image-detail-advanced { border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); padding-top: 12px; }
+.image-detail-advanced summary { cursor: pointer; font-size: .85rem; color: rgba(var(--v-theme-on-surface), .72); }
+.image-detail-advanced-body { display: grid; gap: 12px; padding-top: 14px; }
+.image-detail-edit { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; gap: 12px; align-items: start; }
+.image-detail-advanced-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.image-detail-footer { padding: 8px 20px; border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); }
+@media (max-width: 760px) {
+  .image-detail-columns, .image-detail-edit { grid-template-columns: 1fr; }
+  .image-detail-header, .image-detail-body { padding: 12px; }
+  .image-detail-overview { gap: 12px 18px; }
+  .image-detail-reference > div { flex-basis: 100%; }
+  .image-detail-layer-table { max-block-size: 300px; }
+}
 .container-images-page {
   min-height: calc(100dvh - 64px - 48px);
 }
