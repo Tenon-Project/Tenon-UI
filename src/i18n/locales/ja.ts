@@ -5630,7 +5630,7 @@ export default deepMergeLocale({
       pushSessionRevoked: 'Push一時セッションを取り消しました',
       pullCredentialsIssued: 'Pull 一時認証情報を発行し、コマンドをコピーしました',
       stsCredentialsIssued: 'オブジェクトストレージ一時認証情報を発行し、環境変数をコピーしました',
-      publicImageRequired: '公開イメージ参照を入力してください',
+      publicImageRequired: 'イメージリポジトリを入力してください',
       selectArtifactFile: 'アップロードするアーティファクトファイルを選択してください',
       targetRepositoryRequired: '対象リポジトリを入力してください',
       registryConfigMissing: 'Registry認証情報が未設定です。公開イメージの取得は Docker Hub により制限される可能性があります。システム設定でユーザー名とTokenを設定してください。',

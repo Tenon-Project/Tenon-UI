@@ -110,12 +110,69 @@ const dialogValue = computed({
   set: (value: boolean) => emit('update:modelValue', value),
 })
 
-const sourceItems = [
-  'nginx:latest',
-  'redis:7',
-  'python:3.11-slim',
-  'ubuntu:22.04',
-]
+// Keep the backend's full image reference contract, but let users enter
+// repository and tag independently. Registry ports are not image tags.
+function splitSourceReference(reference: string) {
+  const at = reference.indexOf('@')
+  if (at !== -1) return { repository: reference.slice(0, at), tag: reference.slice(at + 1) }
+  const colon = reference.lastIndexOf(':')
+  const slash = reference.lastIndexOf('/')
+  if (colon > slash && !(slash === -1 && reference.slice(0, colon).includes('.'))) {
+    return { repository: reference.slice(0, colon), tag: reference.slice(colon + 1) }
+  }
+  return { repository: reference, tag: 'latest' }
+}
+
+const sourceRepository = ref('')
+const sourceTag = ref('latest')
+function joinSourceReference(repository: string, tag: string) {
+  const clean = repository.trim()
+  const suffix = tag.trim() || 'latest'
+  return clean ? clean + (suffix.startsWith('sha256:') ? '@' : ':') + suffix : ''
+}
+watch(() => props.form.source_reference, (value) => {
+  if (value === joinSourceReference(sourceRepository.value, sourceTag.value)) return
+  const parsed = splitSourceReference(value)
+  sourceRepository.value = parsed.repository
+  sourceTag.value = parsed.tag
+}, { immediate: true })
+
+function writeSource(repository: string, tag: string) {
+  sourceRepository.value = repository
+  sourceTag.value = tag
+  emit('update:form', {
+    ...props.form,
+    source_reference: joinSourceReference(repository, tag),
+    target_repository: '',
+    target_tag: '',
+  })
+  emit('clear-source-errors')
+}
+watch(() => props.modelValue, (open) => {
+  if (open) {
+    const parsed = splitSourceReference(props.form.source_reference)
+    sourceRepository.value = parsed.repository
+    sourceTag.value = parsed.tag
+  }
+})
+
+function updateRepository(value: unknown) {
+  const repository = String(value ?? '')
+  const parsed = splitSourceReference(repository)
+  writeSource(parsed.repository, parsed.repository !== repository ? parsed.tag : sourceTag.value)
+}
+
+function submitPull() {
+  const repository = sourceRepository.value.trim()
+  const account = registryAccounts.value.find(item => item.id === props.form.registry_account_id)
+  if (repository && account && account.registry_url !== 'docker.io') {
+    const first = repository.split('/')[0]
+    if (!first.includes('.') && !first.includes(':') && first !== 'localhost') {
+      writeSource(`${account.registry_url}/${repository}`, sourceTag.value)
+    }
+  }
+  emit('submit')
+}
 
 function updateField(field: PullFormField | 'registry_account_id', value: unknown) {
   if (field === 'registry_account_id') {
@@ -157,7 +214,7 @@ function errorText(task: ContainerImagePullTask) {
 <template>
   <v-dialog
     v-model="dialogValue"
-    max-width="980"
+    max-width="820"
     scrollable
   >
     <v-card
@@ -200,24 +257,38 @@ function errorText(task: ContainerImagePullTask) {
             {{ t('containerImages.dialogs.pull') }}
           </h3>
 
-          <label class="container-image-pull-dialog__field container-image-pull-dialog__field--full">
-            <span>{{ t('containerImages.fields.publicImage') }} <em>*</em></span>
-            <v-combobox
-              :model-value="form.source_reference"
-              :items="sourceItems"
-              :aria-label="t('containerImages.fields.publicImage')"
+          <label class="container-image-pull-dialog__field">
+            <span>{{ t('containerImages.fields.repository') }} <em>*</em></span>
+            <v-text-field
+              :model-value="sourceRepository"
+              :aria-label="t('containerImages.fields.repository')"
               :error-messages="sourceErrors"
               :readonly="readonly"
               :disabled="submitting"
-              placeholder="nginx:latest"
+              placeholder="library/nginx"
               variant="outlined"
               density="comfortable"
               hide-details="auto"
               required
               data-test="container-image-pull-source"
-              @update:model-value="updateField('source_reference', $event)"
+              @update:model-value="updateRepository($event)"
             />
-            <small>{{ t('containerImages.help.publicImage') }}</small>
+          </label>
+
+          <label class="container-image-pull-dialog__field">
+            <span>{{ t('containerImages.fields.tag') }}</span>
+            <v-text-field
+              :model-value="sourceTag"
+              :aria-label="t('containerImages.fields.tag')"
+              :readonly="readonly"
+              :disabled="submitting"
+              placeholder="latest"
+              variant="outlined"
+              density="comfortable"
+              hide-details="auto"
+              data-test="container-image-pull-target-tag"
+              @update:model-value="writeSource(sourceRepository, String($event ?? ''))"
+            />
           </label>
 
           <label class="container-image-pull-dialog__field container-image-pull-dialog__field--full">
@@ -237,41 +308,6 @@ function errorText(task: ContainerImagePullTask) {
               data-test="container-image-pull-registry-account"
               @update:model-value="updateField('registry_account_id', $event)"
             />
-            <small>{{ t('containerImages.registryAccount.selectAccountPlaceholder') }}</small>
-          </label>
-
-          <label class="container-image-pull-dialog__field">
-            <span>{{ t('containerImages.fields.targetRepository') }}</span>
-            <v-text-field
-              :model-value="form.target_repository"
-              :aria-label="t('containerImages.fields.targetRepository')"
-              :readonly="readonly"
-              :disabled="submitting"
-              placeholder="library/nginx"
-              variant="outlined"
-              density="comfortable"
-              hide-details="auto"
-              data-test="container-image-pull-target-repository"
-              @update:model-value="updateField('target_repository', $event)"
-            />
-            <small>{{ t('containerImages.help.targetRepository') }}</small>
-          </label>
-
-          <label class="container-image-pull-dialog__field">
-            <span>{{ t('containerImages.fields.targetTag') }}</span>
-            <v-text-field
-              :model-value="form.target_tag"
-              :aria-label="t('containerImages.fields.targetTag')"
-              :readonly="readonly"
-              :disabled="submitting"
-              placeholder="latest"
-              variant="outlined"
-              density="comfortable"
-              hide-details="auto"
-              data-test="container-image-pull-target-tag"
-              @update:model-value="updateField('target_tag', $event)"
-            />
-            <small>{{ t('containerImages.help.targetTag') }}</small>
           </label>
 
           <label class="container-image-pull-dialog__field container-image-pull-dialog__field--full">
@@ -290,7 +326,6 @@ function errorText(task: ContainerImagePullTask) {
               data-test="container-image-pull-architecture"
               @update:model-value="updateField('architecture', $event)"
             />
-            <small>{{ t('containerImages.help.targetArchitecture') }}</small>
           </label>
 
           <div class="container-image-pull-dialog__submit-row">
@@ -302,7 +337,7 @@ function errorText(task: ContainerImagePullTask) {
               :loading="submitting"
               :disabled="readonly || submitting"
               data-test="container-image-pull-submit"
-              @click="emit('submit')"
+              @click="submitPull()"
             >
               {{ t('containerImages.actions.startPull') }}
             </v-btn>
@@ -344,8 +379,10 @@ function errorText(task: ContainerImagePullTask) {
                     </v-chip>
                   </td>
                   <td class="object-name">
-                    {{ progressText(task) }}
-                    <span v-if="task.progress?.total">({{ task.progress.current }}/{{ task.progress.total }})</span>
+                    <template v-if="!errorText(task)">
+                      <span v-if="task.status !== 'failed'">{{ progressText(task) }}</span>
+                      <span v-if="task.progress?.total">({{ task.progress.current }}/{{ task.progress.total }})</span>
+                    </template>
                     <div v-if="errorText(task)" class="container-image-pull-dialog__task-error">
                       {{ errorText(task) }}
                     </div>

@@ -22,6 +22,8 @@ vi.mock('vue-i18n', () => ({
         'containerImages.empty.importTasks': '暂无拉取任务',
         'containerImages.fields.progress': '进度',
         'containerImages.fields.publicImage': '公共镜像',
+        'containerImages.fields.repository': '仓库',
+        'containerImages.fields.tag': '标签',
         'containerImages.fields.target': '目标',
         'containerImages.fields.targetArchitecture': '目标架构',
         'containerImages.fields.targetRepository': '目标仓库（可选）',
@@ -178,16 +180,18 @@ describe('ContainerImagePullDialog', () => {
     const wrapper = mountDialog()
 
     expect(wrapper.text()).toContain('拉取容器镜像')
-    expect(wrapper.text()).toContain('公共镜像')
-    expect(wrapper.text()).toContain('目标仓库（可选）')
-    expect(wrapper.text()).toContain('目标标签（可选）')
+    expect(wrapper.text()).not.toContain('公共镜像')
+    expect(wrapper.text()).not.toContain('目标仓库（可选）')
+    expect(wrapper.text()).not.toContain('目标标签（可选）')
+    expect(wrapper.text()).toContain('仓库')
+    expect(wrapper.text()).toContain('标签')
     expect(wrapper.text()).toContain('目标架构')
     expect(wrapper.text()).toContain('最近拉取任务')
     expect(wrapper.text()).toContain('暂无拉取任务')
   })
 
   it('emits form updates and clears source errors when the source changes', async () => {
-    const wrapper = mountDialog({ sourceErrors: ['请输入公网镜像引用'] })
+    const wrapper = mountDialog({ sourceErrors: ['请输入镜像仓库'] })
 
     await wrapper.find('[data-test="container-image-pull-source"]').setValue('redis:7')
 
@@ -196,6 +200,22 @@ describe('ContainerImagePullDialog', () => {
       source_reference: 'redis:7',
     })
     expect(wrapper.emitted('clear-source-errors')).toHaveLength(1)
+  })
+
+  it('supports separate repository and tag, registry ports and digests without a duplicate target', async () => {
+    const wrapper = mountDialog()
+    await wrapper.get('[data-test="container-image-pull-source"]').setValue('registry.example:5000/team/image')
+    expect(wrapper.emitted('update:form')?.at(-1)?.[0]).toEqual({
+      ...form, source_reference: 'registry.example:5000/team/image:latest',
+    })
+    await wrapper.get('[data-test="container-image-pull-target-tag"]').setValue('v2')
+    expect(wrapper.emitted('update:form')?.at(-1)?.[0]).toEqual({
+      ...form, source_reference: 'registry.example:5000/team/image:v2',
+    })
+    await wrapper.get('[data-test="container-image-pull-target-tag"]').setValue('sha256:abcd')
+    expect(wrapper.emitted('update:form')?.at(-1)?.[0]).toEqual({
+      ...form, source_reference: 'registry.example:5000/team/image@sha256:abcd',
+    })
   })
 
   it('keeps submit available so the parent can show source validation errors', async () => {

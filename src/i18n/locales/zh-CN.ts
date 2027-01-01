@@ -5638,7 +5638,7 @@ export default deepMergeLocale({
       pushSessionRevoked: 'Push临时会话已撤销',
       pullCredentialsIssued: 'Pull临时凭证已签发，命令已复制',
       stsCredentialsIssued: '对象存储临时凭证已签发，环境变量已复制',
-      publicImageRequired: '请输入公网镜像引用',
+      publicImageRequired: '请输入镜像仓库',
       selectArtifactFile: '请选择要上传的制品文件',
       targetRepositoryRequired: '请输入目标仓库',
       registryConfigMissing: '尚未配置镜像仓库鉴权信息，公开镜像拉取可能会被 Docker Hub 限速；请前往系统设置配置用户名与 Token。',
