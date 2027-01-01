@@ -397,7 +397,7 @@ describe('ContainerImages', () => {
     expect(mocks.showSuccess).toHaveBeenCalledWith(null, 'containerImages.messages.imageImmutableEnabled')
   })
 
-  it('issues object storage credentials from image detail', async () => {
+  it('issues object storage credentials from the image list menu', async () => {
     mocks.listImages.mockResolvedValue({ data: { list: [readyImage], maxPage: 1, currentPage: 1 } })
     const wrapper = shallowMount(ContainerImages, {
       global: {
@@ -409,20 +409,16 @@ describe('ContainerImages', () => {
     await new Promise((resolve) => setTimeout(resolve, 0))
     await nextTick()
 
-    await wrapper.findAll('button')
-      .find((node) => node.text().includes('common.actions.detail'))
-      ?.trigger('click')
+    await wrapper.get('[data-test="container-image-more-actions"]').trigger('click')
     await nextTick()
     await new Promise((resolve) => setTimeout(resolve, 0))
     await nextTick()
 
-    await wrapper.findAll('button')
-      .find((node) => node.text().includes('containerImages.actions.issueStsCredentials'))
-      ?.trigger('click')
+    await wrapper.get('[data-test="container-image-action-sts"]').trigger('click')
     await nextTick()
     await new Promise((resolve) => setTimeout(resolve, 0))
 
-    expect(mocks.getImageDetail).toHaveBeenCalledWith('image-1', { include_layers: true })
+    expect(wrapper.find('[data-test="container-image-action-delete"]').exists()).toBe(true)
     expect(mocks.issueS3Credentials).toHaveBeenCalledWith({
       image_id: 'image-1',
       mode: 'download',
@@ -458,7 +454,7 @@ describe('ContainerImages', () => {
     wrapper.unmount()
   })
 
-  it('updates image metadata from the detail dialog', async () => {
+  it('keeps the image detail read-only without extra description and advanced controls', async () => {
     mocks.listImages.mockResolvedValue({ data: { list: [readyImage], maxPage: 1, currentPage: 1 } })
     const wrapper = shallowMount(ContainerImages, {
       global: {
@@ -473,11 +469,11 @@ describe('ContainerImages', () => {
       ?.trigger('click')
     await flushAsync()
 
-    await wrapper.find('[data-test="container-image-save-metadata"]').trigger('click')
-    await flushAsync()
-
-    expect(mocks.updateImage).toHaveBeenCalledWith('image-1', { name: '', description: '' })
-    expect(mocks.showSuccess).toHaveBeenCalledWith(null, 'containerImages.messages.imageUpdated')
+    const detail = wrapper.get('[data-test="container-image-detail-dialog"]')
+    expect(detail.find('[data-test="container-image-save-metadata"]').exists()).toBe(false)
+    expect(detail.find('details').exists()).toBe(false)
+    expect(detail.find('.image-detail-description').exists()).toBe(false)
+    expect(mocks.updateImage).not.toHaveBeenCalled()
   })
 
   it('shows verified layer instructions and vulnerability summary without raw storage fields', async () => {
@@ -491,7 +487,7 @@ describe('ContainerImages', () => {
     expect(detail.text()).toContain('containerImages.detail.severityHigh')
     expect(detail.text()).not.toContain('containerImages.fields.objectPath')
     expect(detail.text()).not.toContain('containerImages.fields.artifactFile')
-    expect(detail.get('details').attributes('open')).toBeUndefined()
+    expect(detail.find('details').exists()).toBe(false)
     wrapper.unmount()
   })
 

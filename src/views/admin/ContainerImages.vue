@@ -7,7 +7,6 @@ import containerImagesApi from "@/shared/api/container_images"
 import CodeEditor from '@/components/editor/CodeEditor.vue'
 import { detectLanguageFromPath } from '@/shared/editor/languages'
 import { createContainerImageTaskStreamClient } from "@/shared/realtime/containerImageTaskStream"
-import fileUtils from "@/scripts/utils/fileUtils"
 import format from "@/scripts/utils/format"
 import { formatBinaryBytes } from '@/shared/format/binaryBytes'
 import { displayBrowserDateTime } from "@/shared/time/datetime"
@@ -18,7 +17,6 @@ import { createDirectoryTar } from "@/shared/container-images/tar"
 import {
   buildPullCredentialCommands,
   buildStsCredentialText,
-  localizedDescription as formatLocalizedDescription,
   sourceColor,
   statusColor,
   taskErrorText as formatTaskErrorText,
@@ -71,17 +69,6 @@ function responseData<T>(response: ApiResponse<T>): T | undefined {
   return response.data
 }
 
-interface ImageEditForm {
-  name: string
-  repository: string
-  tag: string
-  architecture: string
-  digest: string
-  description: string
-  source_type: string
-  source_reference: string
-  status: string
-}
 
 interface BuildForm {
   context_url: string
@@ -118,11 +105,6 @@ interface BuildContextEditorForm {
   commit_message: string
 }
 
-interface ArtifactForm {
-  artifact_type: string
-  file: File | File[] | null
-  media_type: string
-}
 
 type SelectOption = { title?: string; titleKey?: string; value: string }
 
@@ -164,16 +146,8 @@ const sourceText = SOURCE_TEXT
 const importStatusText = IMPORT_STATUS_TEXT
 const buildStatusText = BUILD_STATUS_TEXT
 
-const ARTIFACT_TYPES: SelectOption[] = [
-  { titleKey: 'containerImages.artifacts.archive', value: 'archive' },
-  { titleKey: 'containerImages.artifacts.manifest', value: 'manifest' },
-  { titleKey: 'containerImages.artifacts.config', value: 'config' },
-  { titleKey: 'containerImages.artifacts.layer', value: 'layer' },
-  { titleKey: 'containerImages.artifacts.other', value: 'other' },
-]
 
 const loading = ref<boolean>(false)
-const uploading = ref<boolean>(false)
 const importLoading = ref<boolean>(false)
 const importTasksLoading = ref<boolean>(false)
 const retryingTaskId = ref<ContainerImageId | ''>('')
@@ -223,18 +197,6 @@ const revokingPushSessionId = ref<string | number>('')
 const pushTarget = ref<{ repository?: string, tag?: string }>({})
 let pushGeneration = 0
 let pushPollTimer: ReturnType<typeof setTimeout> | null = null
-const imageEditLoading = ref<boolean>(false)
-const imageEditForm = ref<ImageEditForm>({
-  name: '',
-  repository: '',
-  tag: 'latest',
-  architecture: 'x86_64',
-  digest: '',
-  description: '',
-  source_type: 'manual',
-  source_reference: '',
-  status: 'draft',
-})
 const taskDetailDialog = ref<boolean>(false)
 const taskDetailLoading = ref<boolean>(false)
 const taskDetailType = ref<'import' | 'build'>('import')
@@ -258,13 +220,6 @@ const buildErrors = ref({
   build_context_version_id: [] as string[],
   target_repository: [] as string[],
 })
-const artifactForm = ref<ArtifactForm>({
-  artifact_type: 'archive', file: null, media_type: 'application/vnd.oci.image.layer.v1.tar+gzip',
-})
-const artifactErrors = ref({
-  file: [] as string[],
-})
-const uploadProgress = ref<number>(0)
 const buildTasks = ref<ContainerImageTask[]>([])
 const buildNodeItems = ref<Array<{ title: string, subtitle?: string, value: string }>>([])
 const buildGroupItems = ref<Array<{ title: string, subtitle?: string, value: number }>>([])
@@ -313,9 +268,6 @@ const verifyingRegistryAccountId = ref<number | null>(null)
 
 const translatedArchOptions = computed(() =>
   ARCH_OPTIONS.map((item) => ({ ...item, title: item.titleKey ? t(item.titleKey) : item.title || item.value }))
-)
-const translatedArtifactTypes = computed(() =>
-  ARTIFACT_TYPES.map((item) => ({ ...item, title: item.titleKey ? t(item.titleKey) : item.title || item.value }))
 )
 const statusFilterItems = computed(() => [
   { title: t('containerImages.filters.allStatuses'), value: '' },
@@ -711,19 +663,6 @@ function revokePushSession(session: PushSession) {
   }).finally(() => { revokingPushSessionId.value = '' })
 }
 
-function syncImageEditForm(image: ContainerImage | null | undefined) {
-  imageEditForm.value = {
-    name: image?.name || '',
-    repository: image?.repository || '',
-    tag: image?.tag || 'latest',
-    architecture: image?.architecture || 'x86_64',
-    digest: image?.digest || '',
-    description: localizedDescription(image),
-    source_type: image?.source_type || 'manual',
-    source_reference: image?.source_reference || '',
-    status: image?.status || 'draft',
-  }
-}
 
 function resetImageForm() {
   imageForm.value = { name: '', repository: '', tag: 'latest', architecture: 'x86_64', digest: '', description: '' }
@@ -958,7 +897,6 @@ function refreshDetail() {
     if (generation !== detailGeneration || selectedImage.value?.id !== imageId) return
     selectedImageDetail.value = res.data || null
     detailPlatform.value = res.data?.layer_info?.selected_digest || ''
-    syncImageEditForm(res.data)
   }).catch((err: unknown) => {
     if (generation === detailGeneration) detailError.value = getApiErrorMessage(err, t('common.feedback.operationFailed'))
   }).finally(() => {
@@ -972,23 +910,6 @@ function selectDetailPlatform(value: string) {
   refreshDetail()
 }
 
-function updateSelectedImage() {
-  if (!selectedImageDetail.value?.id) return
-  imageEditLoading.value = true
-  const imageId = selectedImageDetail.value.id
-  containerImagesApi.updateImage(imageId, { name: imageEditForm.value.name, description: imageEditForm.value.description }).then((res: ApiResponse<ContainerImage>) => {
-    if (!res.data) return
-    if (selectedImage.value?.id === imageId) {
-      selectedImageDetail.value = { ...res.data, layer_info: selectedImageDetail.value?.layer_info }
-      selectedImage.value = res.data
-      syncImageEditForm(res.data)
-    }
-    message.showSuccess(null, t('containerImages.messages.imageUpdated'))
-    loadImages()
-  }).catch((err: unknown) => {
-    showRequestError(message, null, err, t('common.feedback.operationFailed'))
-  }).finally(() => { imageEditLoading.value = false })
-}
 
 function openImportTaskDetail(task: ContainerImagePullTask | ContainerImageTask) {
   if (!task?.id) return
@@ -1035,61 +956,11 @@ function vulnerabilityCount(image: Pick<ContainerImage, 'vulnerability_count' | 
   return Number(image?.total_vulnerabilities ?? image?.vulnerability_count ?? 0)
 }
 
-function localizedDescription(image: ContainerImage | null | undefined) {
-  return formatLocalizedDescription(image, t)
-}
-
-async function uploadArtifact() {
-  artifactErrors.value.file = []
-  if (!selectedImageDetail.value || !artifactForm.value.file) {
-    artifactErrors.value.file = [t('containerImages.messages.selectArtifactFile')]
-    return
-  }
-  uploading.value = true
-  uploadProgress.value = 0
-  const file = Array.isArray(artifactForm.value.file) ? artifactForm.value.file[0] : artifactForm.value.file
-  if (!file) {
-    artifactErrors.value.file = [t('containerImages.messages.selectArtifactFile')]
-    uploading.value = false
-    return
-  }
-  try {
-    const digest = await fileUtils.calculateFileSha256(file, 4 * 1024 * 1024, (ratio: number) => {
-      uploadProgress.value = Math.floor(ratio * 5)
-    })
-    const artifactRes = await containerImagesApi.createArtifact(selectedImageDetail.value.id, {
-      artifact_type: artifactForm.value.artifact_type, file_name: file.name, digest,
-      size: file.size, media_type: artifactForm.value.media_type || file.type || 'application/octet-stream',
-    })
-    const artifact = artifactRes.data
-    if (!artifact.exists) {
-      await putFileToS3(file, artifact.upload_url)
-    } else {
-      uploadProgress.value = 95
-    }
-    await containerImagesApi.completeArtifact(selectedImageDetail.value.id, artifact.id)
-    uploadProgress.value = 100
-    artifactForm.value.file = null
-    artifactErrors.value.file = []
-    message.showSuccess(null, t('containerImages.messages.artifactUploaded'))
-    refreshDetail()
-    loadImages()
-  } catch (e) {
-    console.error(e)
-    message.showError(null, t('containerImages.messages.artifactUploadFailed'))
-  } finally {
-    uploading.value = false
-  }
-}
 
 function putBlobToS3(blob: Blob, uploadUrl: string) {
   return new Promise<void>((resolve, reject) => {
     const xhr = new XMLHttpRequest()
     xhr.open("PUT", uploadUrl, true)
-    xhr.upload.onprogress = (event) => {
-      if (!event.lengthComputable) return
-      uploadProgress.value = Math.floor(5 + (event.loaded / event.total) * 90)
-    }
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300) { resolve() }
       else { reject(new Error(t('containerImages.messages.s3UploadFailed', { status: xhr.status }))) }
@@ -1099,9 +970,6 @@ function putBlobToS3(blob: Blob, uploadUrl: string) {
   })
 }
 
-function putFileToS3(file: File, uploadUrl: string) {
-  return putBlobToS3(file, uploadUrl)
-}
 
 function publishImage(image: ContainerImage) {
   containerImagesApi.publishImage(image.id).then(() => {
@@ -1533,6 +1401,23 @@ watch(() => buildForm.value.build_context_version_id, (versionId) => {
                         <v-list-item-title>
                           {{ image.immutable ? t('containerImages.actions.unlockImmutable') : t('containerImages.actions.lockImmutable') }}
                         </v-list-item-title>
+                      </v-list-item>
+                      <v-list-item
+                        prepend-icon="mdi-database-key-outline"
+                        :disabled="stsCredentialLoadingId === image.id"
+                        data-test="container-image-action-sts"
+                        @click="issueObjectStorageCredentials(image)"
+                      >
+                        <v-list-item-title>{{ t('containerImages.actions.issueStsCredentials') }}</v-list-item-title>
+                      </v-list-item>
+                      <v-divider class="my-1"/>
+                      <v-list-item
+                        prepend-icon="mdi-delete-outline"
+                        class="text-error"
+                        data-test="container-image-action-delete"
+                        @click="deleteImage(image)"
+                      >
+                        <v-list-item-title>{{ t('containerImages.actions.deleteImage') }}</v-list-item-title>
                       </v-list-item>
                     </v-list>
                   </v-menu>
@@ -2378,35 +2263,6 @@ watch(() => buildForm.value.build_context_version_id, (versionId) => {
             </section>
           </div>
 
-          <p v-if="localizedDescription(detailImage)" class="image-detail-description">{{ localizedDescription(detailImage) }}</p>
-
-          <details v-if="selectedImageDetail" class="image-detail-advanced" :key="selectedImageDetail.id">
-            <summary>{{ t('containerImages.detail.advanced') }}</summary>
-            <div class="image-detail-advanced-body">
-              <div class="image-detail-edit">
-                <v-text-field v-model="imageEditForm.name" :label="t('containerImages.fields.imageName')" variant="outlined" density="comfortable" hide-details="auto"/>
-                <v-textarea v-model="imageEditForm.description" :label="t('containerImages.fields.description')" variant="outlined" density="comfortable" rows="2" hide-details="auto"/>
-                <v-btn color="primary" variant="tonal" prepend-icon="mdi-content-save" :loading="imageEditLoading" data-test="container-image-save-metadata" @click="updateSelectedImage">{{ t('common.actions.save') }}</v-btn>
-              </div>
-              <div class="image-detail-advanced-actions">
-                <v-btn color="error" variant="text" @click="deleteImage(selectedImageDetail)">{{ t('containerImages.actions.deleteImage') }}</v-btn>
-                <v-btn variant="text" :loading="stsCredentialLoadingId === selectedImageDetail.id" @click="issueObjectStorageCredentials(selectedImageDetail)">{{ t('containerImages.actions.issueStsCredentials') }}</v-btn>
-                <v-btn variant="text" :loading="immutableLoadingId === selectedImageDetail.id" @click="toggleImageImmutable(selectedImageDetail)">{{ selectedImageDetail.immutable ? t('containerImages.actions.unlockImmutable') : t('containerImages.actions.lockImmutable') }}</v-btn>
-              </div>
-
-              <template v-if="selectedImageDetail.source_type === 'manual' && selectedImageDetail.status === 'draft'">
-                <v-divider/>
-                <h4>{{ t('containerImages.detail.legacyArtifacts') }}</h4>
-                <v-row dense>
-                  <v-col cols="12" md="4"><v-select v-model="artifactForm.artifact_type" :items="translatedArtifactTypes" :label="t('containerImages.fields.artifactType')" variant="outlined" density="comfortable"/></v-col>
-                  <v-col cols="12" md="8"><v-text-field v-model="artifactForm.media_type" label="Media Type" variant="outlined" density="comfortable"/></v-col>
-                  <v-col cols="12" md="8"><v-file-input v-model="artifactForm.file" :label="t('containerImages.fields.artifactFile')" variant="outlined" density="comfortable" hide-details="auto" :disabled="uploading" show-size :error-messages="artifactErrors.file" @update:model-value="artifactErrors.file = []"/></v-col>
-                  <v-col cols="12" md="4"><v-btn color="primary" prepend-icon="mdi-cloud-upload" :loading="uploading" :disabled="!artifactForm.file" @click="uploadArtifact">{{ t('common.actions.upload') }}</v-btn></v-col>
-                  <v-col cols="12" v-if="uploading"><v-progress-linear v-model="uploadProgress" color="primary"/></v-col>
-                </v-row>
-              </template>
-            </div>
-          </details>
         </v-card-text>
 
         <v-card-actions class="image-detail-footer">
@@ -2462,15 +2318,9 @@ watch(() => buildForm.value.build_context_version_id, (versionId) => {
 .image-detail-scan-counts > div { border-radius: 6px; background: rgba(var(--v-theme-on-surface), .035); padding: 8px; }
 .image-detail-scan-counts dt { font-size: .75rem; color: rgba(var(--v-theme-on-surface), .64); }
 .image-detail-scan-counts dd { margin: 2px 0 0; font-size: 1rem; font-weight: 650; }
-.image-detail-description { color: rgba(var(--v-theme-on-surface), .66); font-size: .83rem; margin: 0; overflow-wrap: anywhere; }
-.image-detail-advanced { border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); padding-top: 12px; }
-.image-detail-advanced summary { cursor: pointer; font-size: .85rem; color: rgba(var(--v-theme-on-surface), .72); }
-.image-detail-advanced-body { display: grid; gap: 12px; padding-top: 14px; }
-.image-detail-edit { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; gap: 12px; align-items: start; }
-.image-detail-advanced-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 .image-detail-footer { padding: 8px 20px; border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); }
 @media (max-width: 760px) {
-  .image-detail-columns, .image-detail-edit { grid-template-columns: 1fr; }
+  .image-detail-columns { grid-template-columns: 1fr; }
   .image-detail-header, .image-detail-body { padding: 12px; }
   .image-detail-overview { gap: 12px 18px; }
   .image-detail-reference > div { flex-basis: 100%; }
