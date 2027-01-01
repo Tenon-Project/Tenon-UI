@@ -265,7 +265,7 @@ test('全站核心表格与表单在极端长数据及桌面/移动端下无溢�
     expect(outlinedCount, `newUser dialog / ${viewport.name}: 输入框应为 outlined 风格`).toBeGreaterThanOrEqual(5)
 
     // 触发校验错误，确认错误提示可见且不会把弹窗撑破
-    await page.locator('.v-dialog.v-overlay--active').getByRole('button', { name: '确定' }).click()
+    await page.locator('.v-dialog.v-overlay--active').getByRole('button', { name: '新增用户', exact: true }).click()
     await expect(page.locator('.v-dialog.v-overlay--active .v-messages__message').first()).toBeVisible()
     await assertDialogWithinViewport(page, `newUser dialog with errors / ${viewport.name}`)
     await maybeCapture(page, `newuser-dialog-${viewport.name}`)
