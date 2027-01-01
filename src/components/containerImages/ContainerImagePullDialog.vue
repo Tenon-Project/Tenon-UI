@@ -209,6 +209,14 @@ function errorText(task: ContainerImagePullTask) {
   if (props.taskErrorText) return props.taskErrorText(task)
   return task.error_message || ''
 }
+
+function conciseError(task: ContainerImagePullTask) {
+  const detail = errorText(task)
+  if (/\b429\b|TOOMANYREQUESTS/.test(detail)) {
+    return t('containerImages.messages.upstreamRateLimited')
+  }
+  return detail
+}
 </script>
 
 <template>
@@ -371,23 +379,23 @@ function errorText(task: ContainerImagePullTask) {
               </thead>
               <tbody>
                 <tr v-for="task in tasks" :key="task.id">
-                  <td class="object-name">{{ task.source_reference || '-' }}</td>
-                  <td class="object-name">{{ task.target_repository || '-' }}:{{ task.target_tag || '-' }}</td>
+                  <td><span class="container-image-pull-dialog__reference" :title="task.source_reference">{{ task.source_reference || '-' }}</span></td>
+                  <td><span class="container-image-pull-dialog__reference" :title="`${task.target_repository || '-'}:${task.target_tag || '-'}`">{{ task.target_repository || '-' }}:{{ task.target_tag || '-' }}</span></td>
                   <td>
                     <v-chip :color="statusColor(task.status)" size="small" variant="tonal">
                       {{ task.status && IMPORT_STATUS_TEXT[task.status] ? t(IMPORT_STATUS_TEXT[task.status]) : (task.status || '-') }}
                     </v-chip>
                   </td>
-                  <td class="object-name">
+                  <td>
                     <template v-if="!errorText(task)">
                       <span v-if="task.status !== 'failed'">{{ progressText(task) }}</span>
                       <span v-if="task.progress?.total">({{ task.progress.current }}/{{ task.progress.total }})</span>
                     </template>
-                    <div v-if="errorText(task)" class="container-image-pull-dialog__task-error">
-                      {{ errorText(task) }}
+                    <div v-if="errorText(task)" class="container-image-pull-dialog__task-error" :title="errorText(task)">
+                      {{ conciseError(task) }}
                     </div>
                   </td>
-                  <td>{{ displayDateTime(task.created_at) }}</td>
+                  <td class="text-no-wrap">{{ displayDateTime(task.created_at) }}</td>
                   <td class="text-no-wrap">
                     <v-btn
                       icon="mdi-information-outline"
@@ -579,6 +587,10 @@ function errorText(task: ContainerImagePullTask) {
   margin-top: 2px;
   color: rgb(var(--v-theme-error));
   font-size: 12px;
+  max-width: 170px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .container-image-pull-dialog__empty {
@@ -593,9 +605,12 @@ function errorText(task: ContainerImagePullTask) {
   border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
 }
 
-.object-name {
-  max-width: 320px;
-  word-break: break-all;
+.container-image-pull-dialog__reference {
+  display: block;
+  max-width: 150px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .sr-only {

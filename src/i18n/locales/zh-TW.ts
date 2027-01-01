@@ -5630,6 +5630,7 @@ export default deepMergeLocale({
       pullCredentialsIssued: 'Pull 臨時憑證已簽發，命令已複製',
       stsCredentialsIssued: '物件儲存臨時憑證已簽發，環境變數已複製',
       publicImageRequired: '請輸入映像倉庫',
+      upstreamRateLimited: '上游倉庫限流（429）',
       selectArtifactFile: '請選擇要上傳的制品檔案',
       targetRepositoryRequired: '請輸入目標倉庫',
       registryConfigMissing: '尚未設定映像倉庫鑑權資訊，公開映像拉取可能會被 Docker Hub 限速；請前往系統設定配置使用者名稱與 Token。',

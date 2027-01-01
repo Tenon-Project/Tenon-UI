@@ -5634,6 +5634,7 @@ export default deepMergeLocale({
       pullCredentialsIssued: 'Pull credentials issued and commands copied',
       stsCredentialsIssued: 'Object storage credentials issued and environment variables copied',
       publicImageRequired: 'Enter an image repository',
+      upstreamRateLimited: 'Upstream rate limited (429)',
       selectArtifactFile: 'Select an artifact file to upload',
       targetRepositoryRequired: 'Enter the target repository',
       registryConfigMissing: 'Registry authentication is not configured yet. Public image pulls may be rate-limited by Docker Hub. Please configure a username and token in System Settings.',
