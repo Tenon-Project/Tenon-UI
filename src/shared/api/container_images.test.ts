@@ -67,6 +67,9 @@ describe('container image api', () => {
     await containerImagesApi.updateImage('image-1', { description: 'updated' })
     expect(mocks.put).toHaveBeenCalledWith('/api/container-images/image-1', { description: 'updated' })
 
+    await containerImagesApi.getImageDetail('image-1', { include_layers: true, platform_digest: 'sha256:abc' })
+    expect(mocks.get).toHaveBeenCalledWith('/api/container-images/image-1', { params: { include_layers: true, platform_digest: 'sha256:abc' } })
+
     await containerImagesApi.getImportTask('import-1')
     expect(mocks.get).toHaveBeenCalledWith('/api/container-images/imports/import-1')
 

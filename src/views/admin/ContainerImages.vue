@@ -9,6 +9,7 @@ import { detectLanguageFromPath } from '@/shared/editor/languages'
 import { createContainerImageTaskStreamClient } from "@/shared/realtime/containerImageTaskStream"
 import fileUtils from "@/scripts/utils/fileUtils"
 import format from "@/scripts/utils/format"
+import { formatBinaryBytes } from '@/shared/format/binaryBytes'
 import { displayBrowserDateTime } from "@/shared/time/datetime"
 import message from "@/scripts/utils/message"
 import { getApiErrorMessage, showRequestError } from "@/scripts/utils/apiError"
@@ -2314,7 +2315,7 @@ watch(() => buildForm.value.build_context_version_id, (versionId) => {
           <v-alert v-if="detailError" type="error" density="compact" variant="tonal">{{ detailError }}</v-alert>
           <div v-if="detailImage" class="image-detail-overview">
             <div><span>{{ t('containerImages.filters.architecture') }}</span><strong>{{ detailImage.architecture || '—' }}</strong></div>
-            <div><span>{{ t('containerImages.detail.registrySize') }}</span><strong>{{ detailImage.digest ? format.formatBytes(detailImage.total_size || 0) : '—' }}</strong></div>
+            <div><span>{{ t('containerImages.detail.registrySize') }}</span><strong>{{ detailImage.digest ? formatBinaryBytes(detailImage.total_size || 0) : '—' }}</strong></div>
             <div><span>{{ t('common.fields.status') }}</span><v-chip :color="statusColor(detailImage.status)" size="small" variant="tonal">{{ statusText[detailImage.status] ? t(statusText[detailImage.status]) : detailImage.status }}</v-chip></div>
             <div><span>{{ t('containerImages.filters.source') }}</span><strong>{{ sourceText[detailImage.source_type] ? t(sourceText[detailImage.source_type]) : detailImage.source_type }}</strong></div>
             <div v-if="detailLayers?.created_at"><span>{{ t('containerImages.detail.imageCreated') }}</span><strong>{{ displayDateTime(detailLayers.created_at) }}</strong></div>
@@ -2340,7 +2341,7 @@ watch(() => buildForm.value.build_context_version_id, (versionId) => {
                     <tr v-for="layer in detailLayers.layers" :key="layer.index">
                       <td>{{ layer.index }}</td>
                       <td><span class="layer-command" :title="layer.command || layer.digest">{{ layer.command || layer.digest }}</span><code v-if="layer.command && layer.digest" class="layer-digest" :title="layer.digest">{{ layer.digest.slice(0, 19) }}…</code></td>
-                      <td class="layer-size">{{ format.formatBytes(layer.size) }}</td>
+                      <td class="layer-size">{{ formatBinaryBytes(layer.size) }}</td>
                     </tr>
                   </tbody>
                 </table>
