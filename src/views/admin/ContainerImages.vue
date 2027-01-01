@@ -1339,9 +1339,13 @@ watch(() => buildForm.value.build_context_version_id, (versionId) => {
               <td>
                 <div class="sm-row-actions sm-row-actions--start container-images-table__actions">
                   <v-btn
-                    variant="tonal"
+                    variant="text"
                     size="small"
+                    density="compact"
+                    rounded="sm"
                     color="primary"
+                    prepend-icon="mdi-eye-outline"
+                    class="container-image-detail-action"
                     data-test="container-image-detail-btn"
                     @click="openDetail(image)"
                   >
@@ -2372,6 +2376,11 @@ watch(() => buildForm.value.build_context_version_id, (versionId) => {
   align-items: center;
   gap: 4px;
   white-space: nowrap;
+}
+
+.container-image-detail-action {
+  padding-inline: 6px;
+  font-size: .75rem;
 }
 
 .object-name {
